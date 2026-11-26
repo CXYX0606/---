@@ -1,0 +1,313 @@
+/* store.js —— localStorage 封装、数据模型、种子数据
+ * 说明：数据读写统一经 service 层；本文件只负责持久化与种子。
+ * 字段口径沿用业务自洽命名：anonymous（是否匿名）/ quality（成色）/ origin（原价）/
+ * bargainable（可议价）/ acceptedBy（接单人）/ targetType+targetId（通用引用）等。
+ */
+window.Store = (function(){
+  const KEY = 'campushub_db_v1';
+  const SESSION = 'campushub_session';
+  let db = null;
+
+  function defaultDB(){ return {
+    users:[], posts:[], comments:[], likes:[], follows:[], collections:[],
+    commissions:[], bids:[], goods:[], goodsWants:[], transactions:[], reviews:[],
+    notifications:[], messages:[], reports:[], aiKnowledge:[], wallets:[], auditLogs:[],
+    colleges:[], meta:{ ver:1 }
+  }; }
+
+  function load(){ if(db) return db; try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1}; return db; } }catch(e){}
+    db = defaultDB(); seed(); save(); return db; }
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ /* 存储超限时忽略 */ } }
+  function reset(){ db=defaultDB(); seed(); save(); return db; }
+
+  /* 表访问 */
+  function all(t){ return db[t]||[]; }
+  function find(t, id){ return (db[t]||[]).find(x=>x.id===id); }
+  function findIdx(t, id){ return (db[t]||[]).findIndex(x=>x.id===id); }
+  function insert(t, obj){ (db[t]=db[t]||[]).push(obj); save(); return obj; }
+  function update(t, id, patch){ const i=findIdx(t,id); if(i<0) return null; db[t][i]=Object.assign(db[t][i],patch); save(); return db[t][i]; }
+  function remove(t, id){ const i=findIdx(t,id); if(i>=0){ db[t].splice(i,1); save(); return true; } return false; }
+  function where(t, fn){ return (db[t]||[]).filter(fn); }
+
+  /* 会话 */
+  function setSession(uid){ localStorage.setItem(SESSION, uid); }
+  function getSession(){ return localStorage.getItem(SESSION); }
+  function clearSession(){ localStorage.removeItem(SESSION); }
+
+  /* 审计留痕 */
+  function audit(action, detail, operator){ db.auditLogs.push({ id:U.uid('log'), action, detail:detail||'', operator:operator||null, ts:Date.now() }); save(); }
+
+  /* ============ 种子数据 ============ */
+  function seed(){
+    const now = Date.now();
+    const D = (n)=> now - n*86400000;
+    const H = (n)=> now - n*3600000;
+    const orderNo = (pfx,i)=> pfx + String(20260000000 + i*137);
+
+    // 学院
+    db.colleges = [
+      {id:'col1',name:'计算机学院',icon:'💻'},
+      {id:'col2',name:'经济管理学院',icon:'📊'},
+      {id:'col3',name:'外国语学院',icon:'🌐'},
+      {id:'col4',name:'机械工程学院',icon:'⚙️'},
+      {id:'col5',name:'艺术设计学院',icon:'🎨'}
+    ];
+
+    // 8 个用户（含管理员），互相关注关系
+    db.users = [
+      {id:'u_admin',isAdmin:true,name:'管理员',sid:'admin',password:'admin123',class:'平台管理员',phone:'13800000000',avatar:U.placeholder('管',64,64),college:'col1',verified:true,credit:100,bio:'平台管理员',banned:false,follows:[],fans:[],createdAt:D(120)},
+      {id:'u1',name:'张明',sid:'20210001',password:'123456',class:'计科2101',phone:'13812345678',avatar:U.placeholder('张',64,64),college:'col1',verified:true,credit:95,bio:'热爱编程的大三学生',banned:false,follows:['u2','u3'],fans:['u2','u3','u4'],createdAt:D(100)},
+      {id:'u2',name:'李婷',sid:'20210002',password:'123456',class:'经管2102',phone:'13987654321',avatar:U.placeholder('李',64,64),college:'col2',verified:true,credit:92,bio:'爱学习的女生',banned:false,follows:['u1'],fans:['u1','u5'],createdAt:D(98)},
+      {id:'u3',name:'王浩',sid:'20210003',password:'123456',class:'英语2101',phone:'13711112222',avatar:U.placeholder('王',64,64),college:'col3',verified:true,credit:88,bio:'四六级冲鸭',banned:false,follows:['u1','u4'],fans:['u1'],createdAt:D(90)},
+      {id:'u4',name:'陈静',sid:'20210004',password:'123456',class:'机械2103',phone:'13633334444',avatar:U.placeholder('陈',64,64),college:'col4',verified:false,credit:80,bio:'机械女孩',banned:false,follows:['u3'],fans:['u1','u3'],createdAt:D(80)},
+      {id:'u5',name:'刘洋',sid:'20210005',password:'123456',class:'计科2101',phone:'13555556666',avatar:U.placeholder('刘',64,64),college:'col1',verified:true,credit:90,bio:'游戏与代码',banned:false,follows:['u2'],fans:['u2'],createdAt:D(70)},
+      {id:'u6',name:'赵雪',sid:'20210006',password:'123456',class:'艺术2102',phone:'13477778888',avatar:U.placeholder('赵',64,64),college:'col5',verified:true,credit:85,bio:'设计爱好者',banned:false,follows:[],fans:[],createdAt:D(60)},
+      {id:'u7',name:'孙强',sid:'20210007',password:'123456',class:'经管2102',phone:'13399990000',avatar:U.placeholder('孙',64,64),college:'col2',verified:false,credit:70,bio:'考研中',banned:false,follows:['u1'],fans:[],createdAt:D(50)}
+    ];
+    // 钱包（演示余额，足够覆盖交易演示）
+    db.wallets = db.users.map(u=>({ id:U.uid('w'), userId:u.id, balance: u.isAdmin?0:200.00, createdAt:u.createdAt }));
+
+    // 15 条论坛帖子（含学院活动通知与匿名帖）
+    const postSeed = [
+      ['u1','高数期末复习攻略','分享一份整理好的高数笔记，涵盖极限、导数、积分重点，希望对大家有帮助～','#高数','计算机学院',false,false],
+      ['u2','四六级听力怎么练','求推荐听力练习方法，马上要考试了有点慌','#四六级','经济管理学院',false,false],
+      ['u3','六级阅读经验贴','阅读满分经验：先看题再找关键词，每天坚持两篇','#四六级','外国语学院',false,false],
+      ['u1','求助：电脑蓝屏怎么办','win10频繁蓝屏，错误代码IRQL_NOT_LESS_OR_EQUAL，有偿求修','#求助','计算机学院',false,false],
+      ['u4','机械制图作业求带','制图大作业deadline快到了，有会的同学带带我呀','#求助','机械工程学院',true,false],
+      ['u5','考研数据结构推荐书目','王道+天勤组合，配合B站视频效果不错','#考研','计算机学院',false,false],
+      ['u6','社团招新啦｜动漫社','喜欢动漫的小伙伴看过来，每周五晚活动室见～','#社团','艺术设计学院',false,true],
+      ['u2','食堂二楼新窗口真香','今天试了新开的麻辣烫窗口，味道不错还便宜','#食堂','经济管理学院',false,false],
+      ['u3','选课系统又崩了','教务选课系统卡成PPT，有没有什么技巧能抢到课','#选课','外国语学院',false,true],
+      ['u1','二手出iPad mini6','自用半年9成新，有意私聊，价格可小刀','#二手','计算机学院',false,false],
+      ['u5','校园网最近好慢','晚上高峰期掉线严重，大家有同样情况吗','#求助','计算机学院',false,false],
+      ['u4','考研自习室占座攻略','每天6:40到图书馆排队，附座位图','#考研','机械工程学院',false,true],
+      ['u6','设计作业求点评','海报作业初稿，求各位大佬指点～','#求助','艺术设计学院',false,false],
+      ['u2','经管院迎新晚会通知','本周六晚7点大礼堂，欢迎新生到来','#社团','经济管理学院',false,true],
+      ['u7','求一份管理学原理笔记','缺了一节课，有同学愿意分享笔记吗，有偿','#求助','经济管理学院',true,false]
+    ];
+    db.posts = postSeed.map((p,i)=>{ const id='p'+(i+1); const ts=D(15-i);
+      const collegeObj = p[4]?db.colleges.find(c=>c.name===p[4]):null;
+      return { id, authorId:p[0], title:p[1],
+        content:p[1]+'。这是正文内容，详细展开如下：'+(p[4]?('（本贴为'+p[4]+'活动通知）'):('以下为个人经验与详细说明，欢迎交流讨论。大家有什么问题可以在评论区留言，我会尽量回复。'))+' 第'+(i+1)+'条帖子用于演示论坛列表与详情页。',
+        tags:[p[2]], college:collegeObj?collegeObj.id:null, isNotice:!!p[5], anonymous:!!p[6],
+        images: i%4===0?[U.placeholder('图'+(i+1),300,200)]:[], likes:[], collects:[], commentCount:0, reportCount:0,
+        createdAt:ts, updatedAt:ts };
+    });
+
+    // 评论（≥20 条，含楼中楼）
+    const cmtSeed = [
+      ['p1','u2','感谢分享！保存了'],
+      ['p1','u3','笔记很清晰，赞一个'],
+      ['p1','u5','正好期末要用，太及时了'],
+      ['p2','u1','多听真题，精听泛听结合效果最好'],
+      ['p2','u6','建议每天半小时，坚持一个月'],
+      ['p3','u2','收藏了，谢谢学长'],
+      ['p3','u5','阅读确实要先看题干再定位'],
+      ['p4','u5','可能是内存条松动，重新插拔试试'],
+      ['p4','u2','也可能是显卡驱动，更新一下'],
+      ['p5','u4','同求带！我也不会'],
+      ['p6','u1','王道确实经典，配合视频更好'],
+      ['p7','u1','已报名！'],
+      ['p8','u3','明天去尝尝'],
+      ['p9','u5','凌晨12点刷最容易进'],
+      ['p9','u2','我试过，确实有效'],
+      ['p10','u3','想要，多少钱？'],
+      ['p11','u6','我这也经常掉线'],
+      ['p12','u5','座位图很有用'],
+      ['p13','u1','配色不错，字再大点'],
+      ['p14','u7','收到，谢谢通知'],
+      ['p15','u2','我有，回头私你'],
+      ['p1','u4','收藏收藏']
+    ];
+    db.comments = cmtSeed.map((c,i)=>({ id:'c'+(i+1), postId:c[0], authorId:c[1], content:c[2], parentId:null, likes:[], createdAt:H(30-i), updatedAt:H(30-i), ts:H(30-i) }));
+    // 楼中楼回复
+    db.comments.push({ id:'cR1', postId:'p1', authorId:'u1', content:'@李婷 不客气～', parentId:'c1', likes:[], createdAt:H(28), updatedAt:H(28), ts:H(28) });
+    db.comments.push({ id:'cR2', postId:'p4', authorId:'u1', content:'@刘洋 好的我试试，谢谢！', parentId:'c8', likes:[], createdAt:H(6), updatedAt:H(6), ts:H(6) });
+
+    // 帖子点赞 / 收藏
+    db.likes = [
+      {id:U.uid('l'),targetType:'post',targetId:'p1',userId:'u2',ts:H(19)},
+      {id:U.uid('l'),targetType:'post',targetId:'p1',userId:'u3',ts:H(18)},
+      {id:U.uid('l'),targetType:'post',targetId:'p1',userId:'u5',ts:H(17)},
+      {id:U.uid('l'),targetType:'post',targetId:'p3',userId:'u2',ts:H(15)},
+      {id:U.uid('l'),targetType:'post',targetId:'p6',userId:'u1',ts:H(12)},
+      {id:U.uid('l'),targetType:'post',targetId:'p7',userId:'u1',ts:H(10)}
+    ];
+    db.collections = [
+      {id:U.uid('col'),userId:'u2',targetType:'post',targetId:'p3',ts:H(12)},
+      {id:U.uid('col'),userId:'u1',targetType:'post',targetId:'p5',ts:H(8)},
+      {id:U.uid('col'),userId:'u1',targetType:'goods',targetId:'g5',ts:H(5)},
+      {id:U.uid('col'),userId:'u2',targetType:'goods',targetId:'g1',ts:H(3)},
+      {id:U.uid('col'),userId:'u1',targetType:'commission',targetId:'m9',ts:H(4)}
+    ];
+    // 关注关系
+    db.follows = [];
+    db.users.forEach(u=>{ (u.follows||[]).slice().forEach(fid=>{ db.follows.push({id:U.uid('f'),from:u.id,to:fid,ts:D(50)}); }); });
+    db.users.forEach(u=>{ u.fans = db.follows.filter(f=>f.to===u.id).map(f=>f.from); u.follows = db.follows.filter(f=>f.from===u.id).map(f=>f.to); });
+
+    // 12 条委托订单（覆盖：已完成×2 待验收 进行中 已接单 待接单×5 已取消 已过期）
+    const commSeed = [
+      // 发布人, 标题, 描述, 分类, 价格, 地点, 可议价, 状态
+      ['u1','代取菜鸟驿站快递','帮取一个包裹，驿站A区12号柜，今天18点前','代取快递',8,'菜鸟驿站A区',false,'已完成'],
+      ['u2','代买食堂午饭','二食堂三楼随便买，预算15含饭钱','代买代购',15,'二食堂',true,'已完成'],
+      ['u3','辅导英语口语','陪练半小时口语，六级备考','学习辅导',30,'图书馆三楼',false,'待验收'],
+      ['u4','分享机械制图笔记','上节课笔记拍照发我即可','资料分享',5,'线上',false,'进行中'],
+      ['u5','跑腿取打印件','帮取打印资料，教学楼B打印室','跑腿办事',6,'教学楼B',false,'已接单'],
+      ['u1','代取快递（大件）','一个大箱子，需要小推车','代取快递',12,'菜鸟驿站B区',true,'待接单'],
+      ['u6','代购美术用品','校门口画材店买一盒马克笔','代买代购',20,'校门口',false,'已取消'],
+      ['u3','辅导高数作业','几道积分题不会，求讲解','学习辅导',25,'自习室',false,'已过期'],
+      ['u2','跑腿送文件','把文件从经管楼送到计科楼','跑腿办事',10,'经管楼',false,'待接单'],
+      ['u5','代取快递（小件）','一个小信封','代取快递',5,'菜鸟驿站A区',false,'待接单'],
+      ['u4','资料分享：考研真题','有偿分享近三年机械原理真题','资料分享',15,'线上',false,'待接单'],
+      ['u7','其他：帮忙填问卷','填一份调研问卷，5分钟搞定','其他',3,'线上',false,'待接单']
+    ];
+    db.commissions = commSeed.map((c,i)=>{
+      const id='m'+(i+1); const ts=D(10-i); const status=c[7];
+      // 截止时间：已过期用过去时间，其余用未来时间，避免误判
+      const deadline = status==='已过期' ? now - 86400000 : now + (i+1)*86400000 + 3600000*3;
+      const obj={ id, publisherId:c[0], title:c[1], desc:c[2], category:c[3], price:c[4], deadline,
+        location:c[5], bargainable:!!c[6], status, acceptedBy:null, orderNo:orderNo('CM',i),
+        frozen:false, images:i%3===0?[U.placeholder('委托图',300,200)]:[],
+        timeline:[{status:'待接单',ts}], collectCount:0, collectors:[], createdAt:ts, updatedAt:ts };
+      // 接单人（已完成/待验收/进行中/已接单都有接单人）
+      if(['已完成','待验收','进行中','已接单'].includes(status)){
+        obj.acceptedBy = c[0]==='u1'?'u2':'u1';
+        obj.timeline.push({status:'已接单',ts:ts+3600000});
+      }
+      if(['已完成','待验收','进行中'].includes(status)) obj.timeline.push({status:'进行中',ts:ts+7200000});
+      if(status==='待验收') obj.timeline.push({status:'待验收',ts:ts+9000000});
+      if(status==='已完成'){ obj.timeline.push({status:'待验收',ts:ts+9000000}); obj.timeline.push({status:'已完成',ts:ts+86400000}); }
+      if(status==='已取消') obj.timeline.push({status:'已取消',ts:ts+5000000});
+      if(status==='已过期') obj.timeline.push({status:'已过期',ts:now-3600000});
+      return obj;
+    });
+    // 接单申请
+    db.bids = [
+      {id:U.uid('b'),commissionId:'m1',userId:'u2',quote:8,note:'我现在就去取',ts:D(9),status:'选中'},
+      {id:U.uid('b'),commissionId:'m1',userId:'u3',quote:8,note:'我也能取',ts:D(9),status:'未选中'},
+      {id:U.uid('b'),commissionId:'m2',userId:'u1',quote:15,note:'我去食堂顺路',ts:D(8),status:'选中'},
+      {id:U.uid('b'),commissionId:'m3',userId:'u1',quote:30,note:'我可以陪练',ts:D(7),status:'选中'},
+      {id:U.uid('b'),commissionId:'m4',userId:'u1',quote:5,note:'我有笔记',ts:D(6),status:'选中'},
+      {id:U.uid('b'),commissionId:'m5',userId:'u2',quote:6,note:'正好要去教学楼B',ts:D(5),status:'选中'},
+      {id:U.uid('b'),commissionId:'m6',userId:'u3',quote:12,note:'我有小推车',ts:D(4),status:'待选'},
+      {id:U.uid('b'),commissionId:'m9',userId:'u6',quote:10,note:'我顺路',ts:H(8),status:'待选'}
+    ];
+    // 互评
+    db.reviews = [
+      {id:U.uid('r'),commissionId:'m1',from:'u1',to:'u2',score:5,content:'取件很快，态度好',ts:D(1)},
+      {id:U.uid('r'),commissionId:'m1',from:'u2',to:'u1',score:5,content:'付款爽快',ts:D(1)},
+      {id:U.uid('r'),commissionId:'m2',from:'u2',to:'u1',score:4,content:'饭有点凉了',ts:H(2)},
+      {id:U.uid('r'),commissionId:'m2',from:'u1',to:'u2',score:5,content:'沟通愉快',ts:H(2)}
+    ];
+
+    // 12 件闲置物品（含已售出/已预订/已下架/在售）
+    const goodsSeed = [
+      // 卖家, 标题, 描述, 分类, 成色, 售价, 原价, 地点, 可小刀, 状态
+      ['u1','iPad mini6 9成新','自用半年，无磕碰，配原装充电器','数码电子','九成新',1800,2199,'校内面交',true,'已售出'],
+      ['u2','高数教材同济版','用了一学期，有少量笔记','图书教材','八成新',15,39,'校内面交',false,'已售出'],
+      ['u3','英语六级真题集','近五年真题，几乎全新','图书教材','九成新',20,45,'校内面交',true,'已预订'],
+      ['u4','机械制图工具套装','圆规直尺套装，毕业出','生活用品','八成新',25,68,'校内面交',false,'已预订'],
+      ['u5','罗技无线鼠标','用了一年，功能正常','数码电子','八成新',60,129,'校内面交',true,'在售'],
+      ['u6','马克笔36色套装','设计课买的，用得少','美妆个护','九成新',80,168,'校内面交',false,'在售'],
+      ['u1','篮球（斯伯丁）','打了半年，气密良好','运动户外','七成新',80,180,'操场面交',true,'在售'],
+      ['u2','优衣库卫衣M码','买小了没穿过','衣物鞋包','全新',90,149,'校内面交',false,'在售'],
+      ['u3','考研政治笔记','手写笔记，很详细','图书教材','八成新',10,0,'线上发图',false,'在售'],
+      ['u4','台灯护眼款','宿舍用，毕业出','生活用品','九成新',35,89,'校内面交',true,'在售'],
+      ['u5','Switch游戏卡带塞尔达','通关出','数码电子','九成新',180,299,'校内面交',false,'已下架'],
+      ['u6','画板A3带支架','美术课用，几乎没用过','其他闲置','九成新',40,99,'校内面交',true,'在售']
+    ];
+    db.goods = goodsSeed.map((g,i)=>{
+      const id='g'+(i+1); const ts=D(12-i); const status=g[9];
+      const obj={ id, sellerId:g[0], title:g[1], desc:g[2], category:g[3], quality:g[4], price:g[5], origin:g[6],
+        location:g[7], bargainable:!!g[8], status, orderNo:orderNo('GD',i),
+        images:[U.placeholder(g[1].slice(0,4),300,300)], collectCount:0, collectors:[], buyerId:null, soldAt:null,
+        createdAt:ts, updatedAt:ts };
+      if(status==='已售出'){ obj.buyerId = g[0]==='u1'?'u2':'u1'; obj.soldAt=ts+86400000; }
+      if(status==='已预订'){ obj.buyerId = g[0]==='u1'?'u3':'u2'; }
+      return obj;
+    });
+    // 闲置想要（已预订物品对应"已接受"想要记录）
+    db.goodsWants = [
+      {id:U.uid('gw'),goodsId:'g3',userId:'u5',note:'想要，能便宜点吗',ts:D(2),status:'已接受'},
+      {id:U.uid('gw'),goodsId:'g4',userId:'u1',note:'想要，什么时候方便面交',ts:D(1),status:'已接受'},
+      {id:U.uid('gw'),goodsId:'g5',userId:'u3',note:'有意，能小刀吗',ts:H(6),status:'待处理'},
+      {id:U.uid('gw'),goodsId:'g5',userId:'u6',note:'想要鼠标',ts:H(4),status:'待处理'}
+    ];
+    // 计数重算
+    db.posts.forEach(p=>{ p.likes = db.likes.filter(l=>l.targetType==='post'&&l.targetId===p.id).map(l=>l.userId);
+      p.collects = db.collections.filter(c=>c.targetType==='post'&&c.targetId===p.id).map(c=>c.userId);
+      p.commentCount = db.comments.filter(c=>c.postId===p.id).length; });
+    db.goods.forEach(g=>{ g.collectors = db.collections.filter(c=>c.targetType==='goods'&&c.targetId===g.id).map(c=>c.userId); g.collectCount=g.collectors.length; });
+    db.commissions.forEach(c=>{ c.collectors = db.collections.filter(x=>x.targetType==='commission'&&x.targetId===c.id).map(x=>x.userId); c.collectCount=c.collectors.length; });
+
+    // 交易流水（含 orderNo）
+    db.transactions = [
+      {id:U.uid('t'),type:'委托结算',refId:'m1',from:'u1',to:'u2',amount:8,balanceAfter:192,ts:D(1),desc:'委托 m1 完成结算',orderNo:'CM20260000000'},
+      {id:U.uid('t'),type:'委托结算',refId:'m2',from:'u2',to:'u1',amount:15,balanceAfter:185,ts:H(2),desc:'委托 m2 完成结算',orderNo:'CM20260000137'},
+      {id:U.uid('t'),type:'闲置购买',refId:'g1',from:'u2',to:'u1',amount:1800,balanceAfter:200,ts:D(1),desc:'闲置 g1 已售出',orderNo:'GD20260000000'},
+      {id:U.uid('t'),type:'闲置收入',refId:'g1',from:'u2',to:'u1',amount:1800,balanceAfter:2000,ts:D(1),desc:'卖家收到货款',orderNo:'GD20260000000'},
+      {id:U.uid('t'),type:'闲置购买',refId:'g2',from:'u1',to:'u2',amount:15,balanceAfter:200,ts:H(20),desc:'闲置 g2 已售出',orderNo:'GD20260000137'},
+      {id:U.uid('t'),type:'闲置收入',refId:'g2',from:'u1',to:'u2',amount:15,balanceAfter:203,ts:H(20),desc:'卖家收到货款',orderNo:'GD20260000137'}
+    ];
+
+    // 通知（覆盖：点赞/评论/关注/接单申请/订单状态/闲置预订/闲置售出）
+    db.notifications = [
+      {id:U.uid('n'),userId:'u1',type:'点赞',content:'李婷 赞了你的帖子《高数期末复习攻略》',refType:'post',refId:'p1',read:false,ts:H(19)},
+      {id:U.uid('n'),userId:'u1',type:'评论',content:'李婷 评论了你的帖子《高数期末复习攻略》',refType:'post',refId:'p1',read:false,ts:H(18)},
+      {id:U.uid('n'),userId:'u1',type:'关注',content:'李婷 关注了你',refType:'user',refId:'u2',read:false,ts:D(50)},
+      {id:U.uid('n'),userId:'u1',type:'接单申请',content:'王浩 申请接单《代取快递（大件）》',refType:'commission',refId:'m6',read:false,ts:D(4)},
+      {id:U.uid('n'),userId:'u2',type:'订单状态',content:'你的委托《代取菜鸟驿站快递》已完成',refType:'commission',refId:'m1',read:true,ts:D(1)},
+      {id:U.uid('n'),userId:'u2',type:'闲置预订',content:'王浩 想要你的《高数教材同济版》',refType:'goods',refId:'g2',read:false,ts:D(2)},
+      {id:U.uid('n'),userId:'u1',type:'闲置售出',content:'李婷 购买了你的《iPad mini6 9成新》',refType:'goods',refId:'g1',read:true,ts:D(1)},
+      {id:U.uid('n'),userId:'u1',type:'点赞',content:'陈静 赞了你的帖子《求助：电脑蓝屏怎么办》',refType:'post',refId:'p4',read:false,ts:H(5)}
+    ];
+
+    // AI 校园知识库（≥30 条）
+    db.aiKnowledge = [
+      {id:'k1',q:['选课','抢课','教务系统'],a:'选课一般在教务系统进行，高峰期容易卡顿，建议凌晨或清晨访问。先选必修再选公选，注意学分上限。'},
+      {id:'k2',q:['四六级','英语','听力','六级','四级'],a:'四六级备考建议：听力多听真题精听，阅读先看题再定位关键词，写作背模板，翻译积累常见句型。每天坚持2小时，2个月可见效。'},
+      {id:'k3',q:['图书馆','占座','自习','座位'],a:'图书馆开放时间一般7:00-22:30，高峰期需早起排队。可用校园卡刷卡入馆，座位先到先得，离开超过30分钟视为放弃。'},
+      {id:'k4',q:['宿舍','报修','维修','宿管'],a:'宿舍设施报修请在后勤报修系统提交，或到宿管处登记，注明楼栋号、房间号、故障描述，一般1-3个工作日处理。'},
+      {id:'k5',q:['考研','研究生','复习','上岸'],a:'考研复习建议分三轮：基础阶段(3-6月)过课本，强化阶段(7-9月)刷题，冲刺阶段(10-12月)真题模拟。数学重基础，英语重真题，政治重时政。'},
+      {id:'k6',q:['社团','招新','活动','百团'],a:'社团招新一般在开学第一周，百团大战现场报名。加入2-3个为宜，注意活动时间与学业平衡。'},
+      {id:'k7',q:['食堂','吃饭','菜品','饭'],a:'食堂一般11:00-13:00、17:00-19:00供餐。各食堂特色菜不同，可关注学校公众号每周菜单。刷校园卡支付，支持微信支付宝充值。'},
+      {id:'k8',q:['奖助学金','奖学金','补助','助学金'],a:'奖学金分国家奖学金、校级奖学金、企业奖学金，一般按学年综测排名评定。助学金需提交家庭经济情况证明，每学年申请一次。'},
+      {id:'k9',q:['教务','流程','手续','办事'],a:'常见教务手续：选课、退课、补考、缓考、转专业、休学、毕业。在教务系统或教务处办理，注意各流程截止时间。'},
+      {id:'k10',q:['校园卡','一卡通','充值','饭卡'],a:'校园卡可在食堂、超市、图书馆、洗澡使用。充值方式：圈存机、微信小程序、支付宝生活号。丢失请到一卡通中心挂失补办。'},
+      {id:'k11',q:['快递','取件','菜鸟','包裹'],a:'快递一般放在菜鸟驿站，凭取件码取件。大件在B区，小件在A区。取件免费，代取可发委托。'},
+      {id:'k12',q:['二手','闲置','交易','出物'],a:'校园二手交易推荐使用本平台「闲置」板块，校内面交最安全。注意验货后再付款，贵重物品建议当面测试。'},
+      {id:'k13',q:['转专业','换专业'],a:'转专业一般在大一末或大二初申请，需满足绩点要求并通过学院考核。具体政策以教务处当年通知为准，建议提前咨询辅导员。'},
+      {id:'k14',q:['挂科','补考','重修'],a:'挂科后一般有补考机会，补考不过需重修。重修需在教务系统选课并缴纳学分费。建议及时关注补考安排，避免影响毕业。'},
+      {id:'k15',q:['体测','体育','跑步','800米'],a:'大学生体测包括身高体重、肺活量、50米、坐位体前屈、立定跳远、引体向上/仰卧起坐、800/1000米。每年一次，不及格需补测。'},
+      {id:'k16',q:['请假','病假','事假'],a:'请假需在教务或学工系统提交申请，病假附医院证明，事假说明原因。3天以内辅导员审批，超过需院系审批。'},
+      {id:'k17',q:['宿舍','断电','熄灯','门禁'],a:'宿舍一般23:00熄灯断电，门禁同样23:00。部分宿舍楼有自习室可通宵。注意用电安全，禁用大功率电器。'},
+      {id:'k18',q:['网费','校园网','宽带','WiFi'],a:'校园网需在信息中心开通，按月或按学期计费。高峰期可能限速。连接SSID后在认证页面用学号登录。'},
+      {id:'k19',q:['打印','复印','打印店'],a:'校内打印店一般在教学楼或图书馆附近，黑白0.1元/张，彩色0.5元起。可U盘或微信传文件。'},
+      {id:'k20',q:['洗衣','洗衣机','洗衣房'],a:'宿舍楼一般有公共洗衣房，扫码支付使用。注意分开深浅色衣物，贵重衣物建议手洗或送干洗。'},
+      {id:'k21',q:['医保','报销','医疗'],a:'大学生医保一般在入学时统一办理，校医院就诊可报销。校外就医需保留票据，按学校规定流程报销。'},
+      {id:'k22',q:['兼职','实习','打工'],a:'校内勤工助学岗位可关注学工系统；校外兼职注意安全，谨防诈骗，不交押金、不刷单。实习可关注就业中心发布的岗位。'},
+      {id:'k23',q:['就业','秋招','春招','简历'],a:'秋招一般9-11月，春招3-4月。提前准备简历、项目经历，多参加宣讲会。学校就业中心提供简历修改与模拟面试。'},
+      {id:'k24',q:['毕业','论文','答辩'],a:'毕业需完成学分、毕业论文（设计）并通过答辩。论文注意查重率要求，答辩前多与导师沟通修改。'},
+      {id:'k25',q:['选课','退课','公选','学分'],a:'公选课注意学分要求与开课时间，退课有截止时间。抢不到热门课可关注退课释放的名额，或下学期再选。'},
+      {id:'k26',q:['驾照','驾校','学车'],a:'大学期间考驾照时间充裕，校内或附近驾校可咨询。注意选择正规驾校，签订合同，警惕低价陷阱。'},
+      {id:'k27',q:['考试','复习','备考','期末'],a:'期末复习建议提前2-3周开始，梳理重点、做往年真题、组建学习小组。合理分配时间，避免熬夜。'},
+      {id:'k28',q:['心理','咨询','压力','情绪'],a:'学校心理中心提供免费心理咨询，可预约。压力大时多与朋友家人沟通，适当运动放松。如有严重情绪问题及时求助。'},
+      {id:'k29',q:['安全','防骗','诈骗'],a:'谨防电信诈骗：不轻信陌生来电、不点陌生链接、不向陌生账户转账。遇到"刷单""中奖""退款"等一律警惕，及时报警。'},
+      {id:'k30',q:['交通','校车','班车','出行'],a:'校区之间一般有校车，刷卡或扫码乘坐。校外出行可乘公交地铁，注意末班车时间。'},
+      {id:'k31',q:['证件','学生证','补办'],a:'学生证丢失可到教务处补办，需带照片和身份证明。补办期间可用校园卡或教务系统证明身份。'},
+      {id:'k32',q:['快递代取','代取','跑腿'],a:'需要代取快递可以在「委托」板块发布代取快递任务，填写驿站位置、时间和预算，等待同学接单。'}
+    ];
+
+    // 举报（进入后台待处理）
+    db.reports = [
+      {id:U.uid('rp'),reporterId:'u5',targetType:'post',targetId:'p11',reason:'内容不实/疑似广告',status:'待处理',ts:H(5)},
+      {id:U.uid('rp'),reporterId:'u3',targetType:'goods',targetId:'g9',reason:'价格异常，疑似虚假',status:'待处理',ts:H(3)}
+    ];
+
+    audit('系统初始化','种子数据已生成','system');
+  }
+
+  return { load, save, reset, all, find, findIdx, insert, update, remove, where,
+    setSession, getSession, clearSession, audit, defaultDB };
+})();
+Store.load();

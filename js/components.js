@@ -1,0 +1,209 @@
+/* components.js —— 公共组件：NavBar/TabBar/Avatar/通知铃铛/搜索/AI 对话面板/列表卡片/分页 */
+window.Components = (function(){
+  const me = ()=>S.Auth.current();
+
+  function navbar(title, opt){ opt=opt||{};
+    const left = opt.back?`<div class="back" onclick="Router.back()">‹</div>`:`<div class="logo">🎓</div>`;
+    const right = `<div class="right">${opt.right||''}</div>`;
+    return `<div class="navbar">${left}<div class="title">${U.esc(title)}</div>${right}</div>`;
+  }
+  // 顶部右侧：搜索 + 通知
+  function promptSearch(){ U.prompt('搜索帖子 / 委托 / 闲置 / 用户', v=>{ if(v&&v.trim()) Router.go('/search/'+encodeURIComponent(v.trim())); }); }
+  function topRight(){ return `<span class="nav-act" onclick="Components.promptSearch()" title="搜索">🔍</span>${bell()}`; }
+  // 搜索框 + 右侧动作按钮（发帖/发布），同一行并排
+  function searchBar(placeholder, actionText, actionJs, fn){
+    return `<div class="search-row">
+      <div class="search-box">🔍<input placeholder="${U.esc(placeholder||'搜索')}" onkeydown="if(event.key==='Enter')${fn||'Components._onSearch'}(this.value)"></div>
+      ${actionText?`<button class="search-act" onclick="${actionJs||''}">${U.esc(actionText)}</button>`:''}
+    </div>`;
+  }
+
+  const TABS = [
+    {path:'/forum', icon:'💬', name:'论坛'},
+    {path:'/commission', icon:'📋', name:'委托'},
+    {path:'/goods', icon:'🛍️', name:'闲置'},
+    {path:'/mine', icon:'👤', name:'我的'}
+  ];
+  function tabbar(active){
+    return `<div class="tabbar">${TABS.map(t=>`<div class="tab ${t.path===active?'active':''}" onclick="Router.go('${t.path}')"><span class="ic">${t.icon}</span><span>${t.name}</span></div>`).join('')}</div>`;
+  }
+
+  function avatar(u, size){ if(!u) return '<div class="avatar">?</div>';
+    const st = size?`style="width:${size}px;height:${size}px;font-size:${Math.round(size/2.4)}px"`:'';
+    return `<div class="avatar" ${st}>${u.avatar?`<img src="${u.avatar}" alt="">`:U.esc((u.name||'?').slice(0,1))}</div>`; }
+  function userName(u){ if(!u) return '未知用户'; return U.esc(u.name); }
+
+  /* 通知铃铛（右上角）+ 下拉列表 */
+  function bell(){
+    const u=me(); if(!u) return `<span onclick="Router.go('/login')" class="muted" style="color:#fff;font-size:13px">登录</span>`;
+    const c=S.Notif.unreadCount(u.id);
+    return `<span id="bell" onclick="Components.toggleNotif(event)">🔔${c?`<span class="dot">${c>99?'99+':c}</span>`:''}</span>`;
+  }
+  function toggleNotif(e){ if(e) e.stopPropagation(); const old=document.getElementById('notif-panel');
+    if(old){ old.remove(); return; } renderNotif(); }
+  function renderNotif(){ const u=me(); if(!u) return;
+    const list=S.Notif.list(u.id).slice(0,10);
+    const panel=document.createElement('div'); panel.id='notif-panel';
+    panel.innerHTML=`<div class="notif-head"><b>消息通知</b><span class="muted" onclick="Components._readAllNotif()" style="cursor:pointer">全部已读</span></div>
+      <div class="notif-list">${list.length?list.map(n=>`<div class="notif-item ${n.read?'':'unread'}" onclick="Components.openNotif('${n.id}','${n.refType}','${n.refId}')"><b>${U.esc(n.type)}</b><div class="muted ellipsis2">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div>`).join(''):'<div class="empty" style="padding:20px"><span class="ic">🔔</span>暂无通知</div>'}</div>
+      <div class="notif-foot" onclick="Router.go('/notifications');Components.closeNotif()">查看全部</div>`;
+    document.body.appendChild(panel);
+    setTimeout(()=>{ document.addEventListener('click', closeNotif, {once:true}); },0);
+    panel.addEventListener('click', e=>e.stopPropagation());
+  }
+  function closeNotif(){ const p=document.getElementById('notif-panel'); if(p) p.remove(); }
+  function _readAllNotif(){ const u=me(); if(u) S.Notif.readAll(u.id); closeNotif(); Router.go('/notifications'); }
+  function openNotif(id, refType, refId){ S.Notif.read(id); closeNotif();
+    if(refType==='post') Router.go('/forum/'+refId);
+    else if(refType==='commission') Router.go('/commission/'+refId);
+    else if(refType==='goods') Router.go('/goods/'+refId);
+    else if(refType==='user') Router.go('/user/'+refId);
+    else Router.go('/notifications'); }
+
+  /* 搜索框（搜索页用） */
+  function searchBox(placeholder, fn){ return `<div class="search-box">🔍<input id="g_search" placeholder="${U.esc(placeholder||'搜索')}" onkeydown="if(event.key==='Enter')${fn||'Components._onSearch'}(this.value)"></div>`; }
+  function _onSearch(v){ if(v&&v.trim()) Router.go('/search/'+encodeURIComponent(v.trim())); }
+
+  /* ============ AI 悬浮窗（会话按账号持久化） ============ */
+  let aiOpen=false, aiMax=false, aiSession=[], aiTyping=false;
+  const aiKey = (uid)=> 'campushub_ai_'+uid;
+  function loadAiSession(uid){ return U.safeJson(localStorage.getItem(aiKey(uid)), []); }
+  function saveAiSession(uid, arr){ try{ localStorage.setItem(aiKey(uid), JSON.stringify(arr.slice(-40))); }catch(e){} }
+
+  function aiFab(){ return `<div id="ai-fab" onclick="Components.toggleAI()">🤖</div>`; }
+  function toggleAI(){ aiOpen=!aiOpen; if(aiOpen) renderAI(); else closeAI(); }
+  function closeAI(){ aiOpen=false; const p=document.getElementById('ai-panel'); if(p) p.remove(); }
+  function renderAI(){
+    closeAI(); aiOpen=true;
+    const u=me();
+    if(!u){ U.toast('请先登录后使用 AI 助手'); Router.go('/login'); return; }
+    aiSession = loadAiSession(u.id);
+    if(!aiSession.length){ aiSession.push({role:'bot',text:'你好！我是校园帮 AI 助手（演示版）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
+    const panel=document.createElement('div'); panel.id='ai-panel'; if(aiMax) panel.classList.add('max');
+    panel.innerHTML=`<div class="ai-head">
+        <b>🤖 AI 助手 <span class="muted" style="font-size:11px">演示版·可接入盘古大模型</span></b>
+        <span class="ai-head-btns">
+          <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">🗑️</span>
+          <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'🗗':'🗖'}</span>
+          <span onclick="Components.toggleAI()" style="cursor:pointer">✕</span>
+        </span>
+      </div>
+      <div class="ai-chips">${['/找委托 取快递','/答疑 选课','我周五下午想找人取快递，预算10块以内','我能辅导英语'].map(c=>`<span class="chip" onclick="Components.aiSend('${c.replace(/'/g,"\\'")}')">${c}</span>`).join('')}</div>
+      <div class="ai-body" id="ai-body"></div>
+      <div class="ai-foot"><input id="ai-input" placeholder="输入问题或 / 指令…" onkeydown="if(event.key==='Enter')Components.aiSend(this.value)"><button class="btn btn-sm" onclick="Components.aiSend(document.getElementById('ai-input').value)">发送</button></div>`;
+    document.body.appendChild(panel);
+    const body=panel.querySelector('#ai-body');
+    renderAIBubbles(body); body.scrollTop=body.scrollHeight;
+  }
+  function renderAIBubbles(body){
+    body.innerHTML = aiSession.map(m=>{
+      if(m._typing) return `<div class="ai-bubble bot typing"><span></span><span></span><span></span></div>`;
+      if(m.role==='bot') return `<div class="ai-bubble bot">${U.esc(m.text).replace(/\n/g,'<br>')}${m.cards?renderAICards(m.cards):''}${m.action?renderAIAction(m.action):''}</div>`;
+      return `<div class="ai-bubble user">${U.esc(m.text)}</div>`;
+    }).join('');
+  }
+  function renderAICards(cards){ return '<div style="margin-top:8px">'+cards.map(c=>{
+    if(c.type==='commission'){ const cm=S.Comm.get(c.id); if(!cm) return '';
+      return `<div class="card ai-card" onclick="Router.go('/commission/${c.id}')"><b>${U.esc(cm.title)}</b><div class="muted">${U.money(cm.price)} · ${cm.category} · ${cm.status}</div>${c.reason?`<div class="muted" style="font-size:11px;color:var(--success)">💡 ${U.esc(c.reason)}</div>`:''}</div>`; }
+    if(c.type==='post'){ const p=Store.find('posts',c.id); if(!p) return '';
+      return `<div class="card ai-card" onclick="Router.go('/forum/${c.id}')"><b>${U.esc(p.title)}</b></div>`; }
+    if(c.type==='goods'){ const g=Store.find('goods',c.id); if(!g) return '';
+      return `<div class="card ai-card" onclick="Router.go('/goods/${c.id}')"><b>${U.esc(g.title)}</b><div class="muted">${U.money(g.price)}</div></div>`; }
+    return '';
+  }).join('')+'</div>'; }
+  function renderAIAction(a){
+    if(a.type==='toPost') return `<button class="btn btn-sm mt8" onclick="Components._aiToPost()">去发帖（已预填文案）</button>`;
+    if(a.type==='toCommission') return `<button class="btn btn-sm mt8" onclick="Components._aiToCommission()">去发布委托（已预填）</button>`;
+    if(a.type==='toGoods') return `<button class="btn btn-sm mt8" onclick="Components._aiToGoods()">去发布闲置（已预填）</button>`;
+    return ''; }
+  function _aiToPost(){ const last=aiSession[aiSession.length-1]; if(last&&last.action) sessionStorage.setItem('ai_prefill', last.action.content||''); closeAI(); Router.go('/forum/new'); }
+  function _aiToCommission(){ const last=aiSession[aiSession.length-1]; if(last&&last.action) sessionStorage.setItem('ai_prefill_comm', last.action.desc||''); closeAI(); Router.go('/commission/new'); }
+  function _aiToGoods(){ const last=aiSession[aiSession.length-1]; if(last&&last.action) sessionStorage.setItem('ai_prefill_goods', last.action.desc||''); closeAI(); Router.go('/goods/new'); }
+  function maxAI(){ aiMax=!aiMax; renderAI(); }
+  function aiSend(text){ text=(text||'').trim(); if(!text||aiTyping) return;
+    const u=me(); if(!u){ U.toast('请先登录'); return; }
+    aiSession.push({role:'user',text}); aiTyping=true;
+    const body=document.getElementById('ai-body'); renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    const input=document.getElementById('ai-input'); if(input) input.value='';
+    aiSession.push({role:'bot',_typing:true}); renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    setTimeout(()=>{
+      aiSession = aiSession.filter(m=>!m._typing);
+      let r; try{ r=AI.chat(text,u.id); }catch(e){ r={text:'抱歉，我这边出了点小问题，请换个说法再试～'}; }
+      aiSession.push({role:'bot',text:r.text,cards:r.cards,action:r.action});
+      saveAiSession(u.id, aiSession); aiTyping=false;
+      renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    }, 420);
+  }
+  function clearAI(){ const u=me(); if(!u) return; U.confirm('确认清空当前账号的 AI 会话记录？',()=>{
+    aiSession=[]; try{ localStorage.removeItem(aiKey(u.id)); }catch(e){}
+    aiSession.push({role:'bot',text:'会话已清空。有什么可以帮你的吗？'}); saveAiSession(u.id,aiSession);
+    renderAI(); U.toastSuccess('已清空会话'); }); }
+
+  /* ============ 列表卡片渲染 ============ */
+  function postItem(p){ const u=S.User.get(p.authorId); const isAnon=!!p.anonymous;
+    const name = isAnon?'匿名用户':(u?u.name:'未知用户');
+    const col = p.college?((Store.find('colleges',p.college)||{}).name||''):'';
+    const av = isAnon?`<div class="avatar">匿</div>`:avatar(u);
+    return `<div class="card post-item" onclick="Router.go('/forum/${p.id}')">
+      <div class="row">${av}<div class="grow"><b class="ellipsis">${U.esc(p.title)}</b><div class="muted">${U.esc(name)}${isAnon?' · 匿名':''}${col?' · '+U.esc(col):''} · ${U.fromNow(p.createdAt)}</div></div></div>
+      <div class="summary">${U.esc((p.content||'').slice(0,90))}</div>
+      ${p.images&&p.images[0]?`<img class="cover" src="${p.images[0]}" alt="">`:''}
+      <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">❤️${(p.likes||[]).length} 💬${p.commentCount||0} ⭐${(p.collects||[]).length}</span></div>
+    </div>`; }
+  function commItem(c){ const u=S.User.get(c.publisherId);
+    const icon={ '代取快递':'📦','代买代购':'🛒','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'✨' }[c.category]||'📋';
+    return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
+      <div class="comm-thumb">${icon}</div>
+      <div class="comm-body">
+        <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
+        <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?u.name:'未知')}</div>
+        <div class="muted">截止 ${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
+        <div class="comm-price">${U.money(c.price)}</div>
+      </div>
+    </div>`; }
+  function goodsItem(g){
+    const icon={ '数码电子':'📱','图书教材':'📚','衣物鞋包':'👕','生活用品':'🧴','运动户外':'🏀','美妆个护':'💄','其他闲置':'📦' }[g.category]||'🛍️';
+    return `<div class="card goods-card" onclick="Router.go('/goods/${g.id}')">
+      <div class="goods-ph"><span class="ph-ic">${icon}</span><span>${U.esc(g.category)}</span></div>
+      <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
+      <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
+      <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
+      <div class="between mt8"><span class="muted">♡ ${g.collectCount||0}</span>${U.statusTag(g.status)}</div>
+    </div>`; }
+
+  /* ============ 分页（加载更多） ============ */
+  const _paged = {};
+  function paged(key, items, renderFn, size){
+    size = size||6; items = items||[];
+    _paged[key] = {items, renderFn, size, shown:Math.min(size, items.length)};
+    const first = items.slice(0,size).map((x,i)=>renderFn(x,i)).join('');
+    return `<div id="pl_${key}">${first}</div><div id="plmore_${key}">${moreBtn(key, items.length-size)}</div>`;
+  }
+  function moreBtn(key, rest){ return rest>0?`<button class="btn btn-line btn-block mt8" onclick="Components.loadMore('${key}')">加载更多（剩余 ${rest}）</button>`:''; }
+  function loadMore(key){ const p=_paged[key]; if(!p) return;
+    const next=p.items.slice(p.shown, p.shown+p.size);
+    const el=document.getElementById('pl_'+key); if(el) el.insertAdjacentHTML('beforeend', next.map((x,i)=>p.renderFn(x,p.shown+i)).join(''));
+    p.shown+=p.size;
+    const rest=p.items.length-p.shown; const more=document.getElementById('plmore_'+key); if(more) more.innerHTML=moreBtn(key, rest);
+  }
+
+  /* 空状态 / 加载态 */
+  function empty(icon, text){ return `<div class="empty"><span class="ic">${icon||'📭'}</span>${U.esc(text||'暂无数据')}</div>`; }
+  function loadingState(text){ return `<div class="loading"><div class="spinner"></div><div class="muted" style="margin-top:8px">${U.esc(text||'加载中…')}</div></div>`; }
+
+  // 渲染后钩子：注入 AI 悬浮入口
+  function afterRender(ctx){
+    const u=me();
+    const isAuth = location.hash.startsWith('#/login')||location.hash.startsWith('#/register');
+    if(u && !isAuth){
+      if(!document.getElementById('ai-fab')){ const fab=document.createElement('div'); fab.id='ai-fab'; fab.textContent='🤖'; fab.onclick=toggleAI; document.body.appendChild(fab); }
+    } else { const f=document.getElementById('ai-fab'); if(f) f.remove(); }
+  }
+
+  return { navbar, topRight, promptSearch, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif,
+    searchBox, _onSearch,
+    aiFab, toggleAI, maxAI, aiSend, clearAI, closeAI, afterRender,
+    postItem, commItem, goodsItem, paged, loadMore, empty, loadingState,
+    _aiToPost, _aiToCommission, _aiToGoods,
+    get aiOpen(){ return aiOpen; } };
+})();
