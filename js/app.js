@@ -1,4 +1,4 @@
-/* app.js —— 前台主应用：注册路由并启动
+/* app.js —— 前台主应用：bootstrap → 注册路由 → 启动 → 降级横幅 + 未读轮询
  * 浏览类页面（论坛/委托/闲置/用户主页/搜索）访客可直接浏览；
  * 写操作与「我的」相关页需登录，登录后自动跳回原目标页。
  */
@@ -7,6 +7,56 @@
 
   // 需要登录：未登录跳登录页，并记录目标
   function requireLogin(fn){ return (ctx)=>{ const u=cur(); if(!u){ sessionStorage.setItem('after_login', location.hash.slice(1)||'/forum'); return AuthPage.login(); } return fn(ctx); }; }
+
+  /* ============ bootstrap：健康检查 + 会话恢复 + 降级横幅 ============ */
+  async function bootstrap(){
+    const cfg = window.CAMPUSHUB_CONFIG||{};
+    /* 降级横幅：未配置后端 或 Sess.mode!=='online' 时显示 */
+    if(!cfg.supabaseUrl){
+      showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
+    }else{
+      /* 在线模式：健康检查 + 会话校验 */
+      try{
+        if(window.API) await API.health();
+      }catch(e){
+        showDegradedBanner('服务暂不可用，当前为只读降级模式');
+        if(window.Sess) Sess.patch({mode:'degraded'});
+      }
+      /* 会话恢复：若 Sess 有快照但 Store 无对应用户，尝试拉 me */
+      if(window.Sess && Sess.isLogin() && Sess.user){
+        const local = Store.find('users', Sess.user.id);
+        if(!local && window.API){
+          try{ const profile = await API.me(); if(profile){ /* upsert 进 Store */ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
+        }
+      }
+    }
+  }
+  function showDegradedBanner(text){
+    const app=document.getElementById('app'); if(!app) return;
+    const bar=document.createElement('div');
+    bar.className='card'; bar.style.cssText='background:#fff7e0;border:1px solid #ffe0b3;color:#b07b1a;padding:10px 12px;margin:8px 12px;font-size:12px;border-radius:12px;';
+    bar.textContent=text;
+    app.parentNode.insertBefore(bar, app);
+  }
+
+  /* ============ 未读轮询：页面可见时每 30s ============ */
+  let _pollTimer=null;
+  function startUnreadPolling(){
+    if(_pollTimer) return;
+    const tick=()=>{
+      if(document.hidden) return;
+      const u=cur(); if(!u) return;
+      try{
+        const c=S.Notif.unreadCount(u.id);
+        if(window.Sess) Sess.patch({unreadCount:c});
+        const dot=document.querySelector('#bell .dot');
+        if(dot){ dot.textContent = c>99?'99+':c; if(!c) dot.remove(); }
+        else if(c){ const bell=document.getElementById('bell'); if(bell){ const d=document.createElement('span'); d.className='dot'; d.textContent=c>99?'99+':c; bell.appendChild(d); } }
+      }catch(e){ /* ignore */ }
+    };
+    _pollTimer=setInterval(tick, (window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.pollInterval)||30000);
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tick(); });
+  }
 
   // 根路径：默认进入论坛
   Router.on('/', ()=>{ if(cur()){ Router.go('/forum'); return ''; } Router.go('/forum'); return Components.loadingState(); });
@@ -17,8 +67,11 @@
   Router.on('/forum', ForumPage.list);
   Router.on('/forum/kw/:kw', ForumPage.list);
   Router.on('/forum/tag/:tag', ForumPage.list);
-  Router.on('/forum/college/:college', ForumPage.list);
   Router.on('/forum/sort/:sort', ForumPage.list);
+  Router.on('/forum/notices', ForumPage.notices);
+  Router.on('/forum/notices/college/:college', ForumPage.notices);
+  Router.on('/forum/college/:college/sort/:sort', ForumPage.collegeHome);
+  Router.on('/forum/college/:college', ForumPage.collegeHome);
   Router.on('/forum/new', requireLogin(ForumPage.newPost));
   Router.on('/forum/:id', ForumPage.detail);            // 放在 /forum/new 之后
 
@@ -64,5 +117,8 @@
 
   Router.on('/404', ()=>'<div class="empty"><span class="ic">🚫</span>页面不存在</div>');
 
+  /* 启动：Router 立即启动（不阻塞），bootstrap 异步并行，轮询随后 */
   Router.start();
+  try{ bootstrap(); }catch(e){ console.error('[bootstrap]', e); }
+  try{ startUnreadPolling(); }catch(e){ console.error('[poll]', e); }
 })();

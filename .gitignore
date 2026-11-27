@@ -1,0 +1,19 @@
+# 调试转储页面
+.d.html
+.dump*.html
+.dump_admin.html
+
+# 运行/错误日志
+*.log
+.edge_err*.log
+
+# 仓库备份压缩包
+.git.zip
+
+# 工具临时目录
+.arts/
+
+# 系统与编辑器缓存
+.DS_Store
+Thumbs.db
+node_modules/

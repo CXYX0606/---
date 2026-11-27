@@ -14,33 +14,42 @@ window.Admin = (function(){
   }
 
   function loginView(){
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
     return `<div class="admin-login">
       <h2 style="text-align:center;margin-bottom:6px">校园帮 · 后台管理</h2>
       <p class="muted" style="text-align:center;margin-bottom:16px">仅管理员可进入</p>
       <div class="card card-pad" style="max-width:360px;margin:0 auto">
-        <div class="field"><label>管理员账号</label><input id="ad_sid" value="admin"></div>
-        <div class="field"><label>密码</label><input id="ad_pwd" type="password" value="admin123" onkeydown="if(event.key==='Enter')document.getElementById('ad_login').click()"></div>
+        <div class="field"><label>管理员学号</label><input id="ad_sid" placeholder="管理员学号" autocomplete="username"></div>
+        <div class="field"><label>密码</label><input id="ad_pwd" type="password" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')document.getElementById('ad_login').click()"></div>
         <button class="btn btn-block" id="ad_login">登录</button>
-        <p class="muted mt8" style="text-align:center">默认 admin / admin123</p>
+        <p class="muted mt8" style="text-align:center">${online?'在线模式 · 管理员账号由初始化脚本创建':'离线模式 · 演示管理员 admin / admin123'}</p>
         <p class="muted" style="text-align:center;font-size:12px"><a href="index.html">← 返回前台</a></p>
       </div></div>`;
   }
-  function bindLogin(){ document.getElementById('ad_login').onclick=()=>{
+  async function bindLogin(){ document.getElementById('ad_login').onclick=async ()=>{
     const sid=document.getElementById('ad_sid').value.trim(), pwd=document.getElementById('ad_pwd').value;
-    const r=S.Auth.login(sid,pwd); if(!r.ok||!r.user.isAdmin){ U.toastError('管理员账号或密码错误'); S.Auth.logout(); return; }
-    U.toastSuccess('登录成功'); render();
+    if(!sid||!pwd){ U.toast('请输入学号和密码'); return; }
+    const btn=document.getElementById('ad_login'); btn.classList.add('btn-disable'); btn.textContent='登录中…';
+    try{
+      const r=await S.Auth.login(sid,pwd);
+      if(!r.ok||!r.user||!r.user.isAdmin){ U.toastError('管理员账号或密码错误'); await S.Auth.logout(); btn.classList.remove('btn-disable'); btn.textContent='登录'; return; }
+      U.toastSuccess('登录成功'); render();
+    }catch(e){
+      U.toastError((e&&e.message)||'登录失败');
+      btn.classList.remove('btn-disable'); btn.textContent='登录';
+    }
   }; }
 
   function layout(u){
     return `<div class="admin-layout">
       <div class="admin-side">
-        <div class="admin-brand">🛡️ 校园帮后台</div>
-        <a class="a ${cur==='dashboard'?'active':''}" data-p="dashboard">📊 数据看板</a>
-        <a class="a ${cur==='content'?'active':''}" data-p="content">📝 内容审计</a>
-        <a class="a ${cur==='user'?'active':''}" data-p="user">👤 用户管理</a>
-        <a class="a ${cur==='order'?'active':''}" data-p="order">📦 订单管理</a>
-        <a class="a ${cur==='report'?'active':''}" data-p="report">🚩 举报处理</a>
-        <a class="a ${cur==='audit'?'active':''}" data-p="audit">📜 操作留痕</a>
+        <div class="admin-brand">校园帮后台</div>
+        <a class="a ${cur==='dashboard'?'active':''}" data-p="dashboard">数据看板</a>
+        <a class="a ${cur==='content'?'active':''}" data-p="content">内容审计</a>
+        <a class="a ${cur==='user'?'active':''}" data-p="user">用户管理</a>
+        <a class="a ${cur==='order'?'active':''}" data-p="order">订单管理</a>
+        <a class="a ${cur==='report'?'active':''}" data-p="report">举报处理</a>
+        <a class="a ${cur==='audit'?'active':''}" data-p="audit">操作留痕</a>
         <div class="admin-foot">${U.esc(u.name)} · <a onclick="Admin._logout()">退出</a> · <a href="index.html">前台</a></div>
       </div>
       <div class="admin-main" id="ad_main"></div>
@@ -156,12 +165,12 @@ window.Admin = (function(){
     <table class="admin-table"><tr><th>操作</th><th>详情</th><th>操作人</th><th>时间</th></tr>
       ${rows.map(l=>{const u=l.operator?S.User.get(l.operator):null;return `<tr><td>${U.esc(l.action)}</td><td>${U.esc(l.detail||'')}</td><td>${u?U.esc(u.name):(U.esc(l.operator||'-'))}</td><td>${U.fmtTime(l.ts)}</td></tr>`;}).join('')||'<tr><td colspan="4" class="muted">暂无记录</td></tr>'}
     </table>
-    <div class="row between mt8"><button class="btn btn-sm btn-line" onclick="Admin._auditPage(-1)">上一页</button><span class="muted">${_auditPage} / ${pages}</span><button class="btn btn-sm btn-line" onclick="Admin._auditPage(1)">下一页</button></div>`;
+    <div class="row between mt8"><button class="btn btn-sm btn-line" onclick="Admin._auditNav(-1)">上一页</button><span class="muted">${_auditPage} / ${pages}</span><button class="btn btn-sm btn-line" onclick="Admin._auditNav(1)">下一页</button></div>`;
   }
-  function _auditPage(d){ const all=Store.all('auditLogs'); const pages=U.pageCount(all.length,20); _auditPage=Math.max(1,Math.min(pages,_auditPage+d)); show('audit'); }
+  function _auditNav(d){ const all=Store.all('auditLogs'); const pages=U.pageCount(all.length,20); _auditPage=Math.max(1,Math.min(pages,_auditPage+d)); show('audit'); }
 
-  function _logout(){ S.Auth.logout(); render(); }
+  async function _logout(){ await S.Auth.logout(); render(); }
 
-  return { render, _logout, _searchContent, _clearContent, _trace, _delPost, _delComment, _offGoods, _ban, _credit, _handleReport, _auditPage };
+  return { render, _logout, _searchContent, _clearContent, _trace, _delPost, _delComment, _offGoods, _ban, _credit, _handleReport, _auditNav };
 })();
 Admin.render();

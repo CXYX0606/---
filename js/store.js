@@ -4,7 +4,7 @@
  * bargainable（可议价）/ acceptedBy（接单人）/ targetType+targetId（通用引用）等。
  */
 window.Store = (function(){
-  const KEY = 'campushub_db_v1';
+  const KEY = 'campushub_db_v3';
   const SESSION = 'campushub_session';
   let db = null;
 
@@ -15,7 +15,16 @@ window.Store = (function(){
     colleges:[], meta:{ ver:1 }
   }; }
 
-  function load(){ if(db) return db; try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1}; return db; } }catch(e){}
+  function load(){ if(db) return db; try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1};
+      /* 完整性检查：关键字段缺失则重新 seed，避免旧/残缺数据导致渲染崩溃 */
+      if(!Array.isArray(db.users)||!Array.isArray(db.posts)||!Array.isArray(db.commissions)||!Array.isArray(db.goods)||!Array.isArray(db.colleges)){ db=defaultDB(); seed(); save(); return db; }
+      /* 字段补全：确保数组字段存在，防止 undefined.length/includes */
+      const ensureArr=(o,fields)=>{ fields.forEach(f=>{ if(!Array.isArray(o[f])) o[f]=[]; }); };
+      db.users.forEach(u=>ensureArr(u,['follows','fans']));
+      db.posts.forEach(p=>ensureArr(p,['tags','images','likes','collects']));
+      db.commissions.forEach(c=>{ ensureArr(c,['images','timeline','collectors']); if(typeof c.collectCount!=='number') c.collectCount=0; });
+      db.goods.forEach(g=>{ ensureArr(g,['images','collectors']); if(typeof g.collectCount!=='number') g.collectCount=0; });
+      return db; } }catch(e){}
     db = defaultDB(); seed(); save(); return db; }
   function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ /* 存储超限时忽略 */ } }
   function reset(){ db=defaultDB(); seed(); save(); return db; }
@@ -44,53 +53,84 @@ window.Store = (function(){
     const H = (n)=> now - n*3600000;
     const orderNo = (pfx,i)=> pfx + String(20260000000 + i*137);
 
-    // 学院
+    // 学院（八学院固定，名称不得改动）
     db.colleges = [
-      {id:'col1',name:'计算机学院',icon:'💻'},
-      {id:'col2',name:'经济管理学院',icon:'📊'},
-      {id:'col3',name:'外国语学院',icon:'🌐'},
-      {id:'col4',name:'机械工程学院',icon:'⚙️'},
-      {id:'col5',name:'艺术设计学院',icon:'🎨'}
+      {id:'col1',name:'人工智能学院',icon:'🤖',desc:'聚焦人工智能与机器学习前沿'},
+      {id:'col2',name:'文旅与公共管理学院',icon:'🏛️',desc:'培养文旅运营与公共管理人才'},
+      {id:'col3',name:'智能网联学院',icon:'🛰️',desc:'智能网联汽车与车联网技术'},
+      {id:'col4',name:'食品健康学院',icon:'🍎',desc:'食品科学与健康营养研究'},
+      {id:'col5',name:'数字商贸学院',icon:'💼',desc:'数字化商业与电子商务创新'},
+      {id:'col6',name:'艺术与新媒体学院',icon:'🎨',desc:'艺术设计与新媒体创作'},
+      {id:'col7',name:'智慧城建学院',icon:'🏙️',desc:'智慧城市与建筑工程技术'},
+      {id:'col8',name:'智能制造学院',icon:'⚙️',desc:'智能制造与工业自动化'}
     ];
 
-    // 8 个用户（含管理员），互相关注关系
+    // 8 个用户（含管理员），分配到八学院
     db.users = [
       {id:'u_admin',isAdmin:true,name:'管理员',sid:'admin',password:'admin123',class:'平台管理员',phone:'13800000000',avatar:U.placeholder('管',64,64),college:'col1',verified:true,credit:100,bio:'平台管理员',banned:false,follows:[],fans:[],createdAt:D(120)},
-      {id:'u1',name:'张明',sid:'20210001',password:'123456',class:'计科2101',phone:'13812345678',avatar:U.placeholder('张',64,64),college:'col1',verified:true,credit:95,bio:'热爱编程的大三学生',banned:false,follows:['u2','u3'],fans:['u2','u3','u4'],createdAt:D(100)},
-      {id:'u2',name:'李婷',sid:'20210002',password:'123456',class:'经管2102',phone:'13987654321',avatar:U.placeholder('李',64,64),college:'col2',verified:true,credit:92,bio:'爱学习的女生',banned:false,follows:['u1'],fans:['u1','u5'],createdAt:D(98)},
-      {id:'u3',name:'王浩',sid:'20210003',password:'123456',class:'英语2101',phone:'13711112222',avatar:U.placeholder('王',64,64),college:'col3',verified:true,credit:88,bio:'四六级冲鸭',banned:false,follows:['u1','u4'],fans:['u1'],createdAt:D(90)},
-      {id:'u4',name:'陈静',sid:'20210004',password:'123456',class:'机械2103',phone:'13633334444',avatar:U.placeholder('陈',64,64),college:'col4',verified:false,credit:80,bio:'机械女孩',banned:false,follows:['u3'],fans:['u1','u3'],createdAt:D(80)},
-      {id:'u5',name:'刘洋',sid:'20210005',password:'123456',class:'计科2101',phone:'13555556666',avatar:U.placeholder('刘',64,64),college:'col1',verified:true,credit:90,bio:'游戏与代码',banned:false,follows:['u2'],fans:['u2'],createdAt:D(70)},
-      {id:'u6',name:'赵雪',sid:'20210006',password:'123456',class:'艺术2102',phone:'13477778888',avatar:U.placeholder('赵',64,64),college:'col5',verified:true,credit:85,bio:'设计爱好者',banned:false,follows:[],fans:[],createdAt:D(60)},
-      {id:'u7',name:'孙强',sid:'20210007',password:'123456',class:'经管2102',phone:'13399990000',avatar:U.placeholder('孙',64,64),college:'col2',verified:false,credit:70,bio:'考研中',banned:false,follows:['u1'],fans:[],createdAt:D(50)}
+      {id:'u1',name:'张明',sid:'20210001',password:'123456',class:'人工智能2101',phone:'13812345678',avatar:U.placeholder('张',64,64),college:'col1',verified:true,credit:95,bio:'热爱编程的大三学生',banned:false,follows:['u2','u3'],fans:['u2','u3','u4'],createdAt:D(100)},
+      {id:'u2',name:'李婷',sid:'20210002',password:'123456',class:'数字商贸2102',phone:'13987654321',avatar:U.placeholder('李',64,64),college:'col5',verified:true,credit:92,bio:'爱学习的女生',banned:false,follows:['u1'],fans:['u1','u5'],createdAt:D(98)},
+      {id:'u3',name:'王浩',sid:'20210003',password:'123456',class:'文旅公管2101',phone:'13711112222',avatar:U.placeholder('王',64,64),college:'col2',verified:true,credit:88,bio:'四六级冲鸭',banned:false,follows:['u1','u4'],fans:['u1'],createdAt:D(90)},
+      {id:'u4',name:'陈静',sid:'20210004',password:'123456',class:'智能制造2103',phone:'13633334444',avatar:U.placeholder('陈',64,64),college:'col8',verified:false,credit:80,bio:'机械女孩',banned:false,follows:['u3'],fans:['u1','u3'],createdAt:D(80)},
+      {id:'u5',name:'刘洋',sid:'20210005',password:'123456',class:'智能网联2101',phone:'13555556666',avatar:U.placeholder('刘',64,64),college:'col3',verified:true,credit:90,bio:'车联网研究',banned:false,follows:['u2'],fans:['u2'],createdAt:D(70)},
+      {id:'u6',name:'赵雪',sid:'20210006',password:'123456',class:'艺术新媒体2102',phone:'13477778888',avatar:U.placeholder('赵',64,64),college:'col6',verified:true,credit:85,bio:'设计爱好者',banned:false,follows:[],fans:[],createdAt:D(60)},
+      {id:'u7',name:'孙强',sid:'20210007',password:'123456',class:'智慧城建2102',phone:'13399990000',avatar:U.placeholder('孙',64,64),college:'col7',verified:false,credit:70,bio:'考研中',banned:false,follows:['u1'],fans:[],createdAt:D(50)}
     ];
     // 钱包（演示余额，足够覆盖交易演示）
     db.wallets = db.users.map(u=>({ id:U.uid('w'), userId:u.id, balance: u.isAdmin?0:200.00, createdAt:u.createdAt }));
 
-    // 15 条论坛帖子（含学院活动通知与匿名帖）
+    // 论坛帖子（八学院每学院≥3帖+1通知，三处同源；前15条保留ID供评论引用）
     const postSeed = [
-      ['u1','高数期末复习攻略','分享一份整理好的高数笔记，涵盖极限、导数、积分重点，希望对大家有帮助～','#高数','计算机学院',false,false],
-      ['u2','四六级听力怎么练','求推荐听力练习方法，马上要考试了有点慌','#四六级','经济管理学院',false,false],
-      ['u3','六级阅读经验贴','阅读满分经验：先看题再找关键词，每天坚持两篇','#四六级','外国语学院',false,false],
-      ['u1','求助：电脑蓝屏怎么办','win10频繁蓝屏，错误代码IRQL_NOT_LESS_OR_EQUAL，有偿求修','#求助','计算机学院',false,false],
-      ['u4','机械制图作业求带','制图大作业deadline快到了，有会的同学带带我呀','#求助','机械工程学院',true,false],
-      ['u5','考研数据结构推荐书目','王道+天勤组合，配合B站视频效果不错','#考研','计算机学院',false,false],
-      ['u6','社团招新啦｜动漫社','喜欢动漫的小伙伴看过来，每周五晚活动室见～','#社团','艺术设计学院',false,true],
-      ['u2','食堂二楼新窗口真香','今天试了新开的麻辣烫窗口，味道不错还便宜','#食堂','经济管理学院',false,false],
-      ['u3','选课系统又崩了','教务选课系统卡成PPT，有没有什么技巧能抢到课','#选课','外国语学院',false,true],
-      ['u1','二手出iPad mini6','自用半年9成新，有意私聊，价格可小刀','#二手','计算机学院',false,false],
-      ['u5','校园网最近好慢','晚上高峰期掉线严重，大家有同样情况吗','#求助','计算机学院',false,false],
-      ['u4','考研自习室占座攻略','每天6:40到图书馆排队，附座位图','#考研','机械工程学院',false,true],
-      ['u6','设计作业求点评','海报作业初稿，求各位大佬指点～','#求助','艺术设计学院',false,false],
-      ['u2','经管院迎新晚会通知','本周六晚7点大礼堂，欢迎新生到来','#社团','经济管理学院',false,true],
-      ['u7','求一份管理学原理笔记','缺了一节课，有同学愿意分享笔记吗，有偿','#求助','经济管理学院',true,false]
+      // p1-p3 人工智能学院
+      ['u1','高数期末复习攻略','#高数','col1',false,false],
+      ['u1','求助：电脑蓝屏怎么办','#求助','col1',false,false],
+      ['u5','考研数据结构推荐书目','#考研','col1',false,false],
+      // p4-p5 文旅与公共管理学院
+      ['u3','四六级听力怎么练','#四六级','col2',false,false],
+      ['u3','选课系统又崩了','#选课','col2',false,true],
+      // p6-p7 智能网联学院
+      ['u5','智能网联汽车实验报告分享','#实验','col3',false,false],
+      ['u5','车联网协议栈学习笔记','#学习','col3',false,false],
+      // p8-p9 食品健康学院
+      ['u4','食品营养学重点整理','#学习','col4',false,false],
+      ['u4','食堂二楼新窗口测评','#食堂','col4',false,false],
+      // p10-p11 数字商贸学院
+      ['u2','电商运营案例分析','#学习','col5',false,false],
+      ['u2','求一份管理学原理笔记','#求助','col5',true,false],
+      // p12 艺术与新媒体学院
+      ['u6','海报作业求点评','#求助','col6',false,false],
+      // p13 智慧城建学院
+      ['u7','BIM建模入门经验分享','#学习','col7',false,false],
+      // p14-p15 智能制造学院
+      ['u4','机械制图作业求带','#求助','col8',false,false],
+      ['u4','智能制造产线实习心得','#实习','col8',false,false],
+      // p16-p23 八学院活动通知（各1条）
+      ['u_admin','人工智能学院学术讲座通知','#活动','col1',true,false],
+      ['u_admin','文旅学院社会实践动员会','#活动','col2',true,false],
+      ['u_admin','智能网联技术沙龙通知','#活动','col3',true,false],
+      ['u_admin','食品健康实验开放日','#活动','col4',true,false],
+      ['u_admin','数字商贸创新创业大赛','#活动','col5',true,false],
+      ['u_admin','艺术与新媒体毕业展通知','#活动','col6',true,false],
+      ['u_admin','智慧城建实地考察活动','#活动','col7',true,false],
+      ['u_admin','智能制造产线参观通知','#活动','col8',true,false],
+      // p24-p32 补足各学院至≥3帖
+      ['u1','机器学习入门书单推荐','#学习','col1',false,false],
+      ['u3','公共管理案例分析','#学习','col2',false,false],
+      ['u5','自动驾驶感知算法讨论','#讨论','col3',false,false],
+      ['u4','食品安全检测标准解读','#学习','col4',false,false],
+      ['u2','直播带货运营技巧','#学习','col5',false,false],
+      ['u6','短视频剪辑教程分享','#学习','col6',false,false],
+      ['u6','新媒体运营实习心得','#实习','col6',false,false],
+      ['u7','智慧工地技术应用','#学习','col7',false,false],
+      ['u7','城建项目管理模板分享','#学习','col7',false,false]
     ];
-    db.posts = postSeed.map((p,i)=>{ const id='p'+(i+1); const ts=D(15-i);
-      const collegeObj = p[4]?db.colleges.find(c=>c.name===p[4]):null;
+    db.posts = postSeed.map((p,i)=>{ const id='p'+(i+1); const ts=D(32-i);
+      const col = db.colleges.find(c=>c.id===p[3]);
       return { id, authorId:p[0], title:p[1],
-        content:p[1]+'。这是正文内容，详细展开如下：'+(p[4]?('（本贴为'+p[4]+'活动通知）'):('以下为个人经验与详细说明，欢迎交流讨论。大家有什么问题可以在评论区留言，我会尽量回复。'))+' 第'+(i+1)+'条帖子用于演示论坛列表与详情页。',
-        tags:[p[2]], college:collegeObj?collegeObj.id:null, isNotice:!!p[5], anonymous:!!p[6],
-        images: i%4===0?[U.placeholder('图'+(i+1),300,200)]:[], likes:[], collects:[], commentCount:0, reportCount:0,
+        content:p[1]+'。'+(p[4]?('（'+(col?col.name:'')+'活动通知）活动时间地点详见正文，欢迎报名参加。'):'以下是个人经验与详细说明，欢迎交流讨论，有问题可在评论区留言。')+' 第'+(i+1)+'条帖子用于演示论坛列表与详情页。',
+        tags:[p[2]], college:p[3], isNotice:!!p[4], anonymous:!!p[5],
+        images: i%5===0?[U.placeholder('图'+(i+1),300,200)]:[], likes:[], collects:[], commentCount:0, reportCount:0,
+        noticeMeta: p[4] ? { eventTime: D(-3-i), location: (col?col.name:'')+'活动中心', sponsor: p[3], cover: U.placeholder('活动'+(i+1),300,160), pinned: i<3 } : null,
         createdAt:ts, updatedAt:ts };
     });
 

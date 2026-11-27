@@ -35,7 +35,7 @@ window.Router = (function(){
     const app = document.getElementById('app'); if(!app) return;
     const ctx = { params:(m?m.params:{}), path:hash, go };
     let html = '';
-    if(m){ try{ html = m.handler(ctx); }catch(e){ console.error('路由渲染异常:', e); html = '<div class="empty"><span class="ic">💥</span>页面出错了，请刷新重试</div>'; } }
+    if(m){ try{ html = m.handler(ctx); }catch(e){ console.error('路由渲染异常 ['+hash+']:', e); html = '<div class="empty"><span class="ic">💥</span>页面出错了，请刷新重试<div class="muted" style="margin-top:6px;font-size:11px">'+(e&&e.message?('('+U.esc(e.message)+')'):'')+'</div></div>'; } }
     else html = '<div class="empty"><span class="ic">🚫</span>页面不存在</div>';
     if(typeof html === 'string') app.innerHTML = html;
     app.scrollTop = 0; window.scrollTo(0,0);

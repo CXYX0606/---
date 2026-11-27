@@ -3,7 +3,7 @@ window.Components = (function(){
   const me = ()=>S.Auth.current();
 
   function navbar(title, opt){ opt=opt||{};
-    const left = opt.back?`<div class="back" onclick="Router.back()">‹</div>`:`<div class="logo">🎓</div>`;
+    const left = opt.back?`<div class="back" onclick="Router.back()">‹</div>`:`<div class="logo ai-logo" onclick="Components.toggleAI()" title="AI 助手">AI</div>`;
     const right = `<div class="right">${opt.right||''}</div>`;
     return `<div class="navbar">${left}<div class="title">${U.esc(title)}</div>${right}</div>`;
   }
@@ -70,7 +70,8 @@ window.Components = (function(){
   function loadAiSession(uid){ return U.safeJson(localStorage.getItem(aiKey(uid)), []); }
   function saveAiSession(uid, arr){ try{ localStorage.setItem(aiKey(uid), JSON.stringify(arr.slice(-40))); }catch(e){} }
 
-  function aiFab(){ return `<div id="ai-fab" onclick="Components.toggleAI()">🤖</div>`; }
+  const AI_ICON = '🦊';
+  function aiFab(){ return `<div id="ai-fab" onclick="Components.toggleAI()">${AI_ICON}</div>`; }
   function toggleAI(){ aiOpen=!aiOpen; if(aiOpen) renderAI(); else closeAI(); }
   function closeAI(){ aiOpen=false; const p=document.getElementById('ai-panel'); if(p) p.remove(); }
   function renderAI(){
@@ -81,10 +82,10 @@ window.Components = (function(){
     if(!aiSession.length){ aiSession.push({role:'bot',text:'你好！我是校园帮 AI 助手（演示版）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
     const panel=document.createElement('div'); panel.id='ai-panel'; if(aiMax) panel.classList.add('max');
     panel.innerHTML=`<div class="ai-head">
-        <b>🤖 AI 助手 <span class="muted" style="font-size:11px">演示版·可接入盘古大模型</span></b>
+        <b>AI 助手 <span class="muted" style="font-size:11px">演示版·可接入盘古大模型</span></b>
         <span class="ai-head-btns">
-          <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">🗑️</span>
-          <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'🗗':'🗖'}</span>
+          <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">清空</span>
+          <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'缩小':'放大'}</span>
           <span onclick="Components.toggleAI()" style="cursor:pointer">✕</span>
         </span>
       </div>
@@ -144,16 +145,14 @@ window.Components = (function(){
     const name = isAnon?'匿名用户':(u?u.name:'未知用户');
     const col = p.college?((Store.find('colleges',p.college)||{}).name||''):'';
     const av = isAnon?`<div class="avatar">匿</div>`:avatar(u);
-    return `<div class="card post-item" onclick="Router.go('/forum/${p.id}')">
-      <div class="row">${av}<div class="grow"><b class="ellipsis">${U.esc(p.title)}</b><div class="muted">${U.esc(name)}${isAnon?' · 匿名':''}${col?' · '+U.esc(col):''} · ${U.fromNow(p.createdAt)}</div></div></div>
+    return `<div class="card post-item ${p.isNotice?'post-notice-bg':''}" onclick="Router.go('/forum/${p.id}')">
+      <div class="row">${av}<div class="grow"><b class="ellipsis">${U.esc(p.title)}</b><div class="muted">${U.esc(name)}${isAnon?' · 匿名':''}${col?' · '+U.esc(col):''} · ${U.fromNow(p.createdAt)}</div></div>${p.isNotice?'<span class="nc-badge">通知</span>':''}</div>
       <div class="summary">${U.esc((p.content||'').slice(0,90))}</div>
       ${p.images&&p.images[0]?`<img class="cover" src="${p.images[0]}" alt="">`:''}
-      <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">❤️${(p.likes||[]).length} 💬${p.commentCount||0} ⭐${(p.collects||[]).length}</span></div>
+      <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">赞 ${(p.likes||[]).length} · 评论 ${p.commentCount||0} · 收藏 ${(p.collects||[]).length}</span></div>
     </div>`; }
   function commItem(c){ const u=S.User.get(c.publisherId);
-    const icon={ '代取快递':'📦','代买代购':'🛒','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'✨' }[c.category]||'📋';
     return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
-      <div class="comm-thumb">${icon}</div>
       <div class="comm-body">
         <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
         <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?u.name:'未知')}</div>
@@ -162,13 +161,12 @@ window.Components = (function(){
       </div>
     </div>`; }
   function goodsItem(g){
-    const icon={ '数码电子':'📱','图书教材':'📚','衣物鞋包':'👕','生活用品':'🧴','运动户外':'🏀','美妆个护':'💄','其他闲置':'📦' }[g.category]||'🛍️';
     return `<div class="card goods-card" onclick="Router.go('/goods/${g.id}')">
-      <div class="goods-ph"><span class="ph-ic">${icon}</span><span>${U.esc(g.category)}</span></div>
+      <div class="goods-ph"><span>${U.esc(g.category)}</span></div>
       <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
       <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
-      <div class="between mt8"><span class="muted">♡ ${g.collectCount||0}</span>${U.statusTag(g.status)}</div>
+      <div class="between mt8"><span class="muted">收藏 ${g.collectCount||0}</span>${U.statusTag(g.status)}</div>
     </div>`; }
 
   /* ============ 分页（加载更多） ============ */
@@ -193,11 +191,7 @@ window.Components = (function(){
 
   // 渲染后钩子：注入 AI 悬浮入口
   function afterRender(ctx){
-    const u=me();
-    const isAuth = location.hash.startsWith('#/login')||location.hash.startsWith('#/register');
-    if(u && !isAuth){
-      if(!document.getElementById('ai-fab')){ const fab=document.createElement('div'); fab.id='ai-fab'; fab.textContent='🤖'; fab.onclick=toggleAI; document.body.appendChild(fab); }
-    } else { const f=document.getElementById('ai-fab'); if(f) f.remove(); }
+    /* AI 入口已集成到 navbar logo，无需独立悬浮按钮 */
   }
 
   return { navbar, topRight, promptSearch, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif,

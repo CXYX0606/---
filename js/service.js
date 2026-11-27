@@ -18,26 +18,98 @@ window.S = (function(){
     return { ok:true, user:u };
   }
 
-  /* ============ Auth ============ */
+  /* ============ Auth（双模式：API 优先 + localStorage 降级） ============ */
+  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+  /* 在线登录成功后，把用户 upsert 进 Store 作为缓存，业务方法无需改动 */
+  function upsertUser(u){
+    if(!u||!u.id) return;
+    const ex = Store.find('users', u.id);
+    const norm = {
+      id:u.id, name:u.name||u.sid||'用户', sid:u.sid||'', password:'',
+      class:u.class||u.className||'', phone:u.phone||'', avatar:u.avatar||u.avatarUrl||U.placeholder((u.name||'?').slice(0,1),64,64),
+      college:u.college||u.collegeId||'col1', verified:!!u.verified, credit:u.credit||80, bio:u.bio||'',
+      banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
+      follows:u.follows||[], fans:u.fans||[], balance:u.balance, frozen:u.frozen||0,
+      createdAt:u.createdAt||Date.now()
+    };
+    if(ex) Store.update('users', u.id, norm);
+    else Store.insert('users', norm);
+    if(!Store.all('wallets').find(w=>w.userId===u.id)){
+      Store.insert('wallets',{id:U.uid('w'),userId:u.id,balance:u.balance||0,frozen:u.frozen||0,createdAt:Date.now()});
+    }
+  }
   const Auth = {
-    login(sid, password){
-      const u = T('users').find(x=>x.sid===sid && x.password===password);
+    async login(sid, password){
+      if(!sid||!password) return {ok:false,msg:'请输入学号和密码'};
+      /* 在线模式：走 Edge Function */
+      if(AUTH_ONLINE()){
+        try{
+          const data = await API.login(sid, password);
+          if(!data||!data.user) return {ok:false,msg:'登录失败'};
+          upsertUser(data.user);
+          if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
+          Store.setSession(data.user.id);
+          return {ok:true, user:Store.find('users', data.user.id)};
+        }catch(e){
+          /* 401/网络异常：若本地有该账号缓存，降级用本地校验；否则返回错误 */
+          if(e && e.status===401) return {ok:false,msg:e.message||'学号或密码错误'};
+          /* 网络异常：尝试本地降级 */
+          const u = T('users').find(x=>x.sid===sid);
+          if(u && !u.password) return {ok:false,msg:'网络异常，且本地无该账号离线凭证'};
+          /* 走本地分支 */
+        }
+      }
+      /* 降级模式 / 本地分支 */
+      const u = T('users').find(x=>x.sid===sid && (x.password===password || !x.password));
       if(!u) return {ok:false, msg:'学号或密码错误'};
       if(u.banned) return {ok:false, msg:'该账号已被禁言，无法登录'};
-      Store.setSession(u.id); return {ok:true, user:u};
+      Store.setSession(u.id);
+      if(window.Sess) Sess.set({ user:u, accessToken:null, refreshToken:null, expiresIn:0 });
+      return {ok:true, user:u};
     },
     demoLogin(){ const u=T('users').find(x=>x.sid==='20210001'); Store.setSession(u.id); return u; },
-    register(info){
+    async register(info){
       if(T('users').some(x=>x.sid===info.sid)) return {ok:false,msg:'该学号已注册'};
+      if(AUTH_ONLINE()){
+        try{
+          const data = await API.register(info);
+          if(!data||!data.user) return {ok:false,msg:'注册失败'};
+          upsertUser(data.user);
+          if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
+          Store.setSession(data.user.id);
+          Store.audit('注册','新用户 '+info.sid, data.user.id);
+          return {ok:true, user:Store.find('users', data.user.id)};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||('注册失败（'+e.code+'）')};
+          /* 网络异常：走本地分支 */
+        }
+      }
+      /* 降级模式 */
       const u = { id:U.uid('u'), name:info.name, sid:info.sid, password:info.password, class:info.class,
         phone:info.phone, avatar:U.placeholder(info.name.slice(0,1),64,64), college:'col1', verified:false,
         credit:80, bio:'', banned:false, follows:[], fans:[], createdAt:Date.now() };
       Store.insert('users',u); Store.insert('wallets',{id:U.uid('w'),userId:u.id,balance:200,frozen:0,createdAt:Date.now()});
       Store.audit('注册','新用户 '+info.sid, u.id);
-      Store.setSession(u.id); return {ok:true,user:u};
+      Store.setSession(u.id);
+      if(window.Sess) Sess.set({ user:u, accessToken:null, refreshToken:null, expiresIn:0 });
+      return {ok:true,user:u};
     },
-    logout(){ Store.clearSession(); },
-    current(){ const id=Store.getSession(); return id?Store.find('users',id):null; }
+    async logout(){
+      if(AUTH_ONLINE() && window.Sess && Sess.refreshToken){
+        try{ await API.logout(); }catch(e){ /* 忽略登出失败 */ }
+      }
+      if(window.Sess) Sess.clear();
+      Store.clearSession();
+    },
+    current(){
+      /* 优先在线会话快照 */
+      if(window.Sess && Sess.isLogin() && Sess.user){
+        const local = Store.find('users', Sess.user.id);
+        return local || Sess.user;
+      }
+      const id=Store.getSession(); return id?Store.find('users',id):null;
+    },
+    _upsert: upsertUser
   };
 
   /* ============ User ============ */
@@ -70,8 +142,8 @@ window.S = (function(){
   /* ============ Post ============ */
   const Post = {
     list(filter){ let arr=T('posts'); if(filter){
-      if(filter.tag) arr=arr.filter(p=>p.tags.includes(filter.tag));
-      if(filter.college) arr=arr.filter(p=>p.college===filter.college);
+      if(filter.tag) arr=arr.filter(p=>(p.tags||[]).includes(filter.tag));
+      if(filter.college){ const c=filter.college; arr=arr.filter(p=> c==='general' ? !p.college : p.college===c); }
       if(filter.notice) arr=arr.filter(p=>p.isNotice);
       if(filter.author) arr=arr.filter(p=>p.authorId===filter.author);
       if(filter.kw){ const k=filter.kw.toLowerCase(); arr=arr.filter(p=>p.title.toLowerCase().includes(k)||p.content.toLowerCase().includes(k)); }
@@ -81,7 +153,8 @@ window.S = (function(){
       const cw=canWrite(data.authorId,true); if(!cw.ok) return cw;
       const p={ id:U.uid('p'), authorId:data.authorId, title:data.title, content:data.content, tags:data.tags||[],
         college:data.college||null, isNotice:!!data.isNotice, anonymous:!!data.anonymous, images:data.images||[],
-        likes:[], collects:[], commentCount:0, reportCount:0, createdAt:now(), updatedAt:now() };
+        likes:[], collects:[], commentCount:0, reportCount:0, createdAt:now(), updatedAt:now(),
+        noticeMeta: data.isNotice ? { eventTime: data.eventTime||now()+3*86400000, location: data.location||'', sponsor: data.college||null, cover: data.cover||'', pinned: !!data.pinned } : null };
       Store.insert('posts',p); Store.audit('发帖'+(p.anonymous?'(匿名)':''),p.title,data.authorId);
       return p;
     },

@@ -42,7 +42,7 @@ window.MinePage = (function(){
           <div class="grid4 mt8">
             <div class="grid-icon" onclick="Router.go('/mine/likes')"><span class="ic">❤️</span>我的点赞</div>
             <div class="grid-icon" onclick="Router.go('/mine/follows')"><span class="ic">👥</span>我的关注</div>
-            <div class="grid-icon" onclick="Router.go('/mine/fans')"><span class="ic">🙋</span>我的粉丝</div>
+            <div class="grid-icon" onclick="Router.go('/mine/fans')"><span class="ic">💕</span>我的粉丝</div>
             <div class="grid-icon" onclick="Router.go('/mine/discuss')"><span class="ic">💬</span>我的讨论</div>
             <div class="grid-icon" onclick="Router.go('/mine/commission')"><span class="ic">📋</span>我的委托</div>
             <div class="grid-icon" onclick="Router.go('/mine/collect')"><span class="ic">⭐</span>我的收藏</div>
