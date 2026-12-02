@@ -4,7 +4,7 @@
  * bargainable（可议价）/ acceptedBy（接单人）/ targetType+targetId（通用引用）等。
  */
 window.Store = (function(){
-  const KEY = 'campushub_db_v3';
+  const KEY = 'campushub_db_v4';
   const SESSION = 'campushub_session';
   let db = null;
 
@@ -12,7 +12,7 @@ window.Store = (function(){
     users:[], posts:[], comments:[], likes:[], follows:[], collections:[],
     commissions:[], bids:[], goods:[], goodsWants:[], transactions:[], reviews:[],
     notifications:[], messages:[], reports:[], aiKnowledge:[], wallets:[], auditLogs:[],
-    colleges:[], meta:{ ver:1 }
+    colleges:[], creditRules:[], creditLogs:[], creditConfig:{initial:100,min:0,max:100}, meta:{ ver:1 }
   }; }
 
   function load(){ if(db) return db; try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1};
@@ -24,6 +24,13 @@ window.Store = (function(){
       db.posts.forEach(p=>ensureArr(p,['tags','images','likes','collects']));
       db.commissions.forEach(c=>{ ensureArr(c,['images','timeline','collectors']); if(typeof c.collectCount!=='number') c.collectCount=0; });
       db.goods.forEach(g=>{ ensureArr(g,['images','collectors']); if(typeof g.collectCount!=='number') g.collectCount=0; });
+      /* 信用规则合并同步：种子里的新规则追加到 db，已有规则保留用户编辑，仅补全缺失字段 */
+      if(!Array.isArray(db.creditRules)) db.creditRules=[];
+      const existCodes=new Set(db.creditRules.map(r=>r.code));
+      seedRules().forEach(sr=>{ if(!existCodes.has(sr.code)){ db.creditRules.push(sr); } else { const r=db.creditRules.find(x=>x.code===sr.code); if(r.scene==null) r.scene=sr.scene; if(r.desc==null) r.desc=sr.desc; if(r.delta==null) r.delta=sr.delta; } });
+      /* 信用配置合并：缺的字段才补，已有的不覆盖（尊重用户在后台的配置） */
+      const sc=seedConfig(); db.creditConfig=db.creditConfig||{};
+      Object.keys(sc).forEach(k=>{ if(db.creditConfig[k]==null) db.creditConfig[k]=sc[k]; });
       return db; } }catch(e){}
     db = defaultDB(); seed(); save(); return db; }
   function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ /* 存储超限时忽略 */ } }
@@ -45,6 +52,41 @@ window.Store = (function(){
 
   /* 审计留痕 */
   function audit(action, detail, operator){ db.auditLogs.push({ id:U.uid('log'), action, detail:detail||'', operator:operator||null, ts:Date.now() }); save(); }
+
+  /* ============ 信用规则与配置种子（供 seed 与 load 合并复用） ============ */
+  function seedRules(){ return [
+    // —— 负向规则 ——
+    {code:'TRADE_CANCEL',     name:'交易过程中无故取消交易',         delta:-5,  enabled:true, scene:'委托', desc:'接单后因个人原因取消，冻结款退还并扣分'},
+    {code:'ORDER_TIMEOUT',    name:'接单后超时未完成',               delta:-8,  enabled:true, scene:'委托', desc:'进入进行中后超过约定时长未交付'},
+    {code:'NO_REVIEW',        name:'交易完成长期未评价',             delta:-2,  enabled:true, scene:'委托', desc:'订单完成后 7 日内未评价对方'},
+    {code:'REPORT_VERIFIED',  name:'论坛打广告/辱骂他人，经举报核实', delta:-10, enabled:true, scene:'论坛', desc:'举报核实通过，按规则扣分'},
+    {code:'FAKE_GOODS',       name:'发布虚假/欺诈闲置商品',          delta:-12, enabled:true, scene:'闲置', desc:'商品被举报核实为虚假或欺诈'},
+    {code:'REFUND_FRAUD',     name:'恶意申请退款',                   delta:-6,  enabled:true, scene:'闲置', desc:'多次无正当理由申请退款'},
+    {code:'REAL_NAME_FAKE',   name:'实名认证信息造假',               delta:-15, enabled:true, scene:'实名', desc:'实名审核发现证件造假，驳回并扣分'},
+    // —— 正向规则 ——
+    {code:'GOOD_REVIEW',      name:'交易获得好评（≥4星）',           delta:+1,  enabled:true, scene:'委托', desc:'每次好评自动 +1，上限 100'},
+    {code:'ORDER_DONE',       name:'按时完成委托订单',               delta:+2,  enabled:true, scene:'委托', desc:'订单正常进入已完成状态'},
+    {code:'CONTINUOUS_GOOD',  name:'连续 3 次好评守信奖励',          delta:+3,  enabled:true, scene:'委托', desc:'累计连续 3 次好评触发一次额外奖励'},
+    // —— 论坛内容质量类 ——
+    {code:'POST_FEATURED',    name:'优质帖子被加精',                 delta:+3,  enabled:true, scene:'论坛', desc:'帖子被管理员加精，鼓励优质内容'},
+    {code:'POST_DELETED',     name:'帖子被管理员删除',               delta:-3,  enabled:true, scene:'论坛', desc:'帖子因违规/低质被管理员删除'},
+    {code:'AD_SPAM',          name:'频繁发布广告',                   delta:-8,  enabled:true, scene:'论坛', desc:'多次发布广告帖，经核实扣分'},
+    // —— 闲置交易类 ——
+    {code:'GOODS_SHIPPED',    name:'闲置按时发货',                   delta:+1,  enabled:true, scene:'闲置', desc:'闲置商品按时发货并完成交易'},
+    {code:'PRICE_FRAUD',      name:'闲置恶意抬价/虚假标价',          delta:-4,  enabled:true, scene:'闲置', desc:'商品价格异常或恶意抬价，经核实扣分'},
+    {code:'BUYER_NO_CONFIRM', name:'买家收货后长期不确认',           delta:-2,  enabled:true, scene:'闲置', desc:'闲置成交后超过 7 日未确认收货'},
+    // —— 申诉恢复类 ——
+    {code:'APPEAL_SUCCESS',   name:'申诉成功恢复信用',               delta:+5,  enabled:true, scene:'申诉', desc:'用户申诉经管理员核实通过，恢复信用'},
+    {code:'NO_VIOLATION_30D', name:'连续 30 天无违规自动恢复',       delta:+5,  enabled:true, scene:'申诉', desc:'30 天内无任何扣分记录，自动恢复 +5'}
+  ]; }
+  function seedConfig(){ return {
+    initial:100, min:0, max:100,
+    excellent:85, good:60,            // 等级阈值：≥85 优秀，≥60 良好，否则待改进
+    lowThreshold:40,                  // 低于此分禁止发布/接单
+    warnThreshold:60,                 // 低于此分进入预警名单
+    recoverStreak:3,                  // 连续好评次数触发 CONTINUOUS_GOOD
+    noReviewDays:7                    // 多少天未评价触发 NO_REVIEW
+  }; }
 
   /* ============ 种子数据 ============ */
   function seed(){
@@ -343,6 +385,40 @@ window.Store = (function(){
       {id:U.uid('rp'),reporterId:'u5',targetType:'post',targetId:'p11',reason:'内容不实/疑似广告',status:'待处理',ts:H(5)},
       {id:U.uid('rp'),reporterId:'u3',targetType:'goods',targetId:'g9',reason:'价格异常，疑似虚假',status:'待处理',ts:H(3)}
     ];
+
+    // 信用规则配置（可扩展，不写死在业务代码里）
+    // delta<0 为扣分，delta>0 为加分；scene 标记触发场景；autoRecover 标记可自动恢复
+    db.creditRules = seedRules();
+    // 信用配置：初始分/上下限/等级阈值/低信用门槛/恢复参数
+    db.creditConfig = seedConfig();
+    db.creditLogs = [];
+
+    // 用户字段补全：昵称/实名信息/信用（向后兼容旧数据）
+    db.users.forEach(u=>{
+      if(!u.nickname) u.nickname = u.name;
+      if(!u.idCardType) u.idCardType = '';
+      if(!u.idCardNo) u.idCardNo = '';
+      if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交';
+      if(u.realNameSubmitAt==null) u.realNameSubmitAt = null;
+      if(u.realNameAuditAt==null) u.realNameAuditAt = null;
+      if(u.realNameAuditor==null) u.realNameAuditor = null;
+      if(!u.realNameRejectReason) u.realNameRejectReason = '';
+      if(u.nicknameUpdatedAt==null) u.nicknameUpdatedAt = null;
+    });
+
+    // 委托字段补全：取消原因/责任方/已扣分标记
+    db.commissions.forEach(c=>{
+      if(!c.cancelReason) c.cancelReason = '';
+      if(!c.cancelBy) c.cancelBy = null;
+      if(!c.cancelPenalized) c.cancelPenalized = false;
+    });
+
+    // 举报字段补全：核实状态/核实说明/已扣分标记
+    db.reports.forEach(r=>{
+      if(!r.verifyStatus) r.verifyStatus = r.status==='已处理' ? '核实通过' : '待审核';
+      if(!r.verifyReason) r.verifyReason = '';
+      if(!r.penalized) r.penalized = false;
+    });
 
     audit('系统初始化','种子数据已生成','system');
   }

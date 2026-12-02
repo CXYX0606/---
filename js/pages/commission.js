@@ -141,7 +141,7 @@ window.CommPage = (function(){
   }
   function _bid(id){ const q=Number(document.getElementById('b_quote').value),n=document.getElementById('b_note').value.trim();
     const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess('已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
-  function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后将冻结你的演示余额',()=>{ const r=S.Comm.acceptBid(cid,bid); if(r.ok){ U.toastSuccess('已选定接单人'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
+  function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后将冻结对应金额',()=>{ const r=S.Comm.acceptBid(cid,bid); if(r.ok){ U.toastSuccess('已选定接单人'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _st(cid,st){ U.confirm('确认将订单状态更新为「'+st+'」？',()=>{ S.Comm.changeStatus(cid,st); U.toastSuccess('状态已更新'); Router.go('/commission/'+cid); }); }
   function _cancel(cid){ U.confirm('确认取消该订单？已冻结的演示金额将退回',()=>{ S.Comm.changeStatus(cid,'已取消'); U.toastSuccess('订单已取消'); Router.go('/commission/'+cid); }); }
   function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }

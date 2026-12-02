@@ -11,9 +11,9 @@ window.MinePage = (function(){
     <div class="page page-flush">
       <div class="profile-head">
         ${Components.avatar(u,64)}
-        <div class="ph-name">${U.esc(u.name)}<span class="ph-badge">${u.verified?'✓ 已认证':'未认证'}</span></div>
+        <div class="ph-name">${U.esc(u.nickname||u.name)}<span class="ph-badge">${u.realNameStatus==='已通过'?'✓ 已认证':u.realNameStatus}</span></div>
         <div class="ph-sub">学号 ${U.esc(u.sid)} · ${U.esc(u.class)}${college?' · '+U.esc(college):''}</div>
-        <div class="ph-sub">信用分 ${u.credit}${u.isAdmin?' · 管理员':''}</div>
+        <div class="ph-sub">${Components.creditBadge(u.credit)}${u.isAdmin?' · 管理员':''}</div>
         <div class="ph-stats">
           <div><b>${likeCount(u.id)}</b><span>获赞</span></div>
           <div onclick="Router.go('/mine/follows')"><b>${u.follows.length}</b><span>关注</span></div>
@@ -22,32 +22,36 @@ window.MinePage = (function(){
         </div>
       </div>
       <div class="page-pad">
-        <div class="card wallet-mini mt8" onclick="Router.go('/mine/wallet')">
-          <div class="between"><span class="muted">我的钱包余额</span><span class="muted">查看明细 ›</span></div>
-          <div class="wm-bal">${U.money(w.balance)}</div>
+
+        <div class="card wallet-mini mt8" onclick="Router.go('/mine/credit')">
+          <div class="between"><span class="muted">我的信用分</span><span class="muted">查看明细 ›</span></div>
+          <div class="wm-bal">${Components.creditBadge(u.credit)}</div>
         </div>
         <div class="card">
-          <div class="between"><b>实名信息</b>${u.verified?U.statusTag('已认证'):U.statusTag('未认证')}</div>
+          <div class="between"><b>实名信息</b>${U.statusTag(u.realNameStatus)}</div>
           <div class="mt8">
             <div class="info-row"><span>姓名</span><b>${U.esc(u.name)}</b></div>
             <div class="info-row"><span>学号</span><b>${U.esc(u.sid)}</b></div>
             <div class="info-row"><span>班级</span><b>${U.esc(u.class)}</b></div>
             <div class="info-row"><span>手机号</span><b>${U.maskPhone(u.phone||'')}</b></div>
+            ${u.idCardType?`<div class="info-row"><span>证件类型</span><b>${U.esc(u.idCardType)}</b></div>`:''}
+            ${u.idCardNo?`<div class="info-row"><span>证件号</span><b>${U.maskIdCard(u.idCardNo)}</b></div>`:''}
+            ${u.realNameRejectReason?`<div class="info-row"><span>驳回原因</span><b style="color:var(--danger)">${U.esc(u.realNameRejectReason)}</b></div>`:''}
           </div>
-          <button class="btn btn-line btn-sm btn-block mt8" onclick="Router.go('/mine/verify')">修改实名信息</button>
-          <p class="muted" style="font-size:11px;margin:6px 0 0">手机号前台默认脱敏，仅本人与管理员可见完整信息。</p>
+          <button class="btn btn-line btn-sm btn-block mt8" onclick="Router.go('/mine/verify')">${u.realNameStatus==='已通过'?'查看实名信息':'提交/修改实名信息'}</button>
+          <p class="muted" style="font-size:11px;margin:6px 0 0">证件号前台脱敏，仅本人与管理员可见完整信息。</p>
         </div>
         <div class="card">
           <b>我的数据</b>
           <div class="grid4 mt8">
-            <div class="grid-icon" onclick="Router.go('/mine/likes')"><span class="ic">❤️</span>我的点赞</div>
-            <div class="grid-icon" onclick="Router.go('/mine/follows')"><span class="ic">👥</span>我的关注</div>
-            <div class="grid-icon" onclick="Router.go('/mine/fans')"><span class="ic">💕</span>我的粉丝</div>
-            <div class="grid-icon" onclick="Router.go('/mine/discuss')"><span class="ic">💬</span>我的讨论</div>
-            <div class="grid-icon" onclick="Router.go('/mine/commission')"><span class="ic">📋</span>我的委托</div>
-            <div class="grid-icon" onclick="Router.go('/mine/collect')"><span class="ic">⭐</span>我的收藏</div>
-            <div class="grid-icon" onclick="Router.go('/mine/goods')"><span class="ic">🛍️</span>我的闲置</div>
-            <div class="grid-icon" onclick="Router.go('/mine/wallet')"><span class="ic">💰</span>我的钱包</div>
+            <div class="grid-icon" onclick="Router.go('/mine/likes')"><svg class="ic-svg"><use href="#ic-heart"/></svg>我的点赞</div>
+            <div class="grid-icon" onclick="Router.go('/mine/follows')"><svg class="ic-svg"><use href="#ic-follow"/></svg>我的关注</div>
+            <div class="grid-icon" onclick="Router.go('/mine/fans')"><svg class="ic-svg"><use href="#ic-fans"/></svg>我的粉丝</div>
+            <div class="grid-icon" onclick="Router.go('/mine/discuss')"><svg class="ic-svg"><use href="#ic-chat"/></svg>我的讨论</div>
+            <div class="grid-icon" onclick="Router.go('/mine/commission')"><svg class="ic-svg"><use href="#ic-commission"/></svg>我的委托</div>
+            <div class="grid-icon" onclick="Router.go('/mine/collect')"><svg class="ic-svg"><use href="#ic-star"/></svg>我的收藏</div>
+            <div class="grid-icon" onclick="Router.go('/mine/goods')"><svg class="ic-svg"><use href="#ic-goods"/></svg>我的闲置</div>
+            <div class="grid-icon" onclick="Router.go('/mine/wallet')"><svg class="ic-svg"><use href="#ic-tx"/></svg>交易记录</div>
           </div>
         </div>
         <div class="card">
@@ -77,7 +81,9 @@ window.MinePage = (function(){
   function profile(){ const u=me();
     return `${Components.navbar('修改资料',{back:true})}
     <div class="page"><div class="card card-pad">
-      <div class="field"><label>姓名</label><input id="pf_name" value="${U.esc(u.name)}"></div>
+      <div style="text-align:center;margin-bottom:12px">${Components.avatarUpload(u,80)}</div>
+      <div class="field"><label>昵称（公开展示名）</label><input id="pf_nickname" value="${U.esc(u.nickname||u.name)}" placeholder="2-20字符，7天可改一次"></div>
+      <div class="field"><label>真实姓名</label><input id="pf_name" value="${U.esc(u.name)}"></div>
       <div class="field"><label>学号</label><input value="${U.esc(u.sid)}" disabled></div>
       <div class="field"><label>班级</label><input id="pf_class" value="${U.esc(u.class)}"></div>
       <div class="field"><label>手机号</label><input id="pf_phone" value="${U.esc(u.phone||'')}"></div>
@@ -86,24 +92,44 @@ window.MinePage = (function(){
     </div></div>`;
   }
   function _saveProfile(){ const u=me(); const name=document.getElementById('pf_name').value.trim();
+    const nickname=document.getElementById('pf_nickname').value.trim();
     const cls=document.getElementById('pf_class').value.trim(), phone=document.getElementById('pf_phone').value.trim(), bio=document.getElementById('pf_bio').value.trim();
     const err=U.validate([{label:'姓名',value:name,rules:['required']},{label:'班级',value:cls,rules:['required']},{label:'手机号',value:phone,rules:['required','phone']}]);
-    if(err){ U.toastError(err); return; } S.User.update(u.id,{name,class:cls,phone,bio}); U.toastSuccess('已保存'); Router.back(); }
+    if(err){ U.toastError(err); return; }
+    S.User.update(u.id,{name,class:cls,phone,bio});
+    if(nickname && nickname!==(u.nickname||u.name)){ const r=S.User.updateNickname(u.id,nickname); if(!r.ok){ U.toastError(r.msg); return; } }
+    U.toastSuccess('已保存'); Router.back(); }
 
   /* 实名认证 */
   function verify(){ const u=me();
     return `${Components.navbar('实名认证',{back:true})}
     <div class="page"><div class="card card-pad">
-      <div class="between"><b>认证状态</b>${u.verified?U.statusTag('已认证'):U.statusTag('未认证')}</div>
+      <div class="between"><b>认证状态</b>${U.statusTag(u.realNameStatus)}</div>
       <div class="field mt8"><label>姓名</label><input value="${U.esc(u.name)}" disabled></div>
       <div class="field"><label>学号</label><input value="${U.esc(u.sid)}" disabled></div>
       <div class="field"><label>班级</label><input value="${U.esc(u.class)}" disabled></div>
       <div class="field"><label>手机号</label><input value="${U.maskPhone(u.phone||'')}" disabled></div>
-      <p class="muted">说明：仅用于校园身份校验，手机号在前台对他人脱敏显示，仅本人与管理员可见完整信息。</p>
-      ${u.verified?`<button class="btn btn-block btn-disable">已完成认证</button>`:`<button class="btn btn-block" onclick="MinePage.verifyDemo()">一键用演示资料完成认证</button>`}
+      ${u.realNameStatus==='已通过'?`
+        <div class="field"><label>证件类型</label><input value="${U.esc(u.idCardType)}" disabled></div>
+        <div class="field"><label>证件号</label><input value="${U.maskIdCard(u.idCardNo)}" disabled></div>
+        <p class="muted">已完成实名认证，证件号脱敏显示。</p>
+        <button class="btn btn-block btn-disable">已完成认证</button>
+      `:`
+        <div class="field"><label>证件类型</label><select id="vf_type"><option value="身份证"${u.idCardType==='身份证'?' selected':''}>身份证</option><option value="护照"${u.idCardType==='护照'?' selected':''}>护照</option><option value="学生证"${u.idCardType==='学生证'?' selected':''}>学生证</option></select></div>
+        <div class="field"><label>证件号</label><input id="vf_no" value="${U.esc(u.idCardNo)}" placeholder="请输入证件号"></div>
+        ${u.realNameStatus==='已驳回'&&u.realNameRejectReason?`<p style="color:var(--danger)">驳回原因：${U.esc(u.realNameRejectReason)}</p>`:''}
+        ${u.realNameStatus==='待审核'?`<button class="btn btn-block btn-disable">审核中，请等待管理员审核</button>`:`<button class="btn btn-block" onclick="MinePage._submitRealName()">提交实名认证</button>`}
+      `}
+      <p class="muted mt8">说明：仅用于校园身份校验，证件号加密存储，前台脱敏显示，仅本人与管理员可见完整信息。</p>
     </div></div>`;
   }
-  function verifyDemo(){ const u=me(); S.User.verify(u.id); U.toastSuccess('已用演示资料完成认证'); Router.go('/mine'); }
+  function _submitRealName(){ const u=me();
+    const idCardType=document.getElementById('vf_type').value, idCardNo=document.getElementById('vf_no').value.trim();
+    if(!idCardNo){ U.toastError('请输入证件号'); return; }
+    const r=S.User.submitRealName(u.id,{idCardType,idCardNo});
+    if(!r.ok){ U.toastError(r.msg); return; }
+    U.toastSuccess('已提交，等待管理员审核'); Router.go('/mine');
+  }
 
   /* 他人主页 */
   function user(ctx){ const u=me(); const tu=S.User.get(ctx.params.id); if(!tu) return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.empty('🚫','用户不存在')}</div>`;
@@ -116,9 +142,9 @@ window.MinePage = (function(){
     const reviews=S.User.reviews(tu.id);
     return `${Components.navbar('个人主页',{back:true})}
     <div class="page page-flush">
-      <div class="profile-head">${Components.avatar(tu,64)}<b style="font-size:18px;display:block;margin-top:4px">${U.esc(tu.name)}</b>
-      <div style="font-size:12px;opacity:.92">${U.maskSid(tu.sid)} · ${U.esc(tu.class)} · 手机 ${U.maskPhone(tu.phone||'')}</div>
-      <div style="font-size:12px;opacity:.92">信用 ${tu.credit} · 关注 ${tu.follows.length} · 粉丝 ${tu.fans.length} · ${tu.verified?'已认证':'未认证'}</div></div>
+      <div class="profile-head">${Components.avatar(tu,64)}<b style="font-size:18px;display:block;margin-top:4px">${U.esc(tu.nickname||tu.name)}</b>
+      <div style="font-size:12px;opacity:.92">${U.esc(tu.class)}</div>
+      <div style="font-size:12px;opacity:.92">${Components.creditBadge(tu.credit)} · 关注 ${tu.follows.length} · 粉丝 ${tu.fans.length} · ${tu.realNameStatus==='已通过'?'已认证':'未认证'}</div></div>
       <div class="page-pad">
         ${isMe?`<div class="card card-pad"><button class="btn btn-sm btn-line" onclick="Router.go('/mine/profile')">编辑我的资料</button></div>`:`<div class="card card-pad"><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${tu.id}')">${followed?(mutual?'互相关注':'已关注'):'关注'}</button> <button class="btn btn-sm btn-line" onclick="U.toast('演示版不提供私信')">私信</button></div>`}
         <div class="card card-pad"><b>发布的帖子（${posts.length}）</b>${posts.length?Components.paged('user_posts_'+tu.id,posts,Components.postItem,4):'<div class="muted">暂无</div>'}</div>
@@ -188,9 +214,8 @@ window.MinePage = (function(){
       ${cur.length?`<div class="goods-grid">${cur.map(Components.goodsItem).join('')}</div>`:Components.empty('🛍️','暂无记录')}
     </div>`; }
 
-  function wallet(){ const u=me(); const w=S.Wallet.get(u.id); const txs=S.Wallet.txs(u.id);
-    return `${Components.navbar('我的钱包',{back:true})}<div class="page">
-      <div class="wallet-card"><div style="font-size:12px;opacity:.85">可用余额（演示）</div><div class="bal">${U.money(w.balance)}</div>${w.frozen?`<div style="font-size:12px;opacity:.85;margin-top:4px">冻结中：${U.money(w.frozen)}</div>`:''}<div style="font-size:11px;opacity:.8;margin-top:6px">演示模拟交易，不涉及真实支付</div></div>
+  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);
+    return `${Components.navbar('交易记录',{back:true})}<div class="page">
       <div class="card card-pad"><b>收支明细（${txs.length}）</b>${txs.length?txs.map(t=>`<div class="tx-item"><div><b>${U.esc(t.type)}</b><div class="muted">${U.fmtTime(t.ts)} · ${U.esc(t.desc)}</div></div><span style="color:${t.from===u.id?'var(--danger)':'var(--success)'};font-weight:600">${t.from===u.id?'-':'+'}${U.money(t.amount)}</span></div>`).join(''):'<div class="muted">暂无交易</div>'}</div>
     </div>`; }
 
@@ -214,7 +239,7 @@ window.MinePage = (function(){
       ${r.posts.length?`<b>帖子（${r.posts.length}）</b>${r.posts.map(p=>{const a=S.User.get(p.authorId); return `<div class="card post-item" onclick="Router.go('/forum/${p.id}')"><b>${U.hl(p.title,kw)}</b><div class="muted">${p.anonymous?'匿名用户':U.esc(a?a.name:'')} · ${U.fromNow(p.createdAt)} · 💬${p.commentCount}</div><div class="summary">${U.hl((p.content||'').slice(0,60),kw)}</div></div>`;}).join('')}`:''}
       ${r.commissions.length?`<b class="mt8" style="display:block">委托（${r.commissions.length}）</b>${r.commissions.map(c=>`<div class="card comm-card" onclick="Router.go('/commission/${c.id}')"><div class="between"><b>${U.hl(c.title,kw)}</b>${U.statusTag(c.status)}</div><div class="meta"><span class="price">${U.money(c.price)}</span><span class="tag tag-gray">${U.esc(c.category)}</span></div></div>`).join('')}`:''}
       ${r.goods.length?`<b class="mt8" style="display:block">闲置（${r.goods.length}）</b><div class="goods-grid">${r.goods.map(g=>`<div class="card goods-card" onclick="Router.go('/goods/${g.id}')"><img class="cover" src="${(g.images&&g.images[0])||U.placeholder('物品',300,300)}"><b class="ellipsis" style="display:block;margin-top:6px">${U.hl(g.title,kw)}</b><div class="mt8"><span class="price">${U.money(g.price)}</span></div><div class="mt8">${U.statusTag(g.status)}</div></div>`).join('')}</div>`:''}
-      ${r.users.length?`<b class="mt8" style="display:block">用户（${r.users.length}）</b>${r.users.map(x=>`<div class="card row" onclick="Router.go('/user/${x.id}')">${Components.avatar(x,40)}<div class="grow"><b>${U.hl(x.name,kw)}</b><div class="muted">${U.maskSid(x.sid)} · ${U.esc(x.class)}</div></div></div>`).join('')}`:''}
+      ${r.users.length?`<b class="mt8" style="display:block">用户（${r.users.length}）</b>${r.users.map(x=>`<div class="card row" onclick="Router.go('/user/${x.id}')">${Components.avatar(x,40)}<div class="grow"><b>${U.hl(x.name,kw)}</b><div class="muted">${U.esc(x.class)}</div></div></div>`).join('')}`:''}
       ${(!r.posts.length&&!r.commissions.length&&!r.goods.length&&!r.users.length)?Components.empty('🔍','没有找到与「'+U.esc(kw)+'」相关的内容'):''}
     </div>`; }
   function _setSearchType(t,kw){ _searchType=t; Router.go('/search/'+(kw||'')); }
@@ -226,6 +251,19 @@ window.MinePage = (function(){
     <button class="btn btn-block btn-line" onclick="MinePage._reset()">清空演示数据并恢复种子</button>
   </div>`; }
 
-  return { mine, profile, verify, verifyDemo, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about,
-    _switch, _logout, _reset, _admin, _saveProfile, _follow, _readAll, _openNotif, _setSearchType };
+  /* 信用分明细 */
+  function credit(){ const u=me(); const logs=S.Credit.logs(u.id,true); const cfg=S.Credit.config();
+    return `${Components.navbar('我的信用分',{back:true})}<div class="page">
+      <div class="card card-pad" style="text-align:center">
+        <div style="font-size:36px;font-weight:700;color:${U.creditLevel(u.credit).color}">${u.credit}</div>
+        <div class="mt8">${Components.creditBadge(u.credit)}</div>
+        <p class="muted mt8">初始分 ${cfg.config.initial} · 区间 ${cfg.config.min}-${cfg.config.max}</p>
+      </div>
+      <div class="card card-pad"><b>信用规则</b><div class="mt8">${cfg.rules.map(r=>`<div class="info-row"><span>${U.esc(r.name)}</span><b style="color:${r.enabled?'var(--danger)':'var(--border)'}">${r.enabled?'扣 '+r.deduct+' 分':'未启用'}</b></div>`).join('')}</div></div>
+      <div class="card card-pad"><b>扣分明细（${logs.length}）</b>${logs.length?logs.map(l=>`<div class="mt8"><div class="between"><b>${U.esc(l.ruleCode)}</b><span style="color:var(--danger)">${l.delta}</span></div><div class="muted">${U.esc(l.reason)} · ${U.fmtTime(l.ts)}</div><div class="muted">变动：${l.before} → ${l.after}</div></div>`).join(''):'<div class="muted">暂无扣分记录</div>'}</div>
+    </div>`;
+  }
+
+  return { mine, profile, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit,
+    _switch, _logout, _reset, _admin, _saveProfile, _submitRealName, _follow, _readAll, _openNotif, _setSearchType };
 })();

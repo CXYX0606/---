@@ -124,7 +124,7 @@ window.ForumPage = (function(){
         <div class="field"><label>正文</label><textarea id="p_content" rows="6" placeholder="分享你的内容…">${U.esc(prefill)}</textarea></div>
         <div class="field"><label>话题标签（逗号分隔，如 #求助,#高数）</label><input id="p_tags" placeholder="#求助"></div>
         <div class="field"><label>所属学院</label><select id="p_college"><option value="">全校通用</option>${colleges.map(c=>`<option value="${c.id}" ${prefillCol===c.id?'selected':''}>${U.esc(c.name)}</option>`).join('')}</select></div>
-        <div class="field"><label>图片（点击添加占位图）</label><div id="p_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="ForumPage._addImg()">＋ 添加图片</button></div>
+        <div class="field"><label>图片（从相册选择）</label><div id="p_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="ForumPage._addImg()">＋ 添加图片</button></div>
         <div class="field"><label class="row between"><span>匿名发布（前台匿名，后台实名留痕）</span><span class="switch"><input type="checkbox" id="p_anon"><span class="sl"></span></span></label></div>
         <div class="field"><label class="row between"><span>标记为学院活动通知</span><span class="switch"><input type="checkbox" id="p_notice"><span class="sl"></span></span></label></div>
         <button class="btn btn-block" onclick="ForumPage._submit()">发布</button>
@@ -132,7 +132,7 @@ window.ForumPage = (function(){
     </div>`;
   }
   let _imgs=[];
-  function _addImg(){ _imgs.push(U.placeholder('图'+(_imgs.length+1),300,200)); _renderImgs(); }
+  function _addImg(){ U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
   function _renderImgs(){ const w=document.getElementById('p_imgs'); if(!w) return;
     w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${s}" class="img-prev" alt=""><span class="img-del" onclick="ForumPage._rmImg(${i})">×</span></span>`).join(''); }
   function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }

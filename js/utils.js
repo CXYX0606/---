@@ -119,8 +119,103 @@ window.U = (function(){
     return `<span class="status ${map[s]||'s-cancel'}">${esc(s)}</span>`; }
   function stars(n){ n=Math.round(n||0); return '<span class="stars">'+'★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(0,5-n)+'</span>'; }
 
+  /* 证件号脱敏：前2后4，中间星号 */
+  function maskIdCard(no){ if(!no||no.length<8) return no||''; return no.slice(0,2)+'*'.repeat(Math.max(4,no.length-6))+no.slice(-4); }
+
+  /* 信用等级映射：优秀/良好/待改进，阈值从 Store.creditConfig 读取（向后兼容） */
+  function creditLevel(score){
+    const s=Number(score)||0;
+    const cfg=(window.Store && Store.creditConfig) || {excellent:85, good:60};
+    const ex=cfg.excellent??85, gd=cfg.good??60;
+    if(s>=ex) return {level:'优秀',cls:'credit-excellent',color:'#3cc68a'};
+    if(s>=gd) return {level:'良好',cls:'credit-good',color:'#3a7afe'};
+    return {level:'待改进',cls:'credit-poor',color:'#ff6b6b'};
+  }
+
+  /* 头像压缩：读取 File → Canvas 裁剪正方形 → 压缩到 maxKB 以内 → 回调 dataURI */
+  function compressAvatar(file, maxKB, cb){
+    maxKB=maxKB||200;
+    if(!file || !/^image\//.test(file.type)){ U.toastError('请选择图片文件'); return; }
+    if(file.size > 5*1024*1024){ U.toastError('图片不能超过 5MB'); return; }
+    const reader=new FileReader();
+    reader.onload=()=>{
+      const img=new Image();
+      img.onload=()=>{
+        // 正方形裁剪（取中心）
+        const sz=Math.min(img.width,img.height);
+        const sx=(img.width-sz)/2, sy=(img.height-sz)/2;
+        const out=256; // 输出 256x256
+        const canvas=document.createElement('canvas');
+        canvas.width=out; canvas.height=out;
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(img,sx,sy,sz,sz,0,0,out,out);
+        // 逐步降低质量直到 ≤ maxKB
+        let q=0.9; let data=canvas.toDataURL('image/jpeg',q);
+        while(data.length*0.75/1024 > maxKB && q>0.3){ q-=0.1; data=canvas.toDataURL('image/jpeg',q); }
+        const kb=Math.round(data.length*0.75/1024);
+        if(kb>maxKB) U.toast('图片较大（约'+kb+'KB），可能影响本地存储');
+        cb(data);
+      };
+      img.onerror=()=>U.toastError('图片加载失败');
+      img.src=reader.result;
+    };
+    reader.onerror=()=>U.toastError('读取图片失败');
+    reader.readAsDataURL(file);
+  }
+
+  /* 输入兼容性：composition 事件处理中文输入 + textarea 自适应高度 */
+  let _composing = false;
+  function initInputCompat(){
+    document.addEventListener('compositionstart', ()=>{ _composing = true; });
+    document.addEventListener('compositionend', (e)=>{
+      _composing = false;
+      const t = e.target;
+      if(t && t.dispatchEvent){
+        try { t.dispatchEvent(new Event('input', {bubbles:true})); } catch(_){}
+      }
+    });
+    document.addEventListener('input', (e)=>{
+      const t = e.target;
+      if(t && t.tagName === 'TEXTAREA' && !t.dataset.autoGrowDone){
+        t.style.height = 'auto';
+        t.style.height = Math.min(t.scrollHeight, 200) + 'px';
+      }
+    });
+  }
+  function isComposing(){ return _composing; }
+
+  /* 原生选图：album+camera 双来源，权限失败给提示 */
+  function pickImage(cb){
+    const input=document.createElement('input');
+    input.type='file'; input.accept='image/*';
+    input.style.display='none';
+    let triggered=false;
+    input.onchange=(e)=>{
+      triggered=true;
+      const file=e.target.files[0];
+      if(!file) return;
+      if(!/^image\//.test(file.type)){ U.toastError('请选择图片文件'); return; }
+      U.loading('处理图片中…');
+      U.compressAvatar(file, 200, (data)=>{
+        U.removeLoading();
+        cb(data);
+      });
+    };
+    /* 超时检测：如果 60 秒后仍未触发 onchange，提示权限问题 */
+    const timer=setTimeout(()=>{ if(!triggered){ /* 用户可能仍在选择中，不提示 */ } }, 60000);
+    try {
+      document.body.appendChild(input);
+      input.click();
+      setTimeout(()=>{ if(input.parentNode) document.body.removeChild(input); clearTimeout(timer); }, 1000);
+    } catch(err){
+      clearTimeout(timer);
+      U.toastError('无法访问相册，请在浏览器设置中允许访问相机/相册');
+    }
+  }
+
   return { uid, esc, hl, fmtTime, fmtDate, fromNow, fmtDeadline, maskPhone, maskSid, debounce, clone, money, hash,
     safeJson, estimateSize, fileToBase64,
     toast, toastSuccess, toastError, loading, removeLoading, modal, confirm, alert, prompt,
-    V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, statusTag, stars };
+    V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, statusTag, stars,
+    maskIdCard, creditLevel, compressAvatar, initInputCompat, isComposing, pickImage };
 })();

@@ -107,6 +107,7 @@
   Router.on('/mine/goods', requireLogin(MinePage.myGoods));
   Router.on('/mine/goods/:tab', requireLogin(MinePage.myGoods));
   Router.on('/mine/wallet', requireLogin(MinePage.wallet));
+  Router.on('/mine/credit', requireLogin(MinePage.credit));
   Router.on('/mine/about', requireLogin(MinePage.about));
 
   // 他人主页、通知、搜索
@@ -118,6 +119,7 @@
   Router.on('/404', ()=>'<div class="empty"><span class="ic">🚫</span>页面不存在</div>');
 
   /* 启动：Router 立即启动（不阻塞），bootstrap 异步并行，轮询随后 */
+  try{ U.initInputCompat(); }catch(e){ console.error('[inputCompat]', e); }
   Router.start();
   try{ bootstrap(); }catch(e){ console.error('[bootstrap]', e); }
   try{ startUnreadPolling(); }catch(e){ console.error('[poll]', e); }

@@ -19,19 +19,47 @@ window.Components = (function(){
   }
 
   const TABS = [
-    {path:'/forum', icon:'💬', name:'论坛'},
-    {path:'/commission', icon:'📋', name:'委托'},
-    {path:'/goods', icon:'🛍️', name:'闲置'},
-    {path:'/mine', icon:'👤', name:'我的'}
+    {path:'/forum', icon:'ic-chat', name:'论坛'},
+    {path:'/commission', icon:'ic-commission', name:'委托'},
+    {path:'/goods', icon:'ic-goods', name:'闲置'},
+    {path:'/mine', icon:'ic-user', name:'我的'}
   ];
   function tabbar(active){
-    return `<div class="tabbar">${TABS.map(t=>`<div class="tab ${t.path===active?'active':''}" onclick="Router.go('${t.path}')"><span class="ic">${t.icon}</span><span>${t.name}</span></div>`).join('')}</div>`;
+    return `<div class="tabbar">${TABS.map(t=>`<div class="tab ${t.path===active?'active':''}" onclick="Router.go('${t.path}')"><svg class="ic-svg"><use href="#${t.icon}"/></svg><span>${t.name}</span></div>`).join('')}</div>`;
   }
 
   function avatar(u, size){ if(!u) return '<div class="avatar">?</div>';
     const st = size?`style="width:${size}px;height:${size}px;font-size:${Math.round(size/2.4)}px"`:'';
     return `<div class="avatar" ${st}>${u.avatar?`<img src="${u.avatar}" alt="">`:U.esc((u.name||'?').slice(0,1))}</div>`; }
-  function userName(u){ if(!u) return '未知用户'; return U.esc(u.name); }
+  function userName(u){ if(!u) return '未知用户'; return U.esc(u.nickname||u.name); }
+
+  /* 头像上传组件 */
+  function avatarUpload(u, size){
+    const sz=size||64;
+    return `<div class="avatar-upload" onclick="Components._pickAvatar()">
+      ${avatar(u,sz).replace('class="avatar"','class="avatar avatar-lg"')}
+      <div class="avatar-upload-btn">更换头像</div>
+    </div>
+    <input type="file" id="avatar_file" accept="image/*" style="display:none" onchange="Components._onAvatarPick(this)">`;
+  }
+  function _pickAvatar(){ const f=document.getElementById('avatar_file'); if(f) f.click(); }
+  function _onAvatarPick(input){
+    const file=input.files[0]; if(!file) return;
+    U.loading('处理图片中…');
+    U.compressAvatar(file, 200, (data)=>{
+      U.removeLoading();
+      const u=S.Auth.current(); if(!u) return;
+      S.User.update(u.id, {avatar:data});
+      U.toastSuccess('头像已更新');
+      Router.go(location.hash.slice(1)||'/mine/profile');
+    });
+  }
+
+  /* 信用等级徽章 */
+  function creditBadge(score){
+    const lv=U.creditLevel(score);
+    return `<span class="credit-badge ${lv.cls}">${lv.level} ${score}</span>`;
+  }
 
   /* 通知铃铛（右上角）+ 下拉列表 */
   function bell(){
@@ -142,7 +170,7 @@ window.Components = (function(){
 
   /* ============ 列表卡片渲染 ============ */
   function postItem(p){ const u=S.User.get(p.authorId); const isAnon=!!p.anonymous;
-    const name = isAnon?'匿名用户':(u?u.name:'未知用户');
+    const name = isAnon?'匿名用户':(u?(u.nickname||u.name):'未知用户');
     const col = p.college?((Store.find('colleges',p.college)||{}).name||''):'';
     const av = isAnon?`<div class="avatar">匿</div>`:avatar(u);
     return `<div class="card post-item ${p.isNotice?'post-notice-bg':''}" onclick="Router.go('/forum/${p.id}')">
@@ -155,7 +183,7 @@ window.Components = (function(){
     return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
       <div class="comm-body">
         <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
-        <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?u.name:'未知')}</div>
+        <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?(u.nickname||u.name):'未知')}</div>
         <div class="muted">截止 ${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
         <div class="comm-price">${U.money(c.price)}</div>
       </div>
@@ -197,6 +225,7 @@ window.Components = (function(){
   return { navbar, topRight, promptSearch, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif,
     searchBox, _onSearch,
     aiFab, toggleAI, maxAI, aiSend, clearAI, closeAI, afterRender,
+    avatarUpload, creditBadge, _pickAvatar, _onAvatarPick,
     postItem, commItem, goodsItem, paged, loadMore, empty, loadingState,
     _aiToPost, _aiToCommission, _aiToGoods,
     get aiOpen(){ return aiOpen; } };

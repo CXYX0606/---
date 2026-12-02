@@ -44,6 +44,7 @@ window.AuthPage = (function(){
       <div class="card card-pad">
         <div class="field"><label>姓名</label><input id="rg_name" placeholder="真实姓名"></div>
         <div class="field"><label>学号</label><input id="rg_sid" placeholder="8-12 位数字"></div>
+        <div class="field"><label>学院</label><select id="rg_college"><option value="">请选择学院</option>${(Store.all('colleges')||[]).map(c=>`<option value="${c.id}">${c.name}</option>`).join('')}</select></div>
         <div class="field"><label>班级</label><input id="rg_class" placeholder="如 计科2101"></div>
         <div class="field"><label>手机号</label><input id="rg_phone" placeholder="11 位手机号"></div>
         <div class="field"><label>密码</label><input id="rg_pwd" type="password" placeholder="设置登录密码（至少 6 位）"></div>
@@ -55,11 +56,13 @@ window.AuthPage = (function(){
   }
   async function doRegister(){
     const info={ name:document.getElementById('rg_name').value.trim(), sid:document.getElementById('rg_sid').value.trim(),
+      college:document.getElementById('rg_college').value,
       class:document.getElementById('rg_class').value.trim(), phone:document.getElementById('rg_phone').value.trim(),
       password:document.getElementById('rg_pwd').value };
     const err=U.validate([
       {label:'姓名',value:info.name,rules:['required']},
       {label:'学号',value:info.sid,rules:['required','sid']},
+      {label:'学院',value:info.college,rules:['required']},
       {label:'班级',value:info.class,rules:['required']},
       {label:'手机号',value:info.phone,rules:['required','phone']},
       {label:'密码',value:info.password,rules:['required']}

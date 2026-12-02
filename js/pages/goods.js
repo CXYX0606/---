@@ -53,17 +53,17 @@ window.GoodsPage = (function(){
         <div class="field"><label>成色</label><select id="g_quality">${S.Goods.QUALITY.map(q=>`<option>${q}</option>`).join('')}</select></div>
         <div class="field"><label>售价（¥）</label><input id="g_price" type="number"></div>
         <div class="field"><label>原价（¥，可选）</label><input id="g_origin" type="number"></div>
-        <div class="field"><label>交易地点</label><input id="g_loc" placeholder="如 校内面交"></div>
+        <div class="field"><label>交易地点</label><div class="row gap8"><input id="g_loc" placeholder="如 校内面交" style="flex:1"><button type="button" class="btn btn-sm btn-line" onclick="GoodsPage._pickLoc()">定位</button></div></div>
         <div class="field"><label>联系方式</label><input id="g_contact" placeholder="手机号/微信（选填）"></div>
         <div class="field"><label class="row between"><span>支持小刀</span><span class="switch"><input type="checkbox" id="g_barg"><span class="sl"></span></span></label></div>
-        <div class="field"><label>图片（点击添加占位图）</label><div id="g_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="GoodsPage._addImg()">＋ 添加图片</button></div>
+        <div class="field"><label>图片（从相册选择）</label><div id="g_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="GoodsPage._addImg()">＋ 添加图片</button></div>
         <button class="btn btn-block" onclick="GoodsPage._submit()">发布</button>
         <p class="muted mt8">说明：演示模拟交易，不涉及真实支付。</p>
       </div>
     </div>`;
   }
   let _imgs=[];
-  function _addImg(){ _imgs.push(U.placeholder('图'+(_imgs.length+1),300,300)); _renderImgs(); }
+  function _addImg(){ U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
   function _renderImgs(){ const w=document.getElementById('g_imgs'); if(!w) return;
     w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${s}" class="img-prev"><span class="img-del" onclick="GoodsPage._rmImg(${i})">×</span></span>`).join(''); }
   function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }
@@ -122,7 +122,30 @@ window.GoodsPage = (function(){
     s+=`</div></div>`; return s;
   }
   function _want(id){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('给卖家留言',v=>{ const r=S.Goods.want(id,me().id,v||''); if(r.ok){ U.toastSuccess('已发送预订申请，等待卖家确认'); Router.go('/goods/'+id); } else U.toastError(r.msg); }); }
-  function _pay(id){ U.confirm('确认模拟支付？（演示模拟交易，不涉及真实支付）',()=>{ const r=S.Goods.pay(id,me().id); if(r.ok){ U.toastSuccess('支付成功，物品已售出'); Router.go('/goods/'+id); } else U.toastError(r.msg); }); }
+  function _pay(id){
+    U.modal({ title:'选择支付方式', html:`
+      <div style="padding:12px 0">
+        <button class="btn btn-block" style="margin-bottom:8px;background:#07c160;color:#fff;border:none" onclick="GoodsPage._doPay('${id}','wechat')">微信支付</button>
+        <button class="btn btn-block" style="background:#1677ff;color:#fff;border:none" onclick="GoodsPage._doPay('${id}','alipay')">支付宝</button>
+        <p class="muted mt8" style="font-size:12px;text-align:center">演示模式：选择后模拟支付流程</p>
+      </div>`,
+      buttons:[{text:'取消',cls:'btn-line'}]
+    });
+  }
+  function _doPay(id,channel){
+    U.loading('正在创建订单…');
+    setTimeout(()=>{
+      U.removeLoading();
+      U.loading(channel==='wechat'?'请完成微信支付…':'请完成支付宝支付…');
+      setTimeout(()=>{
+        U.removeLoading();
+        const r=S.Goods.pay(id,me().id);
+        if(r&&r.ok===false){ U.toastError(r.msg||'支付失败，请重试'); return; }
+        U.toastSuccess('支付成功，物品已售出');
+        Router.go('/goods/'+id);
+      }, 1500);
+    }, 800);
+  }
   function _collect(id){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } const r=S.Goods.collect(id,me().id); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/goods/'+id); }
   function _report(id){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } S.Goods.report(id,me().id,v); U.toastSuccess('已举报'); }); }
   function _off(id){ U.confirm('确认下架？',()=>{ S.Goods.offshelf(id); U.toastSuccess('已下架'); Router.go('/goods/'+id); }); }
@@ -133,5 +156,23 @@ window.GoodsPage = (function(){
   function _acceptWant(wid){ U.confirm('确认接受该预订？其他想要将自动拒绝',()=>{ const r=S.Goods.acceptWant(wid); if(r.ok){ U.toastSuccess('已接受预订'); } else U.toastError(r.msg||'操作失败'); Router.go('/goods/'+Store.find('goodsWants',wid).goodsId); }); }
   function _rejectWant(wid){ const w=Store.find('goodsWants',wid); S.Goods.rejectWant(wid); U.toastSuccess('已拒绝'); if(w) Router.go('/goods/'+w.goodsId); }
 
-  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant };
+  /* 地图定位占位：地图 SDK 需后端配置 key，当前手动输入楼栋级地址兜底 */
+  function _pickLoc(){
+    U.modal({ title:'选择位置', html:`
+      <div style="text-align:center;padding:16px 0">
+        <div style="background:#f0eaff;border-radius:12px;padding:32px 16px;margin-bottom:12px">
+          <svg class="ic-svg" style="width:40px;height:40px"><use href="#ic-pin"/></svg>
+          <p class="muted mt8" style="font-size:13px">地图定位需接入地图 SDK</p>
+          <p class="muted" style="font-size:13px">当前为手动输入模式，请输入楼栋级地址</p>
+        </div>
+        <input id="loc_input" placeholder="如：教学楼A栋3楼" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:16px">
+      </div>`,
+      buttons:[
+        {text:'取消',cls:'btn-line'},
+        {text:'确认',handler:()=>{ const v=document.getElementById('loc_input').value.trim(); if(!v){ U.toast('请输入地址'); return false; } const el=document.getElementById('g_loc'); if(el) el.value=v; U.toastSuccess('已设置位置'); }}
+      ]
+    });
+  }
+
+  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _pickLoc };
 })();
