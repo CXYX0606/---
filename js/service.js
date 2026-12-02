@@ -35,8 +35,10 @@ window.S = (function(){
     const norm = {
       id:u.id, name:u.name||u.sid||'用户', sid:u.sid||'', password:'',
       class:u.class||u.className||'', phone:u.phone||'', avatar:u.avatar||u.avatarUrl||U.placeholder((u.name||'?').slice(0,1),64,64),
-      college:u.college||u.collegeId||'col1', verified:!!u.verified, credit:u.credit||80, bio:u.bio||'',
+      college:u.college||u.collegeId||'col1', verified:!!u.verified || u.realNameStatus==='已通过', credit:u.credit||80, bio:u.bio||'',
       banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
+      realNameStatus:u.realNameStatus || (u.verified ? '已通过' : '未提交'),
+      idCardType:u.idCardType||'', idCardNo:u.idCardNo||'',
       follows:u.follows||[], fans:u.fans||[], balance:u.balance, frozen:u.frozen||0,
       createdAt:u.createdAt||Date.now()
     };
@@ -114,9 +116,14 @@ window.S = (function(){
       /* 优先在线会话快照 */
       if(window.Sess && Sess.isLogin() && Sess.user){
         const local = Store.find('users', Sess.user.id);
-        return local || Sess.user;
+        const u = local || Sess.user;
+        if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
+        return u;
       }
-      const id=Store.getSession(); return id?Store.find('users',id):null;
+      const id=Store.getSession(); const u=id?Store.find('users',id):null;
+      if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
+      return u;
+
     },
     _upsert: upsertUser
   };
@@ -135,6 +142,7 @@ window.S = (function(){
       if(fu.follows.includes(to)) return {ok:false,msg:'已关注'};
       fu.follows.push(to); tu.fans.push(from); Store.insert('follows',{id:U.uid('f'),from,to,ts:Date.now()});
       Store.save(); notify(to,'关注',fu.name+' 关注了你','user',from);
+      if(window.API&&API.isOnline()) API.restCreate('follows',{followerId:from,followeeId:to}).catch(e=>console.warn('[follow]云端失败',e&&e.message));
       return {ok:true};
     },
     unfollow(from,to){
@@ -142,6 +150,7 @@ window.S = (function(){
       if(!fu||!tu) return {ok:false};
       fu.follows = fu.follows.filter(x=>x!==to); tu.fans = tu.fans.filter(x=>x!==from);
       const rec = Store.all('follows').find(f=>f.from===from&&f.to===to); if(rec) Store.remove('follows', rec.id);
+      if(window.API&&API.isOnline()) API.restDelete('follows',{follower_id:'eq.'+from,followee_id:'eq.'+to}).catch(e=>console.warn('[unfollow]云端失败',e&&e.message));
       Store.save(); return {ok:true};
     },
     reviews(userId){ return T('reviews').filter(r=>r.to===userId); },
@@ -202,6 +211,15 @@ window.S = (function(){
         likes:[], collects:[], commentCount:0, reportCount:0, createdAt:now(), updatedAt:now(),
         noticeMeta: data.isNotice ? { eventTime: data.eventTime||now()+3*86400000, location: data.location||'', sponsor: data.college||null, cover: data.cover||'', pinned: !!data.pinned } : null };
       Store.insert('posts',p); Store.audit('发帖'+(p.anonymous?'(匿名)':''),p.title,data.authorId);
+      /* 在线模式：异步推云端（fire-and-forget，不阻塞用户） */
+      if(window.API && API.isOnline()){
+        API.restCreate('posts', {
+          authorId:data.authorId, title:data.title, content:data.content,
+          tags:data.tags||[], collegeId:data.college||null, images:data.images||[],
+          anonymous:!!data.anonymous, isNotice:!!data.isNotice, status:'active'
+        }).then(remote=>{ if(remote&&remote.id){ Store.update('posts', p.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>{ console.warn('[Post.create] 云端同步失败', e&&e.message); U.toast('帖子已发布，云端同步稍后重试'); });
+      }
       return p;
     },
     update(id, patch){ patch.updatedAt=Date.now(); return Store.update('posts',id,patch); },
@@ -215,9 +233,24 @@ window.S = (function(){
     like(postId, userId){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
       const p=Store.find('posts',postId); if(!p) return {ok:false};
-      if(p.likes.includes(userId)){ p.likes=p.likes.filter(x=>x!==userId); const rec=Store.all('likes').find(l=>l.targetType==='post'&&l.targetId===postId&&l.userId===userId); if(rec) Store.remove('likes',rec.id); }
+      if(p.likes.includes(userId)){ p.likes=p.likes.filter(x=>x!==userId); const rec=Store.all('likes').find(l=>l.targetType==='post'&&l.targetId===postId&&l.userId===userId); if(rec) Store.remove('likes',rec.id);
+        if(window.API&&API.isOnline()&&p.cloudId) API.restDelete('likes',{post_id:'eq.'+p.cloudId,user_id:'eq.'+userId}).catch(e=>console.warn('[like]取消云端失败',e&&e.message));
+      }
       else { p.likes.push(userId); Store.insert('likes',{id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()});
-        notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId); }
+        notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId);
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&eG.message));
+      }
+      Store.save(); return {ok:true};
+    },
+    collect(postId, userId){
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      const p=Store.find('posts',postId); if(!p) return {ok:false};
+      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id);
+        if(window.API&&API.isOnline()&&p.cloudId) API.restDelete('collections',{post_id:'eq.'+p.cloudId,user_id:'eq.'+userId}).catch(e=>console.warn('[collect]取消云端失败',e&&e.message));
+      }
+      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()});
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('collections',{postId:p.cloudId,userId}).catch(e=>console.warn('[collect]云端失败',e&&e.message));
+      }
       Store.save(); return {ok:true};
     },
     collect(postId, userId){
@@ -244,6 +277,12 @@ window.S = (function(){
       Store.insert('comments',c); const p=Store.find('posts',data.postId); if(p){ p.commentCount=(p.commentCount||0)+1; Store.save(); }
       if(data.parentId){ const pc=Store.find('comments',data.parentId); if(pc) notify(pc.authorId,'回复',User.get(data.authorId)?.name+' 回复了你的评论','post',data.postId); }
       else if(p) notify(p.authorId,'评论',User.get(data.authorId)?.name+' 评论了你的帖子《'+p.title+'》','post',data.postId);
+      /* 在线模式：异步推云端 */
+      if(window.API && API.isOnline() && p && p.cloudId){
+        API.restCreate('comments', { postId:p.cloudId, authorId:data.authorId, content:data.content, parentId:data.parentId||null, status:'active' })
+          .then(remote=>{ if(remote&&remote.id){ Store.update('comments', c.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[Comment.create] 云端同步失败', e&&e.message));
+      }
       return c;
     },
     like(commentId, userId){ const c=Store.find('comments',commentId); if(!c) return;
@@ -274,7 +313,15 @@ window.S = (function(){
         status:'待接单', acceptedBy:null, orderNo:genOrderNo('CM'), frozen:false, frozenAmount:0,
         images:data.images||[], timeline:[{status:'待接单',ts:now()}],
         collectCount:0, collectors:[], createdAt:now(), updatedAt:now() };
-      Store.insert('commissions',c); Store.audit('发布委托',c.title,data.publisherId); return {ok:true, comm:c};
+      Store.insert('commissions',c); Store.audit('发布委托',c.title,data.publisherId);
+      /* 在线模式：异步推云端 */
+      if(window.API && API.isOnline()){
+        API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
+          price:Number(data.price), deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单' })
+          .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[Comm.create] 云端同步失败', e&&e.message));
+      }
+      return {ok:true, comm:c};
     },
     bid(commId, userId, quote, note){
       const cw=canWrite(userId,true); if(!cw.ok) return cw;
@@ -325,6 +372,7 @@ window.S = (function(){
       Store.save();
       notify(c.publisherId,'订单状态','委托《'+c.title+'》状态变为 '+status,'commission',commId);
       if(c.acceptedBy) notify(c.acceptedBy,'订单状态','委托《'+c.title+'》状态变为 '+status,'commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId) API.restUpdate('commissions',{id:'eq.'+c.cloudId},{status,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[changeStatus]云端失败',e&&e.message));
       return {ok:true};
     },
     _settle(c){
@@ -354,6 +402,7 @@ window.S = (function(){
       const cw=canWrite(from,false); if(!cw.ok) return cw;
       if(!to) return {ok:false,msg:'无评价对象'};
       Store.insert('reviews',{id:U.uid('r'),commissionId:commId,from,to,score,content,ts:Date.now()});
+      if(window.API&&API.isOnline()){ const c=Store.find('commissions',commId); API.restCreate('reviews',{commissionId:c&&c.cloudId||commId,from,to,score,content}).catch(e=>console.warn('[review]云端失败',e&&e.message)); }
       /* 评价走信用规则：好评≥4 → GOOD_REVIEW +1；差评≤2 → 手动 -2；并检测连续好评奖励 */
       if(window.S && S.Credit){
         if(score>=4){
@@ -412,10 +461,21 @@ window.S = (function(){
         bargainable:!!data.bargainable, status:'在售', orderNo:genOrderNo('GD'),
         images:(data.images&&data.images.length)?data.images:[U.placeholder(data.title.slice(0,4),300,300)], collectCount:0, collectors:[],
         buyerId:null, soldAt:null, createdAt:now(), updatedAt:now() };
-      Store.insert('goods',g); Store.audit('发布闲置',g.title,data.sellerId); return {ok:true, goods:g};
+      Store.insert('goods',g); Store.audit('发布闲置',g.title,data.sellerId);
+      /* 在线模式：异步推云端 */
+      if(window.API && API.isOnline()){
+        API.restCreate('goods', { sellerId:data.sellerId, title:data.title, description:data.desc, category:data.category,
+          quality:data.quality, price:Number(data.price), origin:Number(data.origin)||0, location:data.location||'',
+          contact:data.contact||'', orderNo:g.orderNo, status:'在售' })
+          .then(remote=>{ if(remote&&remote.id){ Store.update('goods', g.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[Goods.create] 云端同步失败', e&&e.message));
+      }
+      return {ok:true, goods:g};
     },
     update(id, patch){ const g=Store.find('goods',id); if(!g||g.status==='已售出') return null; patch.updatedAt=Date.now(); return Store.update('goods',id,patch); },
-    offshelf(id){ const g=Store.find('goods',id); if(!g) return null; return Store.update('goods',id,{status:'已下架',updatedAt:Date.now()}); },
+    offshelf(id){ const g=Store.find('goods',id); if(!g) return null; const r=Store.update('goods',id,{status:'已下架',updatedAt:Date.now()});
+      if(window.API&&API.isOnline()&&g.cloudId) API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已下架',updatedAt:new Date().toISOString()}).catch(e=>console.warn('[offshelf]云端失败',e&&e.message));
+      return r; },
     onshelf(id){ const g=Store.find('goods',id); if(!g||g.status!=='已下架') return null; return Store.update('goods',id,{status:'在售',updatedAt:Date.now()}); },
     collect(goodsId, userId){ const g=Store.find('goods',goodsId); if(!g) return {ok:false};
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
@@ -517,7 +577,7 @@ window.S = (function(){
 
   /* ============ Credit（信用分） ============ */
   const Credit = {
-    config(){ return { rules:Store.all('creditRules'), config:Store.creditConfig }; },
+    config(){ return { rules:Store.all('creditRules'), config:Store.creditConfig || {initial:100,min:0,max:100,excellent:85,good:60,lowThreshold:40,warnThreshold:60,recoverStreak:3,noReviewDays:7} }; },
     /* 通用加/扣分（幂等：ruleCode+refId+userId 唯一）；delta>0 加分，delta<0 扣分 */
     apply(userId, ruleCode, refId, reason, operator){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};

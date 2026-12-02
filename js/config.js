@@ -5,12 +5,12 @@
 (function () {
   var PROJECT = {
     dev: {
-      supabaseUrl: '',
-      supabaseAnonKey: ''
+      supabaseUrl: 'https://khgzgdceshssmhjokdea.supabase.co',
+      supabaseAnonKey: 'sb_publishable_3GO4NK5Im5nIXKKbOzD2rw_n79cOzpi'
     },
     prod: {
-      supabaseUrl: '',
-      supabaseAnonKey: ''
+      supabaseUrl: 'https://khgzgdceshssmhjokdea.supabase.co',
+      supabaseAnonKey: 'sb_publishable_3GO4NK5Im5nIXKKbOzD2rw_n79cOzpi'
     }
   };
 

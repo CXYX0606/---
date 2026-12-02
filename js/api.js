@@ -209,6 +209,7 @@ window.API = (function () {
     }
 
     var headers = { 'Content-Type': 'application/json' };
+    headers['apikey'] = c.supabaseAnonKey;
     if (useAuth) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
     if (window.Sess && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
     if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
@@ -299,6 +300,59 @@ window.API = (function () {
     return mapped;
   }
 
+  /* ============ JS 字段 → DB 列名（camelCase → snake_case） ============ */
+  var KEY_ALIAS_REV = {
+    desc:'description', class:'class_name', read:'is_read', from:'from_user', to:'to_user',
+    college:'college_id', authorId:'author_id', sellerId:'seller_id', publisherId:'publisher_id',
+    likeCount:'like_count', collectCount:'collect_count', commentCount:'comment_count', reportCount:'report_count',
+    isNotice:'is_notice', userId:'user_id', postId:'post_id', parentId:'parent_id',
+    targetId:'target_id', targetType:'target_type', createdAt:'created_at', updatedAt:'updated_at',
+    orderNo:'order_no', acceptedBy:'accepted_by', cancelReason:'cancel_reason', cancelBy:'cancel_by',
+    realNameStatus:'verified', idCardType:'id_card_type', idCardNo:'id_card_no',
+    followerId:'follower_id', followeeId:'followee_id', verified:'verified', banned:'banned',
+    collegeId:'college_id', className:'class_name', avatarUrl:'avatar_url', legacyId:'legacy_id'
+  };
+  function toDbKey(key){ if(KEY_ALIAS_REV[key]) return KEY_ALIAS_REV[key]; return String(key).replace(/([A-Z])/g, function(_,c){ return '_'+c.toLowerCase(); }); }
+  function toDbDto(obj){
+    if(!obj||typeof obj!=='object') return obj;
+    var out={}; Object.keys(obj).forEach(function(k){ out[toDbKey(k)]=obj[k]; });
+    return out;
+  }
+
+  /* ============ PostgREST 写 ============ */
+  function restHeaders(){
+    var c=cfg(); var token = window.Sess&&Sess.accessToken ? Sess.accessToken : c.supabaseAnonKey;
+    return { apikey:c.supabaseAnonKey, Authorization:'Bearer '+token, 'Content-Type':'application/json', Prefer:'return=representation' };
+  }
+  async function restCreate(table, body){
+    var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
+    var url = c.restBase.replace(/\/+$/,'')+'/'+table;
+    var res = await fetchWithRetry(url, { method:'POST', headers:restHeaders(), body: JSON.stringify(toDbDto(body)) });
+    var data = await res.json().catch(function(){ return null; });
+    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||'创建失败', res.status);
+    invalidate('rest:'+table);
+    return mapDto(Array.isArray(data)?data[0]:data);
+  }
+  async function restUpdate(table, filters, patch){
+    var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
+    var url = c.restBase.replace(/\/+$/,'')+'/'+table+'?'+toQuery(Object.assign({},filters||{}));
+    var res = await fetchWithRetry(url, { method:'PATCH', headers:restHeaders(), body: JSON.stringify(toDbDto(patch)) });
+    var data = await res.json().catch(function(){ return null; });
+    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||'更新失败', res.status);
+    invalidate('rest:'+table);
+    return mapDto(Array.isArray(data)?data[0]:data);
+  }
+  async function restDelete(table, filters){
+    var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
+    var url = c.restBase.replace(/\/+$/,'')+'/'+table+'?'+toQuery(Object.assign({},filters||{}));
+    var res = await fetchWithRetry(url, { method:'DELETE', headers:restHeaders() });
+    if(!res.ok){ var data=await res.json().catch(function(){return null;}); throw apiError(data&&data.code?data.code:'HTTP_'+res.status,(data&&(data.message||data.hint))||'删除失败',res.status); }
+    invalidate('rest:'+table);
+    return { ok:true };
+  }
+  /* 是否在线模式 */
+  function isOnline(){ var c=cfg(); return !!(c.supabaseUrl && c.restBase && window.Sess && Sess.mode!=='degraded'); }
+
   /* ============ 会话相关 ============ */
   function login(sid, password) {
     return request({ path: '/api/auth/login', method: 'POST', body: { sid: sid, password: password }, auth: false });
@@ -342,6 +396,11 @@ window.API = (function () {
   return {
     request: request,
     rest: rest,
+    restCreate: restCreate,
+    restUpdate: restUpdate,
+    restDelete: restDelete,
+    toDbDto: toDbDto,
+    isOnline: isOnline,
     login: login,
     register: register,
     logout: logout,

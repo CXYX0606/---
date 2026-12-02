@@ -57,6 +57,8 @@ export function optStr(value: unknown, max: number, field: string): string {
 
 export function assertSid(value: unknown): string {
   const text = String(value ?? "").trim();
+  /* 管理员账号 admin 放行；普通学生学号需 8~12 位数字 */
+  if (text === "admin") return text;
   if (!/^\d{8,12}$/.test(text)) {
     throw new ValidationError("学号需为 8~12 位数字", { sid: "格式不合法" });
   }

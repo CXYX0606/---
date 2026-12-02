@@ -58,7 +58,7 @@ window.MinePage = (function(){
           <b>设置</b>
           <div class="mt8">
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
-            <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${u.verified?'已认证':'未认证'} ›</span></div>
+            <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${(u.verified||u.realNameStatus==='已通过')?'已认证':'未认证'} ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="MinePage._reset()"><span>清空演示数据并恢复种子</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/about')"><span>关于与帮助</span><span class="muted">›</span></div>
@@ -257,10 +257,10 @@ window.MinePage = (function(){
       <div class="card card-pad" style="text-align:center">
         <div style="font-size:36px;font-weight:700;color:${U.creditLevel(u.credit).color}">${u.credit}</div>
         <div class="mt8">${Components.creditBadge(u.credit)}</div>
-        <p class="muted mt8">初始分 ${cfg.config.initial} · 区间 ${cfg.config.min}-${cfg.config.max}</p>
+        <p class="muted mt8">初始分 ${(cfg.config&&cfg.config.initial)||100} · 区间 ${(cfg.config&&cfg.config.min)||0}-${(cfg.config&&cfg.config.max)||100}</p>
       </div>
-      <div class="card card-pad"><b>信用规则</b><div class="mt8">${cfg.rules.map(r=>`<div class="info-row"><span>${U.esc(r.name)}</span><b style="color:${r.enabled?'var(--danger)':'var(--border)'}">${r.enabled?'扣 '+r.deduct+' 分':'未启用'}</b></div>`).join('')}</div></div>
-      <div class="card card-pad"><b>扣分明细（${logs.length}）</b>${logs.length?logs.map(l=>`<div class="mt8"><div class="between"><b>${U.esc(l.ruleCode)}</b><span style="color:var(--danger)">${l.delta}</span></div><div class="muted">${U.esc(l.reason)} · ${U.fmtTime(l.ts)}</div><div class="muted">变动：${l.before} → ${l.after}</div></div>`).join(''):'<div class="muted">暂无扣分记录</div>'}</div>
+      <div class="card card-pad"><b>信用规则</b><div class="mt8">${cfg.rules.map(r=>`<div class="info-row"><span>${U.esc(r.name)}</span><b style="color:${r.enabled?((r.delta||0)<0?'var(--danger)':'#3cc68a'):'var(--border)'}">${r.enabled?((r.delta||0)<0?'扣 '+Math.abs(r.delta)+' 分':'加 '+r.delta+' 分'):'未启用'}</b></div>`).join('')}</div></div>
+      <div class="card card-pad"><b>信用明细（${logs.length}）</b>${logs.length?logs.map(l=>`<div class="mt8"><div class="between"><b>${U.esc(l.ruleCode)}</b><span style="color:${l.delta<0?'var(--danger)':'#3cc68a'}">${l.delta>0?'+':''}${l.delta}</span></div><div class="muted">${U.esc(l.reason)} · ${U.fmtTime(l.ts)}</div><div class="muted">变动：${l.before} → ${l.after}</div></div>`).join(''):'<div class="muted">暂无记录</div>'}</div>
     </div>`;
   }
 

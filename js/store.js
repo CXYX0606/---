@@ -423,7 +423,87 @@ window.Store = (function(){
     audit('系统初始化','种子数据已生成','system');
   }
 
+  /* ============ 云端数据同步：拉帖子/委托/闲置/评论填充本地 Store ============ */
+  async function syncFromCloud(){
+    if(!window.API || !API.isOnline()) return;
+    var ensureUser = function(uid, college){
+      if(uid && !find('users', uid)){
+        insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
+          avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
+          verified:false, credit:80, bio:'', banned:false, isAdmin:false,
+          follows:[], fans:[], createdAt:Date.now() });
+      }
+    };
+    try{
+      /* 拉帖子 */
+      const posts = await API.rest('posts', {
+        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,like_count,comment_count,created_at',
+        filters:{ status:'eq.active' },
+        order:'created_at.desc', limit:100, noCache:true
+      });
+      if(Array.isArray(posts)){
+        posts.forEach(rp=>{
+          const exist = all('posts').find(p=>p.cloudId===rp.id || p.id===rp.id);
+          if(exist) return;
+          ensureUser(rp.authorId, rp.collegeId);
+          insert('posts', {
+            id:'cloud_'+rp.id, cloudId:rp.id,
+            authorId:rp.authorId, title:rp.title||'', content:rp.content||'',
+            tags:rp.tags||[], college:rp.collegeId, images:rp.images||[],
+            anonymous:!!rp.anonymous, isNotice:!!rp.isNotice,
+            likes:[], collects:[], commentCount:rp.commentCount||0, reportCount:0,
+            createdAt:rp.createdAt, updatedAt:rp.createdAt, noticeMeta:null
+          });
+        });
+      }
+      /* 拉委托 */
+      const comms = await API.rest('commissions', {
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,created_at',
+        order:'created_at.desc', limit:100, noCache:true
+      });
+      console.log('[syncFromCloud] 委托拉取结果:', Array.isArray(comms)?comms.length+'条':comms);
+      if(Array.isArray(comms)){
+        comms.forEach(rc=>{
+          const exist = all('commissions').find(c=>c.cloudId===rc.id || c.id===rc.id);
+          if(exist) return;
+          ensureUser(rc.publisherId);
+          insert('commissions', {
+            id:'cloud_'+rc.id, cloudId:rc.id,
+            publisherId:rc.publisherId, title:rc.title||'', desc:rc.desc||'', category:rc.category||'',
+            price:Number(rc.price)||0, deadline:rc.deadline||0, location:rc.location||'', bargainable:false,
+            status:rc.status||'待接单', acceptedBy:null, orderNo:rc.orderNo||'', frozen:false, frozenAmount:0,
+            images:[], timeline:[{status:rc.status||'待接单',ts:rc.createdAt||Date.now()}],
+            collectCount:0, collectors:[], createdAt:rc.createdAt, updatedAt:rc.createdAt
+          });
+        });
+      }
+      /* 拉闲置 */
+      const goods = await API.rest('goods', {
+        select:'id,seller_id,title,description,category,quality,price,origin,location,contact,order_no,status,created_at',
+        order:'created_at.desc', limit:100, noCache:true
+      });
+      console.log('[syncFromCloud] 闲置拉取结果:', Array.isArray(goods)?goods.length+'条':goods);
+      if(Array.isArray(goods)){
+        goods.forEach(rg=>{
+          const exist = all('goods').find(g=>g.cloudId===rg.id || g.id===rg.id);
+          if(exist) return;
+          ensureUser(rg.sellerId);
+          insert('goods', {
+            id:'cloud_'+rg.id, cloudId:rg.id,
+            sellerId:rg.sellerId, title:rg.title||'', desc:rg.desc||'', category:rg.category||'',
+            quality:rg.quality||'', price:Number(rg.price)||0, origin:Number(rg.origin)||0,
+            location:rg.location||'', contact:rg.contact||'', bargainable:false,
+            status:rg.status||'在售', orderNo:rg.orderNo||'',
+            images:[], collectCount:0, collectors:[], buyerId:null, soldAt:null,
+            createdAt:rg.createdAt, updatedAt:rg.createdAt
+          });
+        });
+      }
+      save();
+    }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); }
+  }
+
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB };
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud };
 })();
 Store.load();

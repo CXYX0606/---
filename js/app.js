@@ -29,6 +29,8 @@
           try{ const profile = await API.me(); if(profile){ /* upsert 进 Store */ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
         }
       }
+      /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
+      try{ if(window.Store && Store.syncFromCloud){ await Store.syncFromCloud(); if(window.Router) Router.render(); } }catch(e){ console.warn('[syncFromCloud]', e); }
     }
   }
   function showDegradedBanner(text){
