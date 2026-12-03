@@ -11,9 +11,9 @@
   /* ============ bootstrap：健康检查 + 会话恢复 + 降级横幅 ============ */
   async function bootstrap(){
     const cfg = window.CAMPUSHUB_CONFIG||{};
-    /* 降级横幅：未配置后端 或 Sess.mode!=='online' 时显示 */
-    if(!cfg.supabaseUrl){
-      showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
+    /* 降级横幅：仅在"配了后端却连不上"时提示；演示模式/纯离线不打扰 */
+    if(!cfg.backend){
+      if(!cfg.demo) showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
     }else{
       /* 在线模式：健康检查 + 会话校验 */
       try{
