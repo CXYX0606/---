@@ -6,6 +6,8 @@ window.GoodsPage = (function(){
     const u=me();
     const cat=ctx.params.cat||'', quality=ctx.params.quality||'', kw=ctx.params.kw?decodeURIComponent(ctx.params.kw):'';
     let arr=S.Goods.list({cat,quality,kw});
+    const pr=_priceRange();
+    if(pr){ if(pr.min!=null) arr=arr.filter(g=>Number(g.price)>=pr.min); if(pr.max!=null) arr=arr.filter(g=>Number(g.price)<=pr.max); }
     const sort=ctx.params.sort||'new';
     if(sort==='price') arr=U.sortBy(arr,'price','asc');
     else if(sort==='hot') arr=U.sortBy(arr,'hot','desc');
@@ -23,20 +25,32 @@ window.GoodsPage = (function(){
         ${S.Goods.QUALITY.map(q=>`<span class="f ${quality===q?'active':''}" onclick="Router.go('/goods/quality/${encodeURIComponent(q)}')">${U.esc(q)}</span>`).join('')}
       </div>
       <div class="filter-row">
-        <input class="price-in" id="gd_min" type="number" placeholder="最低价">
+        <input class="price-in" id="gd_min" type="number" placeholder="最低价" value="${pr&&pr.min!=null?pr.min:''}">
         <span class="muted">-</span>
-        <input class="price-in" id="gd_max" type="number" placeholder="最高价">
+        <input class="price-in" id="gd_max" type="number" placeholder="最高价" value="${pr&&pr.max!=null?pr.max:''}">
         <select class="sort-sel" id="gd_sort" onchange="Router.go('/goods/sort/'+this.value)">
           <option value="new" ${sort==='new'?'selected':''}>最新</option>
           <option value="hot" ${sort==='hot'?'selected':''}>最热</option>
           <option value="price" ${sort==='price'?'selected':''}>价格</option>
         </select>
-        <button class="btn btn-sm" onclick="U.toast('已筛选：价格 '+(document.getElementById('gd_min').value||'不限')+' ~ '+(document.getElementById('gd_max').value||'不限'))">筛选</button>
+        <button class="btn btn-sm" onclick="GoodsPage._applyPrice()">筛选</button>
       </div>
+      ${pr?`<div class="muted" style="margin:-2px 0 8px">已按价格 ¥${pr.min!=null?pr.min:'不限'} – ¥${pr.max!=null?pr.max:'不限'} 筛选 · <a onclick="GoodsPage._clearPrice()">清除</a></div>`:''}
       <div class="between mb8"><span class="muted">共 ${arr.length} 件 · <a onclick="Router.go('/mine/goods')">我的闲置</a></span></div>
       ${listHtml}
     </div>${Components.tabbar('/goods')}`;
   }
+  function _priceRange(){ try{ return U.safeJson(sessionStorage.getItem('gd_price'), null); }catch(e){ return null; } }
+  function _applyPrice(){
+    const mn=document.getElementById('gd_min').value, mx=document.getElementById('gd_max').value, p={};
+    if(mn!=='') p.min=Number(mn); if(mx!=='') p.max=Number(mx);
+    if(p.min!=null&&p.max!=null&&p.min>p.max){ U.toastError('最低价不能大于最高价'); return; }
+    if(p.min==null&&p.max==null) sessionStorage.removeItem('gd_price');
+    else sessionStorage.setItem('gd_price', JSON.stringify(p));
+    U.toastSuccess(p.min==null&&p.max==null?'已取消价格筛选':'筛选完成');
+    Router.go(Router.current||'/goods');
+  }
+  function _clearPrice(){ sessionStorage.removeItem('gd_price'); Router.go(Router.current||'/goods'); }
   function _new(){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } Router.go('/goods/new'); }
 
   function newGoods(){
@@ -174,5 +188,5 @@ window.GoodsPage = (function(){
     });
   }
 
-  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _pickLoc };
+  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _pickLoc, _applyPrice, _clearPrice };
 })();
