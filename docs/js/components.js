@@ -120,10 +120,10 @@ window.Components = (function(){
     const u=me();
     if(!u){ U.toast('请先登录后使用 AI 助手'); Router.go('/login'); return; }
     aiSession = loadAiSession(u.id);
-    if(!aiSession.length){ aiSession.push({role:'bot',text:'你好！我是校园帮 AI 助手（演示版）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
+    if(!aiSession.length){ aiSession.push({role:'bot',text: AI.isConfigured()?'你好！我是校园帮 AI 助手（已接入盘古大模型）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～':'你好！我是校园帮 AI 助手（演示版）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
     const panel=document.createElement('div'); panel.id='ai-panel'; if(aiMax) panel.classList.add('max');
     panel.innerHTML=`<div class="ai-head">
-        <b>AI 助手 <span class="muted" style="font-size:11px">演示版·可接入盘古大模型</span></b>
+        <b>AI 助手 <span class="muted" style="font-size:11px">${AI.isConfigured()?'盘古大模型':'演示版·可接入盘古大模型'}</span></b>
         <span class="ai-head-btns">
           <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">清空</span>
           <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'缩小':'放大'}</span>
@@ -168,13 +168,21 @@ window.Components = (function(){
     const body=document.getElementById('ai-body'); renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
     const input=document.getElementById('ai-input'); if(input) input.value='';
     aiSession.push({role:'bot',_typing:true}); renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
-    setTimeout(()=>{
+    const history = aiSession.filter(m=>!m._typing);
+    Promise.all([
+      AI.chatAsync(text, u.id, history),
+      new Promise(r=>setTimeout(r, 400))
+    ]).then(([r])=>{
       aiSession = aiSession.filter(m=>!m._typing);
-      let r; try{ r=AI.chat(text,u.id); }catch(e){ r={text:'抱歉，我这边出了点小问题，请换个说法再试～'}; }
       aiSession.push({role:'bot',text:r.text,cards:r.cards,action:r.action});
       saveAiSession(u.id, aiSession); aiTyping=false;
       renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
-    }, 420);
+    }).catch(e=>{
+      aiSession = aiSession.filter(m=>!m._typing);
+      aiSession.push({role:'bot',text:'抱歉，我这边出了点小问题，请换个说法再试～'});
+      saveAiSession(u.id, aiSession); aiTyping=false;
+      renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    });
   }
   function clearAI(){ const u=me(); if(!u) return; U.confirm('确认清空当前账号的 AI 会话记录？',()=>{
     aiSession=[]; try{ localStorage.removeItem(aiKey(u.id)); }catch(e){}

@@ -1,7 +1,47 @@
-/* ai.js —— AI 助手：知识库答疑 + 规则引擎 + 委托筛选 + 快捷指令 */
+/* ai.js —— AI 助手：盘古大模型 + 知识库答疑 + 规则引擎 + 委托筛选 + 快捷指令 */
 window.AI = (function(){
-  // 配置位：填入 Key 后接入华为云盘古大模型；未填时降级为本地规则引擎
-  const CONFIG = { apiBase: '', apiKey: '' };
+  // 配置位：填入华为云盘古大模型 MaaS 接入信息后启用大模型对话
+  // 获取方式：https://support.huaweicloud.com/pangulm/
+  // 1. 华为云控制台 → ModelArts → MaaS → 创建盘古大模型推理服务
+  // 2. 获取推理端点 URL（apiBase）和 IAM Token（apiKey）
+  const CONFIG = {
+    apiBase: '',      // MaaS 推理端点，如 https://maas.cn-north-4.myhuaweicloud.com/v1/infers/xxxx
+    apiKey: '',       // IAM Token（Bearer token）
+    maxTokens: 1024,
+    temperature: 0.7,
+    systemPrompt: '你是校园帮AI助手，帮助大学生解决校园生活中的问题，包括学习答疑、委托推荐、闲置交易等。请用简洁友好的中文回答。'
+  };
+  function isConfigured(){ return !!(CONFIG.apiBase && CONFIG.apiKey); }
+
+  /* 调用华为云盘古大模型（MaaS API），失败返回 null 降级本地 */
+  async function callPangu(text, history){
+    if (!isConfigured()) return null;
+    try {
+      const messages = [
+        {role:'system', content: CONFIG.systemPrompt},
+        ...(history||[]).slice(-10).filter(m=>!m._typing).map(m=>({role: m.role==='bot'?'assistant':'user', content: m.text})),
+        {role:'user', content: text}
+      ];
+      const resp = await fetch(CONFIG.apiBase, {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer '+CONFIG.apiKey },
+        body: JSON.stringify({ messages, max_tokens:CONFIG.maxTokens, temperature:CONFIG.temperature })
+      });
+      if(!resp.ok) throw new Error('HTTP '+resp.status);
+      const data = await resp.json();
+      // 兼容多种返回格式
+      const result = data.choices ? data.choices[0].message.content
+        : data.output ? (typeof data.output==='string'?data.output:JSON.stringify(data.output))
+        : data.result ? data.result
+        : data.content ? data.content
+        : data.response ? data.response
+        : null;
+      return result;
+    } catch(e){
+      console.warn('[Pangu] 调用失败，降级到本地规则引擎:', e&&e.message);
+      return null;
+    }
+  }
 
   function knowledge(q){
     const kb = Store.all('aiKnowledge');
@@ -117,5 +157,23 @@ window.AI = (function(){
 
   function describeNeed(n){ const p=[]; if(n.category)p.push('分类:'+n.category); if(n.budget!=null)p.push('预算¥'+n.budget); if(n.location)p.push('地点:'+n.location); return p.join('，')||'综合'; }
 
-  return { chat, knowledge, recommendCommissions, recommendForMe, parseNeed, genPostText, genCommissionDesc, genGoodsText, CONFIG };
+  /* 异步主对话入口：先尝试盘古大模型，降级到本地规则引擎 */
+  async function chatAsync(text, userId, history){
+    const t = text.trim();
+    // 快捷指令、反向推荐仍走本地（保留 cards/action 功能）
+    if(t.startsWith('/')) return chat(text, userId);
+    if(/我能|我会|可以提供|想接/.test(t)) return chat(text, userId);
+    // 委托筛选意图：本地有推荐卡片就走本地，否则也问盘古
+    if(/找|推荐|筛选|想找|需要|帮忙|预算|取快递|代买|辅导|跑腿/.test(t) && /委托|单|帮|找|预算|取|买|辅导|跑腿/.test(t)){
+      const local = chat(text, userId);
+      if(local.cards && local.cards.length) return local;
+    }
+    // 普通对话 → 盘古大模型
+    const panguResult = await callPangu(text, history);
+    if(panguResult) return { text: panguResult };
+    // 降级本地规则引擎
+    return chat(text, userId);
+  }
+
+  return { chat, chatAsync, callPangu, isConfigured, knowledge, recommendCommissions, recommendForMe, parseNeed, genPostText, genCommissionDesc, genGoodsText, CONFIG };
 })();
