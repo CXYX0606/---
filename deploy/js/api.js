@@ -102,11 +102,7 @@ window.API = (function () {
     });
   }
 
-<<<<<<< HEAD
-  /* ============ 令牌刷新（单飞） ============ */
-=======
   /* ============ 令牌刷新（单飞，兼容腾讯云与 Supabase） ============ */
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   async function doRefresh() {
     var c = cfg();
     var token = window.Sess ? Sess.refreshToken : null;
@@ -114,36 +110,17 @@ window.API = (function () {
 
     var timer = timeoutSignal();
     try {
-<<<<<<< HEAD
-      var res = await fetch(c.authBase + '/token?grant_type=refresh_token', {
-=======
       /* 腾讯云后端：POST /api/auth/refresh {refreshToken}
        * Supabase 回滚：POST /auth/v1/token?grant_type=refresh_token {refresh_token} */
       var isTxc = c.backend === 'txc';
       var url = isTxc ? (c.apiBase + '/auth/refresh') : (c.authBase + '/token?grant_type=refresh_token');
       var payload = isTxc ? { refreshToken: token } : { refresh_token: token };
       var res = await fetch(url, {
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           apikey: c.supabaseAnonKey
         },
-<<<<<<< HEAD
-        body: JSON.stringify({ refresh_token: token }),
-        signal: timer.signal
-      });
-      var body = await res.json().catch(function () { return null; });
-      if (!res.ok || !body || !body.access_token) {
-        throw apiError('UNAUTHORIZED', '登录已过期，请重新登录', 401);
-      }
-      Sess.patch({
-        accessToken: body.access_token,
-        refreshToken: body.refresh_token || token,
-        expiresAt: Date.now() + (Number(body.expires_in) || 3600) * 1000 - 30000
-      });
-      return body.access_token;
-=======
         body: JSON.stringify(payload),
         signal: timer.signal
       });
@@ -160,7 +137,6 @@ window.API = (function () {
         expiresAt: Date.now() + (Number(isTxc ? (data && data.expiresIn) : (body && body.expires_in)) || 3600) * 1000 - 30000
       });
       return accessToken;
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     } finally {
       timer.clear();
     }
@@ -225,19 +201,12 @@ window.API = (function () {
   async function request(opts) {
     opts = opts || {};
     var path = opts.path;
-<<<<<<< HEAD
-    var name = opts.fn || (path && ROUTES[path]);
-    if (!name) throw apiError('NOT_IMPLEMENTED', '接口尚未接入：' + (path || '(unknown)'), 0);
-
-    var c = cfg();
-=======
     var c = cfg();
     var name = opts.fn || (path && ROUTES[path]);
     // txc 模式直连后端，path 即真实路径，无需 ROUTES 映射
     if (!name && c.backend !== 'txc') throw apiError('NOT_IMPLEMENTED', '接口尚未接入：' + (path || '(unknown)'), 0);
     if (!path && !name) throw apiError('NOT_IMPLEMENTED', '接口尚未接入：' + (path || '(unknown)'), 0);
 
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     var cacheKey = path + '?' + toQuery(opts.query);
     if ((opts.method || 'GET') === 'GET' && opts.cache !== false) {
       var cached = cacheGet(cacheKey);
@@ -255,9 +224,6 @@ window.API = (function () {
     if (window.Sess && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
     if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
 
-<<<<<<< HEAD
-    var url = buildFunctionUrl(name, opts.query);
-=======
     var url;
     if (c.backend === 'txc') {
       // txc 后端：apiBase 已含 /api，path 去掉前缀 /api 后拼接
@@ -268,7 +234,6 @@ window.API = (function () {
     } else {
       url = buildFunctionUrl(name, opts.query);
     }
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     var payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
 
     var res = await fetchWithRetry(url, {
@@ -332,20 +297,12 @@ window.API = (function () {
       if (cached) return cached;
     }
 
-<<<<<<< HEAD
-    var token = window.Sess && Sess.accessToken ? Sess.accessToken : c.supabaseAnonKey;
-=======
     var token = window.Sess && Sess.accessToken ? Sess.accessToken : (c.cloudbaseKey || c.supabaseAnonKey);
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     var url = c.restBase.replace(/\/+$/, '') + '/' + table + '?' + toQuery(query);
     var res = await fetchWithRetry(url, {
       method: 'GET',
       headers: {
-<<<<<<< HEAD
-        apikey: c.supabaseAnonKey,
-=======
         apikey: (c.cloudbaseKey || c.supabaseAnonKey),
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json'
       }
@@ -370,13 +327,9 @@ window.API = (function () {
     isNotice:'is_notice', userId:'user_id', postId:'post_id', parentId:'parent_id',
     targetId:'target_id', targetType:'target_type', createdAt:'created_at', updatedAt:'updated_at',
     orderNo:'order_no', acceptedBy:'accepted_by', cancelReason:'cancel_reason', cancelBy:'cancel_by',
-<<<<<<< HEAD
     realNameStatus:'real_name_status', idCardType:'id_card_type', idCardNo:'id_card_no',
     realNameSubmitAt:'real_name_submit_at', realNameAuditAt:'real_name_audit_at',
     realNameAuditor:'real_name_auditor', realNameRejectReason:'real_name_reject_reason',
-=======
-    realNameStatus:'verified', idCardType:'id_card_type', idCardNo:'id_card_no',
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     followerId:'follower_id', followeeId:'followee_id', verified:'verified', banned:'banned',
     collegeId:'college_id', className:'class_name', avatarUrl:'avatar_url', legacyId:'legacy_id'
   };
@@ -389,13 +342,8 @@ window.API = (function () {
 
   /* ============ PostgREST 写 ============ */
   function restHeaders(){
-<<<<<<< HEAD
-    var c=cfg(); var token = window.Sess&&Sess.accessToken ? Sess.accessToken : c.supabaseAnonKey;
-    return { apikey:c.supabaseAnonKey, Authorization:'Bearer '+token, 'Content-Type':'application/json', Prefer:'return=representation' };
-=======
     var c=cfg(); var token = window.Sess&&Sess.accessToken ? Sess.accessToken : (c.cloudbaseKey || c.supabaseAnonKey);
     return { apikey:(c.cloudbaseKey || c.supabaseAnonKey), Authorization:'Bearer '+token, 'Content-Type':'application/json', Prefer:'return=representation' };
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   }
   async function restCreate(table, body){
     var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
@@ -423,9 +371,8 @@ window.API = (function () {
     invalidate('rest:'+table);
     return { ok:true };
   }
-<<<<<<< HEAD
-  /* 是否在线模式 */
-  function isOnline(){ var c=cfg(); return !!(c.supabaseUrl && c.restBase && window.Sess && Sess.mode!=='degraded'); }
+  /* 是否在线模式（腾讯云 apiBase 或 Supabase supabaseUrl 任一生效即可） */
+  function isOnline(){ var c=cfg(); return !!((c.apiBase || c.supabaseUrl) && c.restBase && window.Sess && Sess.mode!=='degraded'); }
 
   /* ============ PostgREST RPC 调用 ============ */
   async function rpc(fn, params){
@@ -471,10 +418,6 @@ window.API = (function () {
       return !!(s && s.revoked);
     }catch(e){ return false; /* 查询失败不强制登出，避免误伤 */ }
   }
-=======
-  /* 是否在线模式（腾讯云 apiBase 或 Supabase supabaseUrl 任一生效即可） */
-  function isOnline(){ var c=cfg(); return !!((c.apiBase || c.supabaseUrl) && c.restBase && window.Sess && Sess.mode!=='degraded'); }
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
 
   /* ============ 会话相关 ============ */
   function login(sid, password) {
@@ -489,8 +432,6 @@ window.API = (function () {
     return request({ path: '/api/auth/logout', method: 'POST', body: {} });
   }
 
-<<<<<<< HEAD
-=======
   function changePassword(oldPassword, newPassword) {
     return request({ path: '/api/auth/change-password', method: 'POST', body: { oldPassword: oldPassword, newPassword: newPassword } });
   }
@@ -514,7 +455,6 @@ window.API = (function () {
     return request({ path: '/api/admin/realname-reject', method: 'POST', body: { userId: userId, reason: reason } });
   }
 
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   function health() {
     return request({ path: '/api/health', auth: false, cache: false, timeout: 5000 });
   }
@@ -522,11 +462,7 @@ window.API = (function () {
   async function me() {
     if (!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED', '请先登录', 401);
     var profiles = await rest('profiles', {
-<<<<<<< HEAD
       select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at,nickname,real_name_status,real_name_submit_at,real_name_audit_at,real_name_reject_reason,id_card_type',
-=======
-      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at',
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       filters: { id: 'eq.' + Sess.user.id },
       noCache: true
     });
@@ -557,14 +493,6 @@ window.API = (function () {
     login: login,
     register: register,
     logout: logout,
-<<<<<<< HEAD
-    health: health,
-    me: me,
-    rpc: rpc,
-    sessions: sessions,
-    revokeSession: revokeSession,
-    checkSessionRevoked: checkSessionRevoked,
-=======
     changePassword: changePassword,
     adminRealNameList: adminRealNameList,
     adminRealNameDetail: adminRealNameDetail,
@@ -572,7 +500,10 @@ window.API = (function () {
     adminRealNameReject: adminRealNameReject,
     health: health,
     me: me,
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
+    rpc: rpc,
+    sessions: sessions,
+    revokeSession: revokeSession,
+    checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,
     apiError: apiError,

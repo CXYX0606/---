@@ -74,12 +74,15 @@
 .search-act{background:var(--primary);color:#fff;border-radius:18px;padding:8px 14px;font-size:13px;white-space:nowrap;box-shadow:var(--shadow);}
 
 .comm-card{display:flex;gap:12px;align-items:flex-start;}
-.comm-thumb{width:56px;height:56px;border-radius:14px;background:#f2eeff;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;}
+.comm-thumb{width:56px;height:56px;border-radius:14px;background:#f2eeff;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;overflow:hidden;}
 .comm-body{flex:1;min-width:0;}
 .comm-price{color:var(--danger);font-weight:700;font-size:16px;margin-top:6px;}
 
 .goods-ph{width:100%;aspect-ratio:1;border-radius:12px;background:linear-gradient(135deg,#efeaff,#e3dbff);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--primary);font-size:12px;}
 .goods-ph .ph-ic{font-size:34px;line-height:1;}
+.goods-ph img{width:100%;height:100%;object-fit:cover;border-radius:12px;display:block;}
+.goods-ph{overflow:hidden;}
+
 
 .filter-row{display:flex;gap:8px;align-items:center;margin:6px 0 8px;flex-wrap:wrap;}
 .price-in{width:82px;padding:7px 10px;border:1px solid var(--border);border-radius:16px;font-size:13px;background:#fff;outline:none;}

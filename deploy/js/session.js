@@ -11,12 +11,8 @@ window.Sess = (function () {
     expiresAt: 0,
     unreadCount: 0,
     mode: 'online',
-<<<<<<< HEAD
     lastLoginAt: null,
     sessionId: null
-=======
-    lastLoginAt: null
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   };
 
   function readRaw() {
@@ -38,10 +34,7 @@ window.Sess = (function () {
     Sess.unreadCount = Number(snapshot.unreadCount) || 0;
     Sess.lastLoginAt = Number(snapshot.lastLoginAt) || null;
     Sess.mode = snapshot.mode || 'online';
-<<<<<<< HEAD
     Sess.sessionId = snapshot.sessionId || null;
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   }
 
   function persist() {
@@ -53,12 +46,8 @@ window.Sess = (function () {
         expiresAt: Sess.expiresAt,
         unreadCount: Sess.unreadCount,
         lastLoginAt: Sess.lastLoginAt,
-<<<<<<< HEAD
         mode: Sess.mode,
         sessionId: Sess.sessionId
-=======
-        mode: Sess.mode
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       }));
     } catch (e) {
       /* 存储超限时忽略，保持内存态可用 */
@@ -74,10 +63,7 @@ window.Sess = (function () {
     Sess.expiresAt = data.expiresAt || (Date.now() + expiresIn * 1000 - 30000);
     Sess.lastLoginAt = Date.now();
     Sess.mode = 'online';
-<<<<<<< HEAD
     Sess.sessionId = data.sessionId || null;
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     persist();
     return Sess;
   };
@@ -90,10 +76,7 @@ window.Sess = (function () {
     if (patch.expiresAt !== undefined) Sess.expiresAt = Number(patch.expiresAt) || 0;
     if (patch.unreadCount !== undefined) Sess.unreadCount = Number(patch.unreadCount) || 0;
     if (patch.mode !== undefined) Sess.mode = patch.mode;
-<<<<<<< HEAD
     if (patch.sessionId !== undefined) Sess.sessionId = patch.sessionId;
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     persist();
     return Sess;
   };
@@ -106,10 +89,7 @@ window.Sess = (function () {
     Sess.unreadCount = 0;
     Sess.lastLoginAt = null;
     Sess.mode = 'online';
-<<<<<<< HEAD
     Sess.sessionId = null;
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     try {
       localStorage.removeItem(KEY);
       localStorage.removeItem(LEGACY_KEY);

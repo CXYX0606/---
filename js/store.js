@@ -4,7 +4,7 @@
  * bargainable（可议价）/ acceptedBy（接单人）/ targetType+targetId（通用引用）等。
  */
 window.Store = (function(){
-  const KEY = 'campushub_db_v4';
+  const KEY = 'campushub_db_v5';
   const SESSION = 'campushub_session';
   let db = null;
 
@@ -298,13 +298,15 @@ window.Store = (function(){
       ['u4','资料分享：考研真题','有偿分享近三年机械原理真题','资料分享',15,'线上',false,'待接单'],
       ['u7','其他：帮忙填问卷','填一份调研问卷，5分钟搞定','其他',3,'线上',false,'待接单']
     ];
+    /* 委托配图（按订单类型匹配本地实拍素材） */
+    const TASK_IMG = ['images/task/parcel.jpg','images/posts/canteen.jpg','','images/posts/study.jpg','images/task/printout.jpg','images/task/parcel.jpg','images/goods/g6.jpg','images/posts/study.jpg','images/task/printout.jpg','images/task/parcel.jpg','images/posts/study.jpg',''];
     db.commissions = commSeed.map((c,i)=>{
       const id='m'+(i+1); const ts=D(10-i); const status=c[7];
       // 截止时间：已过期用过去时间，其余用未来时间，避免误判
       const deadline = status==='已过期' ? now - 86400000 : now + (i+1)*86400000 + 3600000*3;
       const obj={ id, publisherId:c[0], title:c[1], desc:c[2], category:c[3], price:c[4], deadline,
         location:c[5], bargainable:!!c[6], status, acceptedBy:null, orderNo:orderNo('CM',i),
-        frozen:false, images:i%3===0?[U.placeholder('委托图',300,200)]:[],
+        frozen:false, images:TASK_IMG[i]?[TASK_IMG[i]]:[],
         timeline:[{status:'待接单',ts}], collectCount:0, collectors:[], createdAt:ts, updatedAt:ts };
       // 接单人（已完成/待验收/进行中/已接单都有接单人）
       if(['已完成','待验收','进行中','已接单'].includes(status)){
@@ -357,7 +359,7 @@ window.Store = (function(){
       const id='g'+(i+1); const ts=D(12-i); const status=g[9];
       const obj={ id, sellerId:g[0], title:g[1], desc:g[2], category:g[3], quality:g[4], price:g[5], origin:g[6],
         location:g[7], bargainable:!!g[8], status, orderNo:orderNo('GD',i),
-        images:[U.placeholder(g[1].slice(0,4),300,300)], collectCount:0, collectors:[], buyerId:null, soldAt:null,
+        images:['images/goods/g'+(i+1)+'.jpg'], collectCount:0, collectors:[], buyerId:null, soldAt:null,
         createdAt:ts, updatedAt:ts };
       if(status==='已售出'){ obj.buyerId = g[0]==='u1'?'u2':'u1'; obj.soldAt=ts+86400000; }
       if(status==='已预订'){ obj.buyerId = g[0]==='u1'?'u3':'u2'; }
@@ -437,8 +439,8 @@ window.Store = (function(){
 
     // 举报（进入后台待处理）
     db.reports = [
-      {id:U.uid('rp'),reporterId:'u5',targetType:'post',targetId:'p11',reason:'内容不实/疑似广告',status:'待处理',ts:H(5)},
-      {id:U.uid('rp'),reporterId:'u3',targetType:'goods',targetId:'g9',reason:'价格异常，疑似虚假',status:'待处理',ts:H(3)}
+      {id:U.uid('rp'),reporterId:'u5',targetType:'post',targetId:'p11',reason:'内容不实/疑似广告',status:'待处理',verifyStatus:'待审核',ts:H(5)},
+      {id:U.uid('rp'),reporterId:'u3',targetType:'goods',targetId:'g9',reason:'价格异常，疑似虚假',status:'待处理',verifyStatus:'待审核',ts:H(3)}
     ];
 
     // 信用规则配置（可扩展，不写死在业务代码里）

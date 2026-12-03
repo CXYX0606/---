@@ -201,17 +201,21 @@ window.Components = (function(){
       <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">赞 ${(p.likes||[]).length} · 评论 ${p.commentCount||0} · 收藏 ${(p.collects||[]).length}</span></div>
     </div>`; }
   function commItem(c){ const u=S.User.get(c.publisherId);
+    const emoji={'代取快递':'📦','代买代购':'🍱','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'📝'}[c.category]||'📌';
+    const img=(c.images&&c.images[0])||'';
     return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
+      <div class="comm-thumb">${img?`<img src="${img}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`:emoji}</div>
       <div class="comm-body">
         <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
         <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?(u.nickname||u.name):'未知')}</div>
-        <div class="muted">截止 ${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
+        <div class="muted">${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
         <div class="comm-price">${U.money(c.price)}</div>
       </div>
     </div>`; }
   function goodsItem(g){
+    const img = (g.images && g.images[0]) || '';
     return `<div class="card goods-card" onclick="Router.go('/goods/${g.id}')">
-      <div class="goods-ph"><span>${U.esc(g.category)}</span></div>
+      <div class="goods-ph">${img?`<img src="${img}" alt="${U.esc(g.title)}" loading="lazy">`:`<span>${U.esc(g.category)}</span>`}</div>
       <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
       <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>

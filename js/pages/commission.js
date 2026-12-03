@@ -164,7 +164,7 @@ window.CommPage = (function(){
   function _cancel(cid){ U.confirm('确认取消该订单？已冻结的演示金额将退回',()=>{ S.Comm.changeStatus(cid,'已取消'); U.toastSuccess('订单已取消'); Router.go('/commission/'+cid); }); }
   function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
   function _collect(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } const r=S.Comm.collect(cid,me().id); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
-  function _report(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } Store.insert('reports',{id:U.uid('rp'),reporterId:me().id,targetType:'commission',targetId:cid,reason:v,status:'待处理',ts:Date.now()}); U.toastSuccess('已举报'); }); }
+  function _report(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } Store.insert('reports',{id:U.uid('rp'),reporterId:me().id,targetType:'commission',targetId:cid,reason:v,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); U.toastSuccess('已举报'); }); }
   let _star=0;
   function _setStar(n){ _star=n; const el=document.getElementById('rv_star'); if(el) el.innerHTML=[1,2,3,4,5].map(i=>`<span class="${i<=n?'on':''}" onclick="CommPage._setStar(${i})">${i<=n?'★':'☆'}</span>`).join(''); }
   function _review(cid){ const v=document.getElementById('rv_content').value.trim(); if(!_star){ U.toast('请选择评分'); return; }

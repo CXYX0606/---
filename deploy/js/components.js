@@ -67,7 +67,6 @@ window.Components = (function(){
     const c=S.Notif.unreadCount(u.id);
     return `<span id="bell" onclick="Components.toggleNotif(event)">🔔${c?`<span class="dot">${c>99?'99+':c}</span>`:''}</span>`;
   }
-<<<<<<< HEAD
   /* 消息分类 */
   let _notifFilter='all';
   const NOTIF_CATS=[['all','全部'],['点赞','点赞'],['评论','评论'],['关注','关注'],['委托','委托'],['闲置','闲置']];
@@ -87,14 +86,6 @@ window.Components = (function(){
     const panel=document.createElement('div'); panel.id='notif-panel';
     panel.innerHTML=`<div class="notif-head"><b>消息通知</b><span class="muted" onclick="Components._readAllNotif()" style="cursor:pointer">全部已读</span></div>
       <div class="notif-tabs">${NOTIF_CATS.map(c=>`<span class="f ${_notifFilter===c[0]?'active':''}" onclick="Components._setNotifFilter('${c[0]}')">${c[1]}</span>`).join('')}</div>
-=======
-  function toggleNotif(e){ if(e) e.stopPropagation(); const old=document.getElementById('notif-panel');
-    if(old){ old.remove(); return; } renderNotif(); }
-  function renderNotif(){ const u=me(); if(!u) return;
-    const list=S.Notif.list(u.id).slice(0,10);
-    const panel=document.createElement('div'); panel.id='notif-panel';
-    panel.innerHTML=`<div class="notif-head"><b>消息通知</b><span class="muted" onclick="Components._readAllNotif()" style="cursor:pointer">全部已读</span></div>
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       <div class="notif-list">${list.length?list.map(n=>`<div class="notif-item ${n.read?'':'unread'}" onclick="Components.openNotif('${n.id}','${n.refType}','${n.refId}')"><b>${U.esc(n.type)}</b><div class="muted ellipsis2">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div>`).join(''):'<div class="empty" style="padding:20px"><span class="ic">🔔</span>暂无通知</div>'}</div>
       <div class="notif-foot" onclick="Router.go('/notifications');Components.closeNotif()">查看全部</div>`;
     document.body.appendChild(panel);
@@ -129,10 +120,10 @@ window.Components = (function(){
     const u=me();
     if(!u){ U.toast('请先登录后使用 AI 助手'); Router.go('/login'); return; }
     aiSession = loadAiSession(u.id);
-    if(!aiSession.length){ aiSession.push({role:'bot',text: AI.isConfigured()?'你好！我是校园帮 AI 助手（已接入盘古大模型）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～':'你好！我是校园帮 AI 助手（演示版）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
+    if(!aiSession.length){ aiSession.push({role:'bot',text: AI.isConfigured()?'你好！我是校园帮 AI 助手，可以问我校园问题，或用一句话描述需求帮你筛选委托。试试上方快捷问题～':'你好！我是校园帮助手，校园问题、找委托、写文案都可以交给我。试试上方的快捷问题～'}); saveAiSession(u.id,aiSession); }
     const panel=document.createElement('div'); panel.id='ai-panel'; if(aiMax) panel.classList.add('max');
     panel.innerHTML=`<div class="ai-head">
-        <b>AI 助手 <span class="muted" style="font-size:11px">${AI.isConfigured()?'盘古大模型':'演示版·可接入盘古大模型'}</span></b>
+        <b>AI 助手 <span class="muted" style="font-size:11px">${AI.isConfigured()?'盘古大模型':'校园知识库'}</span></b>
         <span class="ai-head-btns">
           <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">清空</span>
           <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'缩小':'放大'}</span>
@@ -210,17 +201,21 @@ window.Components = (function(){
       <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">赞 ${(p.likes||[]).length} · 评论 ${p.commentCount||0} · 收藏 ${(p.collects||[]).length}</span></div>
     </div>`; }
   function commItem(c){ const u=S.User.get(c.publisherId);
+    const emoji={'代取快递':'📦','代买代购':'🍱','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'📝'}[c.category]||'📌';
+    const img=(c.images&&c.images[0])||'';
     return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
+      <div class="comm-thumb">${img?`<img src="${img}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`:emoji}</div>
       <div class="comm-body">
         <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
         <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?(u.nickname||u.name):'未知')}</div>
-        <div class="muted">截止 ${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
+        <div class="muted">${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
         <div class="comm-price">${U.money(c.price)}</div>
       </div>
     </div>`; }
   function goodsItem(g){
+    const img = (g.images && g.images[0]) || '';
     return `<div class="card goods-card" onclick="Router.go('/goods/${g.id}')">
-      <div class="goods-ph"><span>${U.esc(g.category)}</span></div>
+      <div class="goods-ph">${img?`<img src="${img}" alt="${U.esc(g.title)}" loading="lazy">`:`<span>${U.esc(g.category)}</span>`}</div>
       <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
       <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
@@ -252,11 +247,7 @@ window.Components = (function(){
     /* AI 入口已集成到 navbar logo，无需独立悬浮按钮 */
   }
 
-<<<<<<< HEAD
   return { navbar, topRight, promptSearch, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,
-=======
-  return { navbar, topRight, promptSearch, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif,
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     searchBox, _onSearch,
     aiFab, toggleAI, maxAI, aiSend, clearAI, closeAI, afterRender,
     avatarUpload, creditBadge, _pickAvatar, _onAvatarPick,

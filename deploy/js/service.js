@@ -27,11 +27,7 @@ window.S = (function(){
   }
 
   /* ============ Auth（双模式：API 优先 + localStorage 降级） ============ */
-<<<<<<< HEAD
-  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
-=======
   const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   /* 在线登录成功后，把用户 upsert 进 Store 作为缓存，业务方法无需改动 */
   function upsertUser(u){
     if(!u||!u.id) return;
@@ -39,18 +35,11 @@ window.S = (function(){
     const norm = {
       id:u.id, name:u.name||u.sid||'用户', sid:u.sid||'', password:'',
       class:u.class||u.className||'', phone:u.phone||'', avatar:u.avatar||u.avatarUrl||U.placeholder((u.name||'?').slice(0,1),64,64),
-<<<<<<< HEAD
-      college:u.college||u.collegeId||'col1', verified:!!u.verified || u.realNameStatus==='已通过', credit:u.credit||80, bio:u.bio||'',
-      banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
-      realNameStatus:u.realNameStatus || (u.verified ? '已通过' : '未提交'),
-      idCardType:u.idCardType||'', idCardNo:u.idCardNo||'',
-=======
       college:u.college||u.collegeId||'col1', verified:!!(u.verified || (ex&&ex.verified)), credit:u.credit||80, bio:u.bio||'',
       banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
       /* 实名状态：云端有值用云端，否则保留本地审核结果，最后才用默认 */
       realNameStatus:u.realNameStatus || (ex&&ex.realNameStatus) || (u.verified ? '已通过' : '未提交'),
       idCardType:u.idCardType || (ex&&ex.idCardType) || '', idCardNo:u.idCardNo || (ex&&ex.idCardNo) || '',
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       follows:u.follows||[], fans:u.fans||[], balance:u.balance, frozen:u.frozen||0,
       createdAt:u.createdAt||Date.now()
     };
@@ -71,7 +60,6 @@ window.S = (function(){
           upsertUser(data.user);
           if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
           Store.setSession(data.user.id);
-<<<<<<< HEAD
           /* 多设备互通：登录后全量同步该用户个人数据（通知/收藏/关注/我的帖子委托闲置等），fire-and-forget 不阻塞跳转 */
           if(window.Store && Store.syncUserData){ Store.syncUserData(data.user.id).catch(e=>console.warn('[login]用户数据同步失败',e&&e.message)); }
           /* 多设备会话：查最新 session 记录存 sessionId，用于被踢出检测 */
@@ -80,8 +68,6 @@ window.S = (function(){
               .then(function(rows){ var s=Array.isArray(rows)?rows[0]:rows; if(s&&s.id&&!s.revoked && window.Sess){ Sess.patch({sessionId:s.id}); } })
               .catch(function(e){ console.warn('[login]session记录获取失败',e&&e.message); });
           }
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
           return {ok:true, user:Store.find('users', data.user.id)};
         }catch(e){
           /* 401/网络异常：若本地有该账号缓存，降级用本地校验；否则返回错误 */
@@ -111,7 +97,6 @@ window.S = (function(){
           if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
           Store.setSession(data.user.id);
           Store.audit('注册','新用户 '+info.sid, data.user.id);
-<<<<<<< HEAD
           /* 多设备互通：注册后同步用户数据 */
           if(window.Store && Store.syncUserData){ Store.syncUserData(data.user.id).catch(e=>console.warn('[register]用户数据同步失败',e&&e.message)); }
           /* 多设备会话：查最新 session 记录存 sessionId */
@@ -120,8 +105,6 @@ window.S = (function(){
               .then(function(rows){ var s=Array.isArray(rows)?rows[0]:rows; if(s&&s.id&&!s.revoked && window.Sess){ Sess.patch({sessionId:s.id}); } })
               .catch(function(e){ console.warn('[register]session记录获取失败',e&&e.message); });
           }
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
           return {ok:true, user:Store.find('users', data.user.id)};
         }catch(e){
           if(e && e.status) return {ok:false,msg:e.message||('注册失败（'+e.code+'）')};
@@ -140,19 +123,11 @@ window.S = (function(){
       return {ok:true,user:u};
     },
     async logout(){
-<<<<<<< HEAD
       /* fire-and-forget 通知后端吊销 token（不阻塞 UI），用当前 token */
       if(AUTH_ONLINE() && window.Sess && Sess.refreshToken){
         try{ API.logout().catch(function(){}); }catch(e){ /* 忽略登出失败 */ }
       }
       /* 立即清本地，UI 即时响应（不等网络请求） */
-      if(window.Sess) Sess.clear();
-      Store.clearSession();
-    },
-=======
-      if(AUTH_ONLINE() && window.Sess && Sess.refreshToken){
-        try{ await API.logout(); }catch(e){ /* 忽略登出失败 */ }
-      }
       if(window.Sess) Sess.clear();
       Store.clearSession();
     },
@@ -184,7 +159,6 @@ window.S = (function(){
       Store.audit('修改密码','sid='+u.sid, u.id);
       return {ok:true};
     },
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     current(){
       /* 优先在线会话快照 */
       if(window.Sess && Sess.isLogin() && Sess.user){
@@ -261,14 +235,11 @@ window.S = (function(){
         idCardType:info.idCardType, idCardNo:info.idCardNo,
         realNameStatus:'待审核', realNameSubmitAt:Date.now(), realNameRejectReason:''
       });
-<<<<<<< HEAD
       /* 推云端：多设备同步实名状态，fire-and-forget */
       if(window.API && API.isOnline && API.isOnline()){
         API.rpc('submit_real_name', { p_user:userId, p_id_card_type:info.idCardType, p_id_card_no:info.idCardNo })
           .catch(function(e){ console.warn('[submitRealName]云端同步失败',e&&e.message); });
       }
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       Store.audit('提交实名','用户 '+userId+' 提交实名认证',userId);
       return {ok:true};
     }
@@ -319,7 +290,7 @@ window.S = (function(){
       }
       else { p.likes.push(userId); Store.insert('likes',{id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()});
         notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId);
-        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&eG.message));
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&e.message));
       }
       Store.save(); return {ok:true};
     },
@@ -334,16 +305,9 @@ window.S = (function(){
       }
       Store.save(); return {ok:true};
     },
-    collect(postId, userId){
-      const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      const p=Store.find('posts',postId); if(!p) return {ok:false};
-      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id); }
-      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()}); }
-      Store.save(); return {ok:true};
-    },
     report(postId, userId, reason){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',ts:Date.now()});
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
       const p=Store.find('posts',postId); if(p){ p.reportCount=(p.reportCount||0)+1; Store.save(); }
       return {ok:true};
     }
@@ -608,7 +572,7 @@ window.S = (function(){
     remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
       Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },
     report(goodsId, userId, reason){ const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',ts:Date.now()}); return {ok:true}; }
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); return {ok:true}; }
   };
 
   /* ============ Notification ============ */
@@ -637,7 +601,8 @@ window.S = (function(){
     /* 核实举报：pass=true→核实通过扣分，pass=false→驳回不扣分 */
     audit(id, pass, reason){
       const r=Store.find('reports',id); if(!r) return {ok:false,msg:'举报不存在'};
-      if(r.verifyStatus!=='待审核') return {ok:false,msg:'该举报已处理'};
+      if(r.verifyStatus!=='待审核' && r.status!=='待处理') return {ok:false,msg:'该举报已处理'};
+      if(!r.verifyStatus) r.verifyStatus='待审核';
       const status = pass ? '核实通过' : '驳回';
       Store.update('reports',id,{verifyStatus:status, verifyReason:reason||'', status:'已处理', handledAt:Date.now()});
       Store.audit('举报核实', (pass?'核实通过':'驳回')+'：'+(reason||''), Store.getSession());
@@ -817,13 +782,6 @@ window.S = (function(){
         realNameSubmitAt:u.realNameSubmitAt, realNameAuditAt:u.realNameAuditAt,
         realNameAuditor:u.realNameAuditor, realNameRejectReason:u.realNameRejectReason };
     },
-<<<<<<< HEAD
-    /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因） */
-    realNameAudit(userId, pass, reason, operator){
-      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
-      if(u.realNameStatus!=='待审核') return {ok:false,msg:'该用户不在待审核状态'};
-      if(!pass && !reason) return {ok:false,msg:'驳回必须填写原因'};
-=======
     /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因）。admin 接口只走 txc-backend，没配则本地降级 */
     async realNameAudit(userId, pass, reason, operator){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
@@ -850,21 +808,17 @@ window.S = (function(){
         }
       }
       /* 降级模式：本地审核 */
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       Store.update('users',userId,{
         realNameStatus: pass?'已通过':'已驳回',
         realNameAuditAt:Date.now(), realNameAuditor:operator||null,
         realNameRejectReason: pass?'':(reason||''),
         verified: !!pass
       });
-<<<<<<< HEAD
       /* 推云端：多设备同步审核结果，fire-and-forget */
       if(window.API && API.isOnline && API.isOnline()){
         API.rpc('audit_real_name', { p_user:userId, p_pass:pass, p_reason:reason||'', p_operator:operator||null })
           .catch(function(e){ console.warn('[realNameAudit]云端同步失败',e&&e.message); });
       }
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       Store.audit('实名审核', (pass?'通过':'驳回')+' 用户 '+userId+(pass?'':'，原因：'+reason), operator||null);
       return {ok:true};
     },

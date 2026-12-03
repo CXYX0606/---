@@ -307,7 +307,7 @@ window.S = (function(){
     },
     report(postId, userId, reason){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',ts:Date.now()});
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
       const p=Store.find('posts',postId); if(p){ p.reportCount=(p.reportCount||0)+1; Store.save(); }
       return {ok:true};
     }
@@ -572,7 +572,7 @@ window.S = (function(){
     remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
       Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },
     report(goodsId, userId, reason){ const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',ts:Date.now()}); return {ok:true}; }
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); return {ok:true}; }
   };
 
   /* ============ Notification ============ */
@@ -601,7 +601,8 @@ window.S = (function(){
     /* 核实举报：pass=true→核实通过扣分，pass=false→驳回不扣分 */
     audit(id, pass, reason){
       const r=Store.find('reports',id); if(!r) return {ok:false,msg:'举报不存在'};
-      if(r.verifyStatus!=='待审核') return {ok:false,msg:'该举报已处理'};
+      if(r.verifyStatus!=='待审核' && r.status!=='待处理') return {ok:false,msg:'该举报已处理'};
+      if(!r.verifyStatus) r.verifyStatus='待审核';
       const status = pass ? '核实通过' : '驳回';
       Store.update('reports',id,{verifyStatus:status, verifyReason:reason||'', status:'已处理', handledAt:Date.now()});
       Store.audit('举报核实', (pass?'核实通过':'驳回')+'：'+(reason||''), Store.getSession());

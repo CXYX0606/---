@@ -11,9 +11,9 @@
   /* ============ bootstrap：健康检查 + 会话恢复 + 降级横幅 ============ */
   async function bootstrap(){
     const cfg = window.CAMPUSHUB_CONFIG||{};
-    /* 降级横幅：未配置后端 或 Sess.mode!=='online' 时显示 */
-    if(!cfg.supabaseUrl){
-      showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
+    /* 降级横幅：仅在"配了后端却连不上"时提示；演示模式/纯离线不打扰 */
+    if(!cfg.backend){
+      if(!cfg.demo) showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
     }else{
       /* 在线模式：健康检查 + 会话校验 */
       try{
@@ -22,7 +22,6 @@
         showDegradedBanner('服务暂不可用，当前为只读降级模式');
         if(window.Sess) Sess.patch({mode:'degraded'});
       }
-<<<<<<< HEAD
       /* 会话恢复 + 多设备互通：从云端全量同步该用户个人数据，使本机数据与云端一致 */
       if(window.Sess && Sess.isLogin() && Sess.user){
         /* 先检查本机是否已被其他设备踢出，是则强制登出，不再同步 */
@@ -35,13 +34,6 @@
             /* 降级：无 syncUserData 时仅拉 me */
             try{ const profile = await API.me(); if(profile){ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
           }
-=======
-      /* 会话恢复：若 Sess 有快照但 Store 无对应用户，尝试拉 me */
-      if(window.Sess && Sess.isLogin() && Sess.user){
-        const local = Store.find('users', Sess.user.id);
-        if(!local && window.API){
-          try{ const profile = await API.me(); if(profile){ /* upsert 进 Store */ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
         }
       }
       /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
@@ -56,7 +48,6 @@
     app.parentNode.insertBefore(bar, app);
   }
 
-<<<<<<< HEAD
   /* ============ 被踢出检测：本机会话被其他设备吊销时强制登出 ============ */
   let _kickedChecking = false;
   async function checkKicked(){
@@ -78,20 +69,13 @@
   /* ============ 未读轮询 + 增量数据同步：页面可见时每 30s 轮询，每 2min 全量同步 ============ */
   let _pollTimer=null, _lastSyncAt=0;
   const SYNC_INTERVAL = 2*60*1000; /* 多设备互通：每 2 分钟从云端同步一次该用户数据 */
-=======
-  /* ============ 未读轮询：页面可见时每 30s ============ */
-  let _pollTimer=null;
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   function startUnreadPolling(){
     if(_pollTimer) return;
     const tick=()=>{
       if(document.hidden) return;
       const u=cur(); if(!u) return;
-<<<<<<< HEAD
       /* 被踢出检测：每次轮询检查本机会话是否被其他设备吊销 */
       checkKicked();
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       try{
         const c=S.Notif.unreadCount(u.id);
         if(window.Sess) Sess.patch({unreadCount:c});
@@ -99,7 +83,6 @@
         if(dot){ dot.textContent = c>99?'99+':c; if(!c) dot.remove(); }
         else if(c){ const bell=document.getElementById('bell'); if(bell){ const d=document.createElement('span'); d.className='dot'; d.textContent=c>99?'99+':c; bell.appendChild(d); } }
       }catch(e){ /* ignore */ }
-<<<<<<< HEAD
       /* 多设备互通：节流全量同步该用户数据，使本机数据与云端/其他设备保持一致 */
       const nowTs=Date.now();
       if(nowTs - _lastSyncAt >= SYNC_INTERVAL){
@@ -111,10 +94,6 @@
     };
     _pollTimer=setInterval(tick, (window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.pollInterval)||30000);
     document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ _lastSyncAt=0; tick(); } /* 切回前台立即同步一次 */ });
-=======
-    };
-    _pollTimer=setInterval(tick, (window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.pollInterval)||30000);
-    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tick(); });
   }
 
   /* ============ 云端定时同步：每 4s 拉帖子/委托/闲置，有新增才刷新 ============ */
@@ -135,7 +114,6 @@
     };
     _cloudSyncTimer=setInterval(tick, 4000);
     document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tick(); });
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   }
 
   // 根路径：默认进入论坛
@@ -176,10 +154,7 @@
   // 我的（全部需登录）
   Router.on('/mine', requireLogin(MinePage.mine));
   Router.on('/mine/profile', requireLogin(MinePage.profile));
-<<<<<<< HEAD
-=======
   Router.on('/mine/password', requireLogin(MinePage.password));
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   Router.on('/mine/verify', requireLogin(MinePage.verify));
   Router.on('/mine/follows', requireLogin(MinePage.follows));
   Router.on('/mine/fans', requireLogin(MinePage.fans));
@@ -192,10 +167,7 @@
   Router.on('/mine/goods/:tab', requireLogin(MinePage.myGoods));
   Router.on('/mine/wallet', requireLogin(MinePage.wallet));
   Router.on('/mine/credit', requireLogin(MinePage.credit));
-<<<<<<< HEAD
   Router.on('/mine/devices', requireLogin(MinePage.devices));
-=======
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   Router.on('/mine/about', requireLogin(MinePage.about));
 
   // 他人主页、通知、搜索
@@ -211,8 +183,5 @@
   Router.start();
   try{ bootstrap(); }catch(e){ console.error('[bootstrap]', e); }
   try{ startUnreadPolling(); }catch(e){ console.error('[poll]', e); }
-<<<<<<< HEAD
-=======
   try{ startCloudSync(); }catch(e){ console.error('[cloudSync]', e); }
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
 })();

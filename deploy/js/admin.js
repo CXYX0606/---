@@ -14,7 +14,7 @@ window.Admin = (function(){
   }
 
   function loginView(){
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     return `<div class="admin-login">
       <h2 style="text-align:center;margin-bottom:6px">校园帮 · 后台管理</h2>
       <p class="muted" style="text-align:center;margin-bottom:16px">仅管理员可进入</p>
@@ -22,7 +22,7 @@ window.Admin = (function(){
         <div class="field"><label>管理员学号</label><input id="ad_sid" placeholder="管理员学号" autocomplete="username"></div>
         <div class="field"><label>密码</label><input id="ad_pwd" type="password" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')document.getElementById('ad_login').click()"></div>
         <button class="btn btn-block" id="ad_login">登录</button>
-        <p class="muted mt8" style="text-align:center">${online?'在线模式 · 管理员账号由初始化脚本创建':'离线模式 · 演示管理员 admin / admin123'}</p>
+        <p class="muted mt8" style="text-align:center">${online?'在线模式 · 管理员账号由初始化脚本创建':'演示模式 · 管理员学号 admin，密码 admin123'}</p>
         <p class="muted" style="text-align:center;font-size:12px"><a href="index.html">← 返回前台</a></p>
       </div></div>`;
   }
@@ -242,10 +242,11 @@ window.Admin = (function(){
         return `<tr><td>${U.esc(r.targetType)}</td><td>${target}</td><td>${U.esc(u.name||'')}</td><td>${U.esc(r.reason)}</td><td>${U.statusTag(r.status)}</td><td>${U.fmtTime(r.ts)}</td><td>${r.status==='待处理'?`<button class="btn btn-sm" onclick="Admin._handleReport('${r.id}','${r.targetType}','${r.targetId}')">处理</button>`:'<span class="muted">已处理</span>'}</td></tr>`;}).join('')||'<tr><td colspan="7" class="muted">暂无举报</td></tr>'}
     </table>`;
   }
-  function _handleReport(id,type,targetId){ U.modal({ title:'处理举报', html:`<p class="muted">选择处理方式：</p>`,
+  function _handleReport(id,type,targetId){ U.modal({ title:'处理举报', html:`<p class="muted">核实后会自动扣减被举报人信用分，并留下操作记录。</p>`,
     buttons:[{text:'取消',cls:'btn-line'},
-      {text:'标记已处理',handler:()=>{ S.Report.handle(id,'已核实'); U.toastSuccess('已处理'); show('report'); }},
-      {text:'删除/下架内容',handler:()=>{ if(type==='post') S.Post.remove(targetId); else if(type==='goods') S.Goods.offshelf(targetId); S.Report.handle(id,'已删除内容'); Store.audit('举报处理并删除',targetId,me()?me().id:null); U.toastSuccess('已删除并处理'); show('report'); }}] }); }
+      {text:'驳回举报',handler:()=>{ const r=S.Report.audit(id,false,'经核实举报不成立'); U.toastSuccess(r.ok?'已驳回':'处理失败'); show('report'); }},
+      {text:'核实通过扣分',handler:()=>{ const r=S.Report.audit(id,true,'经核实确有违规'); if(r.ok&&type==='post'){ S.Post.remove(targetId); } else if(r.ok&&type==='goods'){ S.Goods.offshelf(targetId); } U.toastSuccess(r.ok?'已核实并扣减信用分':'处理失败'); show('report'); }},
+      {text:'仅标记已处理',handler:()=>{ S.Report.handle(id,'已核实'); U.toastSuccess('已处理'); show('report'); }}] }); }
 
   /* ===== 操作留痕（分页） ===== */
   function viewAudit(){ const all=Store.all('auditLogs').sort((a,b)=>b.ts-a.ts); const size=20; const pages=U.pageCount(all.length,size); _auditPage=Math.min(_auditPage,pages);
@@ -292,13 +293,8 @@ window.Admin = (function(){
       ${u.realNameStatus==='待审核'?`<div class="mt8"><input id="rn_reject_reason" placeholder="驳回原因（驳回时必填）" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px"></div>`:''}
     `, buttons: u.realNameStatus==='待审核'?[
       {text:'取消',cls:'btn-line'},
-<<<<<<< HEAD
-      {text:'驳回',cls:'btn-danger',handler:()=>{ const reason=document.getElementById('rn_reject_reason').value.trim(); if(!reason){ U.toastError('驳回必须填写原因'); return false; } const r=S.Admin.realNameAudit(userId,false,reason,me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已驳回'); show('realname'); }},
-      {text:'通过',handler:()=>{ const r=S.Admin.realNameAudit(userId,true,'',me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已通过'); show('realname'); }}
-=======
       {text:'驳回',cls:'btn-danger',handler:async()=>{ const reason=document.getElementById('rn_reject_reason').value.trim(); if(!reason){ U.toastError('驳回必须填写原因'); return false; } const r=await S.Admin.realNameAudit(userId,false,reason,me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已驳回'); show('realname'); }},
       {text:'通过',handler:async()=>{ const r=await S.Admin.realNameAudit(userId,true,'',me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已通过'); show('realname'); }}
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     ]:[{text:'关闭',cls:'btn-line'}] });
   }
 

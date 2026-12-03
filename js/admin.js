@@ -242,10 +242,11 @@ window.Admin = (function(){
         return `<tr><td>${U.esc(r.targetType)}</td><td>${target}</td><td>${U.esc(u.name||'')}</td><td>${U.esc(r.reason)}</td><td>${U.statusTag(r.status)}</td><td>${U.fmtTime(r.ts)}</td><td>${r.status==='待处理'?`<button class="btn btn-sm" onclick="Admin._handleReport('${r.id}','${r.targetType}','${r.targetId}')">处理</button>`:'<span class="muted">已处理</span>'}</td></tr>`;}).join('')||'<tr><td colspan="7" class="muted">暂无举报</td></tr>'}
     </table>`;
   }
-  function _handleReport(id,type,targetId){ U.modal({ title:'处理举报', html:`<p class="muted">选择处理方式：</p>`,
+  function _handleReport(id,type,targetId){ U.modal({ title:'处理举报', html:`<p class="muted">核实后会自动扣减被举报人信用分，并留下操作记录。</p>`,
     buttons:[{text:'取消',cls:'btn-line'},
-      {text:'标记已处理',handler:()=>{ S.Report.handle(id,'已核实'); U.toastSuccess('已处理'); show('report'); }},
-      {text:'删除/下架内容',handler:()=>{ if(type==='post') S.Post.remove(targetId); else if(type==='goods') S.Goods.offshelf(targetId); S.Report.handle(id,'已删除内容'); Store.audit('举报处理并删除',targetId,me()?me().id:null); U.toastSuccess('已删除并处理'); show('report'); }}] }); }
+      {text:'驳回举报',handler:()=>{ const r=S.Report.audit(id,false,'经核实举报不成立'); U.toastSuccess(r.ok?'已驳回':'处理失败'); show('report'); }},
+      {text:'核实通过扣分',handler:()=>{ const r=S.Report.audit(id,true,'经核实确有违规'); if(r.ok&&type==='post'){ S.Post.remove(targetId); } else if(r.ok&&type==='goods'){ S.Goods.offshelf(targetId); } U.toastSuccess(r.ok?'已核实并扣减信用分':'处理失败'); show('report'); }},
+      {text:'仅标记已处理',handler:()=>{ S.Report.handle(id,'已核实'); U.toastSuccess('已处理'); show('report'); }}] }); }
 
   /* ===== 操作留痕（分页） ===== */
   function viewAudit(){ const all=Store.all('auditLogs').sort((a,b)=>b.ts-a.ts); const size=20; const pages=U.pageCount(all.length,size); _auditPage=Math.min(_auditPage,pages);

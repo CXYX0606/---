@@ -23,6 +23,11 @@ window.MinePage = (function(){
       </div>
       <div class="page-pad">
 
+        <div class="card wallet-mini mt8" onclick="Router.go('/mine/wallet')">
+          <div class="between"><span class="muted">账户余额（演示虚拟币）</span><span class="muted">收支明细 ›</span></div>
+          <div class="wm-bal">${U.money(S.Wallet.get(u.id).balance)}</div>
+          <div class="muted" style="font-size:11px">冻结中 ${U.money(S.Wallet.get(u.id).frozen||0)} · 完成委托/闲置交易后自动结算</div>
+        </div>
         <div class="card wallet-mini mt8" onclick="Router.go('/mine/credit')">
           <div class="between"><span class="muted">我的信用分</span><span class="muted">查看明细 ›</span></div>
           <div class="wm-bal">${Components.creditBadge(u.credit)}</div>
@@ -248,9 +253,15 @@ window.MinePage = (function(){
       ${cur.length?`<div class="goods-grid">${cur.map(Components.goodsItem).join('')}</div>`:Components.empty('🛍️','暂无记录')}
     </div>`; }
 
-  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);
-    return `${Components.navbar('交易记录',{back:true})}<div class="page">
+  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id); const w=S.Wallet.get(u.id);
+    return `${Components.navbar('我的钱包',{back:true})}<div class="page">
+      <div class="card card-pad" style="background:linear-gradient(135deg,#7b61ff,#9d8bff);color:#fff">
+        <div class="between"><span style="opacity:.85">账户余额</span><span style="opacity:.85;font-size:11px">演示虚拟币</span></div>
+        <div style="font-size:30px;font-weight:700;margin:6px 0">${U.money(w.balance)}</div>
+        <div style="opacity:.85;font-size:12px">冻结中 ${U.money(w.frozen||0)} · 累计交易 ${txs.length} 笔</div>
+      </div>
       <div class="card card-pad"><b>收支明细（${txs.length}）</b>${txs.length?txs.map(t=>`<div class="tx-item"><div><b>${U.esc(t.type)}</b><div class="muted">${U.fmtTime(t.ts)} · ${U.esc(t.desc)}</div></div><span style="color:${t.from===u.id?'var(--danger)':'var(--success)'};font-weight:600">${t.from===u.id?'-':'+'}${U.money(t.amount)}</span></div>`).join(''):'<div class="muted">暂无交易</div>'}</div>
+      <p class="muted" style="font-size:11px;text-align:center">平台内使用虚拟币结算，不涉及真实资金充值或提现。</p>
     </div>`; }
 
   let _notifType='all';

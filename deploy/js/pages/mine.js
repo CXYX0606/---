@@ -23,6 +23,11 @@ window.MinePage = (function(){
       </div>
       <div class="page-pad">
 
+        <div class="card wallet-mini mt8" onclick="Router.go('/mine/wallet')">
+          <div class="between"><span class="muted">账户余额（演示虚拟币）</span><span class="muted">收支明细 ›</span></div>
+          <div class="wm-bal">${U.money(S.Wallet.get(u.id).balance)}</div>
+          <div class="muted" style="font-size:11px">冻结中 ${U.money(S.Wallet.get(u.id).frozen||0)} · 完成委托/闲置交易后自动结算</div>
+        </div>
         <div class="card wallet-mini mt8" onclick="Router.go('/mine/credit')">
           <div class="between"><span class="muted">我的信用分</span><span class="muted">查看明细 ›</span></div>
           <div class="wm-bal">${Components.creditBadge(u.credit)}</div>
@@ -58,13 +63,9 @@ window.MinePage = (function(){
           <b>设置</b>
           <div class="mt8">
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
-<<<<<<< HEAD
-            <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${(u.verified||u.realNameStatus==='已通过')?'已认证':'未认证'} ›</span></div>
-            <div class="row between setting-line" onclick="Router.go('/mine/devices')"><span>设备管理</span><span class="muted">多端登录 ›</span></div>
-=======
             <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${(u.verified||u.realNameStatus==='已通过')?'已认证':'未认证'} ›</span></div>
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
+            <div class="row between setting-line" onclick="Router.go('/mine/devices')"><span>设备管理</span><span class="muted">多端登录 ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="MinePage._reset()"><span>清空演示数据并恢复种子</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/about')"><span>关于与帮助</span><span class="muted">›</span></div>
@@ -106,8 +107,6 @@ window.MinePage = (function(){
     if(nickname && nickname!==(u.nickname||u.name)){ const r=S.User.updateNickname(u.id,nickname); if(!r.ok){ U.toastError(r.msg); return; } }
     U.toastSuccess('已保存'); Router.back(); }
 
-<<<<<<< HEAD
-=======
   /* 修改密码 */
   function password(){ const u=me(); if(!u) return AuthPage.login();
     return `${Components.navbar('修改密码',{back:true})}
@@ -140,7 +139,6 @@ window.MinePage = (function(){
     }
   }
 
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   /* 实名认证 */
   function verify(){ const u=me();
     return `${Components.navbar('实名认证',{back:true})}
@@ -255,12 +253,17 @@ window.MinePage = (function(){
       ${cur.length?`<div class="goods-grid">${cur.map(Components.goodsItem).join('')}</div>`:Components.empty('🛍️','暂无记录')}
     </div>`; }
 
-  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);
-    return `${Components.navbar('交易记录',{back:true})}<div class="page">
+  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id); const w=S.Wallet.get(u.id);
+    return `${Components.navbar('我的钱包',{back:true})}<div class="page">
+      <div class="card card-pad" style="background:linear-gradient(135deg,#7b61ff,#9d8bff);color:#fff">
+        <div class="between"><span style="opacity:.85">账户余额</span><span style="opacity:.85;font-size:11px">演示虚拟币</span></div>
+        <div style="font-size:30px;font-weight:700;margin:6px 0">${U.money(w.balance)}</div>
+        <div style="opacity:.85;font-size:12px">冻结中 ${U.money(w.frozen||0)} · 累计交易 ${txs.length} 笔</div>
+      </div>
       <div class="card card-pad"><b>收支明细（${txs.length}）</b>${txs.length?txs.map(t=>`<div class="tx-item"><div><b>${U.esc(t.type)}</b><div class="muted">${U.fmtTime(t.ts)} · ${U.esc(t.desc)}</div></div><span style="color:${t.from===u.id?'var(--danger)':'var(--success)'};font-weight:600">${t.from===u.id?'-':'+'}${U.money(t.amount)}</span></div>`).join(''):'<div class="muted">暂无交易</div>'}</div>
+      <p class="muted" style="font-size:11px;text-align:center">平台内使用虚拟币结算，不涉及真实资金充值或提现。</p>
     </div>`; }
 
-<<<<<<< HEAD
   let _notifType='all';
   const NOTIF_CATS=[['all','全部'],['点赞','点赞'],['评论','评论'],['关注','关注'],['委托','委托'],['闲置','闲置']];
   function _filterNotif(ns,cat){
@@ -276,12 +279,6 @@ window.MinePage = (function(){
       ${ns.length?ns.map(n=>`<div class="card row ${n.read?'':'notif-unread'}" onclick="MinePage._openNotif('${n.id}','${n.refType}','${n.refId}')"><div class="grow"><b>${U.esc(n.type)}</b> ${n.read?'':'<span class="tag tag-red">未读</span>'}<div class="muted">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div></div>`).join(''):Components.empty('🔔','暂无通知')}
     </div>`; }
   function _setNotifType(t){ _notifType=t; Router.go('/notifications'); }
-=======
-  function notifications(){ const u=me(); const ns=S.Notif.list(u.id);
-    return `${Components.navbar('消息通知',{back:true,right:'<button class="btn btn-sm btn-line" onclick="MinePage._readAll()">全部已读</button>'})}<div class="page">
-      ${ns.length?ns.map(n=>`<div class="card row ${n.read?'':'notif-unread'}" onclick="MinePage._openNotif('${n.id}','${n.refType}','${n.refId}')"><div class="grow"><b>${U.esc(n.type)}</b> ${n.read?'':'<span class="tag tag-red">未读</span>'}<div class="muted">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div></div>`).join(''):Components.empty('🔔','暂无通知')}
-    </div>`; }
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
   function _readAll(){ S.Notif.readAll(me().id); U.toastSuccess('已全部已读'); Router.go('/notifications'); }
   function _openNotif(id,refType,refId){ S.Notif.read(id);
     if(refType==='post') Router.go('/forum/'+refId); else if(refType==='commission') Router.go('/commission/'+refId);
@@ -323,7 +320,7 @@ window.MinePage = (function(){
     </div>`;
   }
 
-<<<<<<< HEAD
+
   /* ============ 设备管理（多设备会话） ============ */
   function deviceName(ua){
     if(!ua) return '未知设备';
@@ -336,7 +333,7 @@ window.MinePage = (function(){
   }
   function devices(){
     const u=me(); if(!u) return AuthPage.login();
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     let list = window._devicesCache || null;
     /* 无缓存：触发异步拉取，返回加载态 */
     if(!list && online && window.API){
@@ -354,7 +351,7 @@ window.MinePage = (function(){
       <div class="card card-pad">
         <b>已登录设备（${rows.length}）</b>
         <p class="muted" style="font-size:11px;margin:4px 0 8px">同一账号在其他设备登录会显示在此，可远程踢出以保障账号安全。</p>
-        ${!online?'<div class="muted mt8">离线模式不支持设备管理。配置后端后可查看多设备登录记录。</div>':''}
+        ${!online?'<div class="muted mt8">演示版使用本地数据；接入后端后可查看同一账号在多台设备的登录记录并远程踢出。</div>':''}
         ${list&&list.error?`<div class="muted mt8" style="color:var(--danger)">拉取失败：${U.esc(list.error)}</div>`:''}
         ${rows.length?rows.map(function(s){
           const isCurrent = s.userAgent===currentUa;
@@ -389,10 +386,6 @@ window.MinePage = (function(){
     });
   }
 
-  return { mine, profile, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
-    _switch, _logout, _reset, _admin, _saveProfile, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
-=======
-  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit,
-    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType };
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
+  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
+    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
 })();
