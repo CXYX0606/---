@@ -1,6 +1,6 @@
 @echo off
 title CampusHub Sync to GitHub
-cd /d "D:\project2.0\校园帮"
+cd /d "%~dp0"
 
 echo ============================================
 echo   CampusHub -^> GitHub Sync
