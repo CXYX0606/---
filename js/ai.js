@@ -152,7 +152,7 @@ window.AI = (function(){
     const k = knowledge(t);
     if(k) return { text:k.a };
     // 兜底
-    return { text:'我是校园帮 AI 助手（演示版）。你可以问我选课、四六级、图书馆、考研等问题；或用自然语言描述需求（如"我周五下午想找人取快递，预算10块以内"）帮你筛选委托；也支持快捷指令 /找委托 /答疑 /写帖子文案 /生成委托描述 /写闲置文案。' };
+    return { text:'我是校园帮助手。你可以问我选课、四六级、图书馆、考研、报修等问题；或用一句话描述需求（如"我周五下午想找人取快递，预算10块以内"），我帮你筛出匹配的委托；也支持 /找委托 /答疑 /写帖子文案 /生成委托描述 /写闲置文案 等指令。' };
   }
 
   function describeNeed(n){ const p=[]; if(n.category)p.push('分类:'+n.category); if(n.budget!=null)p.push('预算¥'+n.budget); if(n.location)p.push('地点:'+n.location); return p.join('，')||'综合'; }
