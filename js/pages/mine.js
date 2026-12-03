@@ -309,7 +309,7 @@ window.MinePage = (function(){
     </div>`;
   }
 
-<<<<<<< HEAD
+
   /* ============ 设备管理（多设备会话） ============ */
   function deviceName(ua){
     if(!ua) return '未知设备';
@@ -322,7 +322,7 @@ window.MinePage = (function(){
   }
   function devices(){
     const u=me(); if(!u) return AuthPage.login();
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     let list = window._devicesCache || null;
     /* 无缓存：触发异步拉取，返回加载态 */
     if(!list && online && window.API){
@@ -340,7 +340,7 @@ window.MinePage = (function(){
       <div class="card card-pad">
         <b>已登录设备（${rows.length}）</b>
         <p class="muted" style="font-size:11px;margin:4px 0 8px">同一账号在其他设备登录会显示在此，可远程踢出以保障账号安全。</p>
-        ${!online?'<div class="muted mt8">离线模式不支持设备管理。配置后端后可查看多设备登录记录。</div>':''}
+        ${!online?'<div class="muted mt8">演示版使用本地数据；接入后端后可查看同一账号在多台设备的登录记录并远程踢出。</div>':''}
         ${list&&list.error?`<div class="muted mt8" style="color:var(--danger)">拉取失败：${U.esc(list.error)}</div>`:''}
         ${rows.length?rows.map(function(s){
           const isCurrent = s.userAgent===currentUa;
@@ -375,10 +375,6 @@ window.MinePage = (function(){
     });
   }
 
-  return { mine, profile, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
-    _switch, _logout, _reset, _admin, _saveProfile, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
-=======
-  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit,
-    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType };
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
+  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
+    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
 })();
