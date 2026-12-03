@@ -161,7 +161,7 @@ window.ForumPage = (function(){
     const author = p.anonymous?{name:'匿名用户',avatar:U.placeholder('匿',64,64)}:S.User.get(p.authorId);
     const navRight = u ? '' : "<a style='color:#fff' onclick=\"Router.go('/login')\">登录</a>";
     const authorClick = p.anonymous ? '' : ('onclick="Router.go(\'/user/'+p.authorId+'\')"');
-    const noticeBlock = p.isNotice && p.noticeMeta ? `<div class="notice-meta-card"><b>活动详情</b><div class="mt8">时间：${U.fmtTime(p.noticeMeta.eventTime)}</div><div>地点：${U.esc(p.noticeMeta.location||'')}</div>${p.noticeMeta.cover?`<img src="${p.noticeMeta.cover}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`:''}${u?`<button class="btn btn-sm mt8" onclick="U.toastSuccess('报名成功')">立即报名</button>`:''}</div>` : '';
+    const noticeBlock = p.isNotice && p.noticeMeta ? `<div class="notice-meta-card"><b>活动详情</b><div class="mt8">时间：${U.fmtTime(p.noticeMeta.eventTime)}</div><div>地点：${U.esc(p.noticeMeta.location||'')}</div>${p.noticeMeta.cover?`<img src="${p.noticeMeta.cover}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`:''}${u?`<button class="btn btn-sm mt8" onclick="ForumPage._join('${p.id}')">${(p.noticeMeta.signups||[]).includes(u.id)?'已报名 · 共 '+((p.noticeMeta.signups||[]).length)+' 人':'立即报名'}</button>`:''}</div>` : '';
     return `${Components.navbar('帖子详情',{back:true,right:navRight})}
     <div class="page">
       <div class="card card-pad ${p.isNotice?'post-notice-bg':''}">
@@ -177,7 +177,7 @@ window.ForumPage = (function(){
             <button class="btn btn-sm ${liked?'':'btn-line'}" onclick="ForumPage._like('${p.id}')">赞 ${p.likes.length}</button>
             <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="ForumPage._collect('${p.id}')">收藏 ${p.collects.length}</button>
           </span>
-          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span></span>
+          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span>
         </div>
       </div>
       <div class="card card-pad">
@@ -205,10 +205,21 @@ window.ForumPage = (function(){
   function _collect(id){ if(needLogin()) return; const r=S.Post.collect(id,me().id); if(r&&r.ok===false) U.toastError(r.msg); Router.go('/forum/'+id); }
   function _del(id){ U.confirm('确认删除该帖子？删除后不可恢复',()=>{ S.Post.remove(id); U.toastSuccess('已删除'); Router.go('/forum'); }); }
   function _report(id){ if(needLogin()) return; U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请输入原因'); return; } S.Post.report(id,me().id,v); U.toastSuccess('已举报，等待后台处理'); }); }
+  /* 活动通知报名：写入报名名单 + 通知发布人 */
+  function _join(id){
+    if(needLogin()) return;
+    const u=me(), p=Store.find('posts',id); if(!p||!p.noticeMeta) return;
+    p.noticeMeta.signups=p.noticeMeta.signups||[];
+    const i=p.noticeMeta.signups.indexOf(u.id);
+    if(i>=0){ p.noticeMeta.signups.splice(i,1); Store.save(); U.toast('已取消报名'); Router.go('/forum/'+id); return; }
+    p.noticeMeta.signups.push(u.id); Store.save();
+    if(p.authorId && p.authorId!==u.id) Store.insert('notifications',{id:U.uid('n'),userId:p.authorId,type:'系统',content:(u.nickname||u.name)+' 报名了《'+p.title+'》',refType:'post',refId:id,read:false,ts:Date.now()});
+    U.toastSuccess('报名成功，已加入活动名单'); Router.go('/forum/'+id);
+  }
   function _cmt(postId,parent){ if(needLogin()) return; const box=document.getElementById('c_content'); const v=box?box.value.trim():''; if(!v){ U.toast('请输入评论'); return; }
     const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:parent}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评论成功'); Router.go('/forum/'+postId); }
   function _reply(cid){ if(needLogin()) return; U.prompt('回复内容',v=>{ if(!v) return; const postId=Router.current.split('/')[2]; const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:cid}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('已回复'); Router.go('/forum/'+postId); }); }
   function _likeCmt(id){ if(needLogin()) return; S.Comment.like(id,me().id); const postId=Router.current.split('/')[2]; Router.go('/forum/'+postId); }
 
-  return { list, collegeHome, notices, newPost, detail, _new, _newInCol, _followCol, _addImg, _rmImg, _submit, _like, _collect, _del, _report, _cmt, _reply, _likeCmt };
+  return { list, collegeHome, notices, newPost, detail, _new, _newInCol, _followCol, _addImg, _rmImg, _submit, _like, _collect, _del, _report, _cmt, _reply, _likeCmt, _join };
 })();
