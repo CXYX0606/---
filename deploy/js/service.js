@@ -1,0 +1,784 @@
+/* service.js —— 全部业务 service（写操作统一校验并同步更新关联统计/通知/钱包）
+ * 约定：页面不得直接操作 Store，一切读写经此层；每个方法预留 // @api 注释便于接入 REST。
+ */
+window.S = (function(){
+  const T = (type)=>Store.all(type);
+  const notify = (userId, type, content, refType, refId)=>{
+    if(!userId) return; Store.insert('notifications',{ id:U.uid('n'), userId, type, content, refType, refId, read:false, ts:Date.now() });
+  };
+  const now = ()=>Date.now();
+  const genOrderNo = (pfx)=> pfx + Date.now();
+
+  /* 写操作统一校验：登录 / 禁言 / 实名 */
+  function canWrite(userId, needVerify){
+    const u = userId?Store.find('users',userId):null;
+    if(!u) return { ok:false, msg:'请先登录' };
+    if(u.banned) return { ok:false, msg:'账号已被禁言，无法操作' };
+    if(needVerify && u.realNameStatus!=='已通过' && !u.isAdmin) return { ok:false, msg:'请先完成实名认证' };
+    return { ok:true, user:u };
+  }
+  /* 发布/接单信用门槛：低于 lowThreshold 禁止发布与接单 */
+  function checkPublish(userId){
+    const u = userId?Store.find('users',userId):null;
+    if(!u) return { ok:false, msg:'请先登录' };
+    const cfg=Store.creditConfig||{lowThreshold:40};
+    if((u.credit||0) < (cfg.lowThreshold??40)) return { ok:false, msg:'信用分过低（'+u.credit+'），暂不能发布或接单，请提升信用后再试' };
+    return { ok:true, user:u };
+  }
+
+  /* ============ Auth（双模式：API 优先 + localStorage 降级） ============ */
+  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+  /* 在线登录成功后，把用户 upsert 进 Store 作为缓存，业务方法无需改动 */
+  function upsertUser(u){
+    if(!u||!u.id) return;
+    const ex = Store.find('users', u.id);
+    const norm = {
+      id:u.id, name:u.name||u.sid||'用户', sid:u.sid||'', password:'',
+      class:u.class||u.className||'', phone:u.phone||'', avatar:u.avatar||u.avatarUrl||U.placeholder((u.name||'?').slice(0,1),64,64),
+      college:u.college||u.collegeId||'col1', verified:!!u.verified || u.realNameStatus==='已通过', credit:u.credit||80, bio:u.bio||'',
+      banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
+      realNameStatus:u.realNameStatus || (u.verified ? '已通过' : '未提交'),
+      idCardType:u.idCardType||'', idCardNo:u.idCardNo||'',
+      follows:u.follows||[], fans:u.fans||[], balance:u.balance, frozen:u.frozen||0,
+      createdAt:u.createdAt||Date.now()
+    };
+    if(ex) Store.update('users', u.id, norm);
+    else Store.insert('users', norm);
+    if(!Store.all('wallets').find(w=>w.userId===u.id)){
+      Store.insert('wallets',{id:U.uid('w'),userId:u.id,balance:u.balance||0,frozen:u.frozen||0,createdAt:Date.now()});
+    }
+  }
+  const Auth = {
+    async login(sid, password){
+      if(!sid||!password) return {ok:false,msg:'请输入学号和密码'};
+      /* 在线模式：走 Edge Function */
+      if(AUTH_ONLINE()){
+        try{
+          const data = await API.login(sid, password);
+          if(!data||!data.user) return {ok:false,msg:'登录失败'};
+          upsertUser(data.user);
+          if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
+          Store.setSession(data.user.id);
+          return {ok:true, user:Store.find('users', data.user.id)};
+        }catch(e){
+          /* 401/网络异常：若本地有该账号缓存，降级用本地校验；否则返回错误 */
+          if(e && e.status===401) return {ok:false,msg:e.message||'学号或密码错误'};
+          /* 网络异常：尝试本地降级 */
+          const u = T('users').find(x=>x.sid===sid);
+          if(u && !u.password) return {ok:false,msg:'网络异常，且本地无该账号离线凭证'};
+          /* 走本地分支 */
+        }
+      }
+      /* 降级模式 / 本地分支 */
+      const u = T('users').find(x=>x.sid===sid && (x.password===password || !x.password));
+      if(!u) return {ok:false, msg:'学号或密码错误'};
+      if(u.banned) return {ok:false, msg:'该账号已被禁言，无法登录'};
+      Store.setSession(u.id);
+      if(window.Sess) Sess.set({ user:u, accessToken:null, refreshToken:null, expiresIn:0 });
+      return {ok:true, user:u};
+    },
+    demoLogin(){ const u=T('users').find(x=>x.sid==='20210001'); Store.setSession(u.id); return u; },
+    async register(info){
+      if(T('users').some(x=>x.sid===info.sid)) return {ok:false,msg:'该学号已注册'};
+      if(AUTH_ONLINE()){
+        try{
+          const data = await API.register(info);
+          if(!data||!data.user) return {ok:false,msg:'注册失败'};
+          upsertUser(data.user);
+          if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
+          Store.setSession(data.user.id);
+          Store.audit('注册','新用户 '+info.sid, data.user.id);
+          return {ok:true, user:Store.find('users', data.user.id)};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||('注册失败（'+e.code+'）')};
+          /* 网络异常：走本地分支 */
+        }
+      }
+      /* 降级模式 */
+      const u = { id:U.uid('u'), name:info.name, nickname:info.name, sid:info.sid, password:info.password, class:info.class,
+        phone:info.phone, avatar:U.placeholder(info.name.slice(0,1),64,64), college:(info.college||'col1'), verified:false,
+        credit:80, bio:'', banned:false, follows:[], fans:[], createdAt:Date.now(),
+        idCardType:'',idCardNo:'',realNameStatus:'未提交',realNameSubmitAt:null,realNameAuditAt:null,realNameAuditor:null,realNameRejectReason:'',nicknameUpdatedAt:null };
+      Store.insert('users',u); Store.insert('wallets',{id:U.uid('w'),userId:u.id,balance:200,frozen:0,createdAt:Date.now()});
+      Store.audit('注册','新用户 '+info.sid, u.id);
+      Store.setSession(u.id);
+      if(window.Sess) Sess.set({ user:u, accessToken:null, refreshToken:null, expiresIn:0 });
+      return {ok:true,user:u};
+    },
+    async logout(){
+      if(AUTH_ONLINE() && window.Sess && Sess.refreshToken){
+        try{ await API.logout(); }catch(e){ /* 忽略登出失败 */ }
+      }
+      if(window.Sess) Sess.clear();
+      Store.clearSession();
+    },
+    current(){
+      /* 优先在线会话快照 */
+      if(window.Sess && Sess.isLogin() && Sess.user){
+        const local = Store.find('users', Sess.user.id);
+        const u = local || Sess.user;
+        if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
+        return u;
+      }
+      const id=Store.getSession(); const u=id?Store.find('users',id):null;
+      if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
+      return u;
+
+    },
+    _upsert: upsertUser
+  };
+
+  /* ============ User ============ */
+  const User = {
+    get(id){ return Store.find('users',id); },
+    update(id, patch){ const u=Store.update('users',id,patch); Store.audit('修改资料','',id); return u; },
+    verify(id){ const u=Store.update('users',id,{verified:true}); Store.audit('实名认证','用户 '+id,id); return u; },
+    wallet(userId){ let w=T('wallets').find(x=>x.userId===userId); if(!w){ w={id:U.uid('w'),userId,balance:0,frozen:0,createdAt:Date.now()}; Store.insert('wallets',w); } if(w.frozen==null) w.frozen=0; return w; },
+    follow(from, to){
+      if(from===to) return {ok:false,msg:'不能关注自己'};
+      const gu=canWrite(from,false); if(!gu.ok) return gu;
+      const fu=Store.find('users',from), tu=Store.find('users',to);
+      if(!fu||!tu) return {ok:false,msg:'用户不存在'};
+      if(fu.follows.includes(to)) return {ok:false,msg:'已关注'};
+      fu.follows.push(to); tu.fans.push(from); Store.insert('follows',{id:U.uid('f'),from,to,ts:Date.now()});
+      Store.save(); notify(to,'关注',fu.name+' 关注了你','user',from);
+      if(window.API&&API.isOnline()) API.restCreate('follows',{followerId:from,followeeId:to}).catch(e=>console.warn('[follow]云端失败',e&&e.message));
+      return {ok:true};
+    },
+    unfollow(from,to){
+      const fu=Store.find('users',from), tu=Store.find('users',to);
+      if(!fu||!tu) return {ok:false};
+      fu.follows = fu.follows.filter(x=>x!==to); tu.fans = tu.fans.filter(x=>x!==from);
+      const rec = Store.all('follows').find(f=>f.from===from&&f.to===to); if(rec) Store.remove('follows', rec.id);
+      if(window.API&&API.isOnline()) API.restDelete('follows',{follower_id:'eq.'+from,followee_id:'eq.'+to}).catch(e=>console.warn('[unfollow]云端失败',e&&e.message));
+      Store.save(); return {ok:true};
+    },
+    reviews(userId){ return T('reviews').filter(r=>r.to===userId); },
+    credit(userId){ return Store.find('users',userId)?.credit||0; },
+    /* 字段白名单：对外展示只返回公开字段，不含实名字段 */
+    getPublic(id){
+      const u=Store.find('users',id); if(!u) return null;
+      return { id:u.id, nickname:u.nickname||u.name, name:u.nickname||u.name, avatar:u.avatar,
+        sid:u.sid, class:u.class, college:u.college, bio:u.bio||'',
+        credit:u.credit, verified:u.realNameStatus==='已通过',
+        realNameStatus:u.realNameStatus, follows:u.follows||[], fans:u.fans||[],
+        isAdmin:!!u.isAdmin, banned:!!u.banned, createdAt:u.createdAt };
+    },
+    /* 修改昵称：2-20字符，7天频率限制 */
+    updateNickname(userId, nickname){
+      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
+      nickname=(nickname||'').trim();
+      if(nickname.length<2||nickname.length>20) return {ok:false,msg:'昵称需2-20个字符'};
+      if(!nickname.replace(/\s/g,'')) return {ok:false,msg:'昵称不能为空白'};
+      const limitDays=7;
+      if(u.nicknameUpdatedAt && Date.now()-u.nicknameUpdatedAt < limitDays*86400000){
+        const days=Math.ceil((limitDays*86400000-(Date.now()-u.nicknameUpdatedAt))/86400000);
+        return {ok:false,msg:'昵称每'+limitDays+'天可修改一次，还需等待'+days+'天'};
+      }
+      Store.update('users',userId,{nickname,nicknameUpdatedAt:Date.now()});
+      Store.audit('修改昵称',nickname,userId);
+      return {ok:true};
+    },
+    /* 提交实名信息：证件类型+证件号，状态→待审核 */
+    submitRealName(userId, info){
+      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
+      if(!info || !info.idCardType || !info.idCardNo) return {ok:false,msg:'请填写证件类型和证件号'};
+      if(u.realNameStatus==='已通过') return {ok:false,msg:'已通过实名认证，无需重复提交'};
+      Store.update('users',userId,{
+        idCardType:info.idCardType, idCardNo:info.idCardNo,
+        realNameStatus:'待审核', realNameSubmitAt:Date.now(), realNameRejectReason:''
+      });
+      Store.audit('提交实名','用户 '+userId+' 提交实名认证',userId);
+      return {ok:true};
+    }
+  };
+
+  /* ============ Post ============ */
+  const Post = {
+    list(filter){ let arr=T('posts'); if(filter){
+      if(filter.tag) arr=arr.filter(p=>(p.tags||[]).includes(filter.tag));
+      if(filter.college){ const c=filter.college; arr=arr.filter(p=> c==='general' ? !p.college : p.college===c); }
+      if(filter.notice) arr=arr.filter(p=>p.isNotice);
+      if(filter.author) arr=arr.filter(p=>p.authorId===filter.author);
+      if(filter.kw){ const k=filter.kw.toLowerCase(); arr=arr.filter(p=>p.title.toLowerCase().includes(k)||p.content.toLowerCase().includes(k)); }
+    } return arr; },
+    get(id){ const p=Store.find('posts',id); if(p){ p.author=Store.find('users',p.authorId); } return p; },
+    create(data){
+      const cw=canWrite(data.authorId,true); if(!cw.ok) return cw;
+      const cp=checkPublish(data.authorId); if(!cp.ok) return cp;
+      const p={ id:U.uid('p'), authorId:data.authorId, title:data.title, content:data.content, tags:data.tags||[],
+        college:data.college||null, isNotice:!!data.isNotice, anonymous:!!data.anonymous, images:data.images||[],
+        likes:[], collects:[], commentCount:0, reportCount:0, createdAt:now(), updatedAt:now(),
+        noticeMeta: data.isNotice ? { eventTime: data.eventTime||now()+3*86400000, location: data.location||'', sponsor: data.college||null, cover: data.cover||'', pinned: !!data.pinned } : null };
+      Store.insert('posts',p); Store.audit('发帖'+(p.anonymous?'(匿名)':''),p.title,data.authorId);
+      /* 在线模式：异步推云端（fire-and-forget，不阻塞用户） */
+      if(window.API && API.isOnline()){
+        API.restCreate('posts', {
+          authorId:data.authorId, title:data.title, content:data.content,
+          tags:data.tags||[], collegeId:data.college||null, images:data.images||[],
+          anonymous:!!data.anonymous, isNotice:!!data.isNotice, status:'active'
+        }).then(remote=>{ if(remote&&remote.id){ Store.update('posts', p.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>{ console.warn('[Post.create] 云端同步失败', e&&e.message); U.toast('帖子已发布，云端同步稍后重试'); });
+      }
+      return p;
+    },
+    update(id, patch){ patch.updatedAt=Date.now(); return Store.update('posts',id,patch); },
+    remove(id){ const p=Store.find('posts',id); if(!p) return false;
+      const authorId=p.authorId;
+      Store.remove('posts',id); Store.where('comments',c=>c.postId===id).forEach(c=>Store.remove('comments',c.id));
+      Store.save(); Store.audit('删帖','',Store.getSession());
+      /* 帖子被删：作者信用 POST_DELETED -3（幂等，按帖子id） */
+      if(authorId && window.S && S.Credit) S.Credit.apply(authorId, 'POST_DELETED', id, '帖子被管理员删除：'+(p.title||''), 'system');
+      return true; },
+    like(postId, userId){
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      const p=Store.find('posts',postId); if(!p) return {ok:false};
+      if(p.likes.includes(userId)){ p.likes=p.likes.filter(x=>x!==userId); const rec=Store.all('likes').find(l=>l.targetType==='post'&&l.targetId===postId&&l.userId===userId); if(rec) Store.remove('likes',rec.id);
+        if(window.API&&API.isOnline()&&p.cloudId) API.restDelete('likes',{post_id:'eq.'+p.cloudId,user_id:'eq.'+userId}).catch(e=>console.warn('[like]取消云端失败',e&&e.message));
+      }
+      else { p.likes.push(userId); Store.insert('likes',{id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()});
+        notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId);
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&eG.message));
+      }
+      Store.save(); return {ok:true};
+    },
+    collect(postId, userId){
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      const p=Store.find('posts',postId); if(!p) return {ok:false};
+      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id);
+        if(window.API&&API.isOnline()&&p.cloudId) API.restDelete('collections',{post_id:'eq.'+p.cloudId,user_id:'eq.'+userId}).catch(e=>console.warn('[collect]取消云端失败',e&&e.message));
+      }
+      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()});
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('collections',{postId:p.cloudId,userId}).catch(e=>console.warn('[collect]云端失败',e&&e.message));
+      }
+      Store.save(); return {ok:true};
+    },
+    collect(postId, userId){
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      const p=Store.find('posts',postId); if(!p) return {ok:false};
+      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id); }
+      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()}); }
+      Store.save(); return {ok:true};
+    },
+    report(postId, userId, reason){
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',ts:Date.now()});
+      const p=Store.find('posts',postId); if(p){ p.reportCount=(p.reportCount||0)+1; Store.save(); }
+      return {ok:true};
+    }
+  };
+
+  /* ============ Comment ============ */
+  const Comment = {
+    list(postId){ return T('comments').filter(c=>c.postId===postId).sort((a,b)=>(a.createdAt||a.ts)-(b.createdAt||b.ts)); },
+    create(data){
+      const cw=canWrite(data.authorId,true); if(!cw.ok) return cw;
+      const c={ id:U.uid('c'), postId:data.postId, authorId:data.authorId, content:data.content, parentId:data.parentId||null, likes:[], createdAt:Date.now(), updatedAt:Date.now(), ts:Date.now() };
+      Store.insert('comments',c); const p=Store.find('posts',data.postId); if(p){ p.commentCount=(p.commentCount||0)+1; Store.save(); }
+      if(data.parentId){ const pc=Store.find('comments',data.parentId); if(pc) notify(pc.authorId,'回复',User.get(data.authorId)?.name+' 回复了你的评论','post',data.postId); }
+      else if(p) notify(p.authorId,'评论',User.get(data.authorId)?.name+' 评论了你的帖子《'+p.title+'》','post',data.postId);
+      /* 在线模式：异步推云端 */
+      if(window.API && API.isOnline() && p && p.cloudId){
+        API.restCreate('comments', { postId:p.cloudId, authorId:data.authorId, content:data.content, parentId:data.parentId||null, status:'active' })
+          .then(remote=>{ if(remote&&remote.id){ Store.update('comments', c.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[Comment.create] 云端同步失败', e&&e.message));
+      }
+      return c;
+    },
+    like(commentId, userId){ const c=Store.find('comments',commentId); if(!c) return;
+      if(c.likes.includes(userId)) c.likes=c.likes.filter(x=>x!==userId); else c.likes.push(userId); Store.save(); },
+    remove(id){ const c=Store.find('comments',id); if(!c) return; Store.remove('comments',id);
+      const p=Store.find('posts',c.postId); if(p){ p.commentCount=Math.max(0,(p.commentCount||0)-1); Store.save(); } }
+  };
+
+  /* ============ Commission ============ */
+  const Comm = {
+    CATS:['代取快递','代买代购','学习辅导','资料分享','跑腿办事','其他'],
+    STATUS:['待接单','已接单','进行中','待验收','已完成','已取消','已过期'],
+    list(filter){ let arr=T('commissions'); if(filter){
+      if(filter.cat) arr=arr.filter(c=>c.category===filter.cat);
+      if(filter.status) arr=arr.filter(c=>c.status===filter.status);
+      if(filter.publisher) arr=arr.filter(c=>c.publisherId===filter.publisher);
+      if(filter.acceptedBy) arr=arr.filter(c=>c.acceptedBy===filter.acceptedBy);
+      if(filter.kw){ const k=filter.kw.toLowerCase(); arr=arr.filter(c=>c.title.toLowerCase().includes(k)||c.desc.toLowerCase().includes(k)); }
+      if(filter.minPrice!=null) arr=arr.filter(c=>c.price>=filter.minPrice);
+      if(filter.maxPrice!=null) arr=arr.filter(c=>c.price<=filter.maxPrice);
+    } return arr; },
+    get(id){ const c=Store.find('commissions',id); if(c){ c.publisher=Store.find('users',c.publisherId); c.accepter=c.acceptedBy?Store.find('users',c.acceptedBy):null; } return c; },
+    create(data){
+      const cw=canWrite(data.publisherId,true); if(!cw.ok) return cw;
+      const cp=checkPublish(data.publisherId); if(!cp.ok) return cp;
+      const c={ id:U.uid('m'), publisherId:data.publisherId, title:data.title, desc:data.desc, category:data.category,
+        price:Number(data.price), deadline:data.deadline, location:data.location, bargainable:!!data.bargainable,
+        status:'待接单', acceptedBy:null, orderNo:genOrderNo('CM'), frozen:false, frozenAmount:0,
+        images:data.images||[], timeline:[{status:'待接单',ts:now()}],
+        collectCount:0, collectors:[], createdAt:now(), updatedAt:now() };
+      Store.insert('commissions',c); Store.audit('发布委托',c.title,data.publisherId);
+      /* 在线模式：异步推云端 */
+      if(window.API && API.isOnline()){
+        API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
+          price:Number(data.price), deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单' })
+          .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[Comm.create] 云端同步失败', e&&e.message));
+      }
+      return {ok:true, comm:c};
+    },
+    bid(commId, userId, quote, note){
+      const cw=canWrite(userId,true); if(!cw.ok) return cw;
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      if(c.publisherId===userId) return {ok:false,msg:'不能接自己发布的单'};
+      if(c.status!=='待接单') return {ok:false,msg:'该订单已被接单或不可接单'};
+      if(T('bids').some(b=>b.commissionId===commId&&b.userId===userId)) return {ok:false,msg:'你已提交过接单申请'};
+      Store.insert('bids',{id:U.uid('b'),commissionId:commId,userId,quote:Number(quote)||c.price,note:note||'',ts:Date.now(),status:'待选'});
+      notify(c.publisherId,'接单申请',User.get(userId)?.name+' 申请接单《'+c.title+'》','commission',commId);
+      return {ok:true};
+    },
+    bids(commId){ return T('bids').filter(b=>b.commissionId===commId); },
+    acceptBid(commId, bidId){
+      const c=Store.find('commissions',commId), b=Store.find('bids',bidId); if(!c||!b) return {ok:false,msg:'数据不存在'};
+      if(c.status!=='待接单') return {ok:false,msg:'该订单已不可选定接单人'};
+      const amt = Number(b.quote)||c.price;
+      // 冻结发布人金额（余额足够才冻结，保证演示闭环）
+      const wP = User.wallet(c.publisherId);
+      if(wP.balance>=amt){ wP.balance-=amt; wP.frozen=(wP.frozen||0)+amt; c.frozen=true; c.frozenAmount=amt; }
+      else { c.frozen=false; c.frozenAmount=amt; }
+      c.acceptedBy=b.userId; c.status='已接单'; c.timeline.push({status:'已接单',ts:now()}); c.updatedAt=now();
+      Store.update('bids',bidId,{status:'选中'});
+      Store.where('bids',x=>x.commissionId===commId && x.id!==bidId).forEach(o=>Store.update('bids',o.id,{status:'未选中'}));
+      Store.save(); notify(b.userId,'接单',User.get(c.publisherId)?.name+' 选定了你接单《'+c.title+'》','commission',commId);
+      return {ok:true};
+    },
+    changeStatus(commId, status, cancelInfo){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const prevStatus=c.status;
+      c.status=status; c.timeline.push({status,ts:now()}); c.updatedAt=now();
+      if(status==='已完成'){
+        this._settle(c);
+        /* 按时完成订单：接单方信用 +2（ORDER_DONE，幂等） */
+        if(c.acceptedBy && window.S && S.Credit) S.Credit.apply(c.acceptedBy, 'ORDER_DONE', c.id, '委托订单按时完成：'+c.title, 'system');
+      }
+      if(status==='已取消'){
+        this._refund(c);
+        if(cancelInfo){
+          c.cancelReason=cancelInfo.reason||'';
+          c.cancelBy=cancelInfo.by||null;
+          if(cancelInfo.reason==='个人原因' && c.cancelBy && ['已接单','进行中','待验收'].includes(prevStatus) && !c.cancelPenalized){
+            const rule=Store.all('creditRules').find(r=>r.code==='TRADE_CANCEL'&&r.enabled);
+            if(rule && window.S && S.Credit) S.Credit.deduct(c.cancelBy, rule.code, c.id, '交易无故取消（个人原因）', 'system');
+            c.cancelPenalized=true;
+          }
+        }
+      }
+      Store.save();
+      notify(c.publisherId,'订单状态','委托《'+c.title+'》状态变为 '+status,'commission',commId);
+      if(c.acceptedBy) notify(c.acceptedBy,'订单状态','委托《'+c.title+'》状态变为 '+status,'commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId) API.restUpdate('commissions',{id:'eq.'+c.cloudId},{status,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[changeStatus]云端失败',e&&e.message));
+      return {ok:true};
+    },
+    _settle(c){
+      if(!c.acceptedBy) return;
+      const amt = c.frozenAmount || (Store.all('bids').find(b=>b.commissionId===c.id&&b.status==='选中')?.quote) || c.price;
+      const wP=User.wallet(c.publisherId), wA=User.wallet(c.acceptedBy);
+      if(c.frozen){ wP.frozen=Math.max(0,(wP.frozen||0)-amt); } else { wP.balance-=amt; }
+      wA.balance+=amt; c.frozen=false;
+      Store.insert('transactions',{id:U.uid('t'),type:'委托结算',refId:c.id,from:c.publisherId,to:c.acceptedBy,amount:amt,balanceAfter:wP.balance,ts:now(),desc:'委托《'+c.title+'》完成结算',orderNo:c.orderNo||genOrderNo('CM')});
+    },
+    _refund(c){
+      if(!c.frozen) return;
+      const amt=c.frozenAmount||0; const wP=User.wallet(c.publisherId);
+      wP.frozen=Math.max(0,(wP.frozen||0)-amt); wP.balance+=amt; c.frozen=false;
+      Store.insert('transactions',{id:U.uid('t'),type:'委托退款',refId:c.id,from:'system',to:c.publisherId,amount:amt,balanceAfter:wP.balance,ts:now(),desc:'委托《'+c.title+'》取消退款',orderNo:c.orderNo||genOrderNo('CM')});
+    },
+    collect(commId, userId){ const c=Store.find('commissions',commId); if(!c) return {ok:false};
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      if(c.collectors.includes(userId)){ c.collectors=c.collectors.filter(x=>x!==userId); const rec=Store.all('collections').find(x=>x.targetType==='commission'&&x.targetId===commId&&x.userId===userId); if(rec) Store.remove('collections',rec.id); }
+      else { c.collectors.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'commission',targetId:commId,ts:Date.now()}); }
+      c.collectCount=c.collectors.length; Store.save(); return {ok:true};
+    },
+    messages(commId){ return T('messages').filter(m=>m.commId===commId).sort((a,b)=>a.ts-b.ts); },
+    sendMsg(commId, from, content){ const cw=canWrite(from,false); if(!cw.ok) return cw;
+      Store.insert('messages',{id:U.uid('msg'),commId,from,content,ts:Date.now()}); return {ok:true}; },
+    review(commId, from, to, score, content){
+      const cw=canWrite(from,false); if(!cw.ok) return cw;
+      if(!to) return {ok:false,msg:'无评价对象'};
+      Store.insert('reviews',{id:U.uid('r'),commissionId:commId,from,to,score,content,ts:Date.now()});
+      if(window.API&&API.isOnline()){ const c=Store.find('commissions',commId); API.restCreate('reviews',{commissionId:c&&c.cloudId||commId,from,to,score,content}).catch(e=>console.warn('[review]云端失败',e&&e.message)); }
+      /* 评价走信用规则：好评≥4 → GOOD_REVIEW +1；差评≤2 → 手动 -2；并检测连续好评奖励 */
+      if(window.S && S.Credit){
+        if(score>=4){
+          S.Credit.apply(to, 'GOOD_REVIEW', commId+'_'+from, '交易好评（'+score+'星）', 'system');
+          /* 连续好评检测：被评价方最近 N 次好评连续则触发 CONTINUOUS_GOOD */
+          const cfg=Store.creditConfig||{recoverStreak:3};
+          const streak=cfg.recoverStreak||3;
+          const myReviews=T('reviews').filter(r=>r.to===to).sort((a,b)=>b.ts-a.ts).slice(0,streak);
+          if(myReviews.length>=streak && myReviews.every(r=>r.score>=4)){
+            /* 幂等键用"第 streak 个好评的时间戳"避免每次都触发 */
+            S.Credit.apply(to, 'CONTINUOUS_GOOD', 'streak_'+myReviews[0].ts, '连续 '+streak+' 次好评守信奖励', 'system');
+          }
+        } else if(score<=2){
+          S.Credit.adjust(to, -2, '交易差评（'+score+'星）：'+(content||''), 'system');
+        }
+      }
+      return {ok:true};
+    },
+    checkExpire(){ const t=Date.now(); let changed=false;
+      T('commissions').forEach(c=>{ if((c.status==='待接单')&&c.deadline<t){ c.status='已过期'; c.timeline.push({status:'已过期',ts:t}); changed=true; } });
+      if(changed) Store.save();
+      /* 连续 30 天无违规自动恢复：每月最多触发一次（幂等键按年月） */
+      try{
+        const ym=new Date(); const monthKey=ym.getFullYear()+'-'+String(ym.getMonth()+1).padStart(2,'0');
+        const THIRTY=30*86400000;
+        T('users').filter(u=>!u.isAdmin).forEach(u=>{
+          const recentDeduct=T('creditLogs').some(l=>l.userId===u.id && l.delta<0 && l.ts>=t-THIRTY);
+          if(recentDeduct) return;
+          /* 当前月已触发过则跳过 */
+          const triggered=T('creditLogs').some(l=>l.userId===u.id && l.ruleCode==='NO_VIOLATION_30D' && l.idempotentKey && l.idempotentKey.endsWith('_'+monthKey));
+          if(triggered) return;
+          if(window.S && S.Credit) S.Credit.apply(u.id, 'NO_VIOLATION_30D', monthKey, '连续 30 天无违规，自动恢复信用', 'system');
+        });
+      }catch(e){} }
+  };
+
+  /* ============ Goods ============ */
+  const Goods = {
+    CATS:['数码电子','图书教材','衣物鞋包','生活用品','运动户外','美妆个护','其他闲置'],
+    QUALITY:['全新','九成新','八成新','七成新','六成新以下'],
+    list(filter){ let arr=T('goods'); if(filter){
+      if(filter.cat) arr=arr.filter(g=>g.category===filter.cat);
+      if(filter.quality) arr=arr.filter(g=>g.quality===filter.quality);
+      if(filter.seller) arr=arr.filter(g=>g.sellerId===filter.seller);
+      if(filter.status) arr=arr.filter(g=>g.status===filter.status);
+      if(filter.kw){ const k=filter.kw.toLowerCase(); arr=arr.filter(g=>g.title.toLowerCase().includes(k)||g.desc.toLowerCase().includes(k)); }
+      if(filter.minPrice!=null) arr=arr.filter(g=>g.price>=filter.minPrice);
+      if(filter.maxPrice!=null) arr=arr.filter(g=>g.price<=filter.maxPrice);
+    } return arr; },
+    get(id){ const g=Store.find('goods',id); if(g){ g.seller=Store.find('users',g.sellerId); } return g; },
+    create(data){
+      const cw=canWrite(data.sellerId,true); if(!cw.ok) return cw;
+      const cp=checkPublish(data.sellerId); if(!cp.ok) return cp;
+      const g={ id:U.uid('g'), sellerId:data.sellerId, title:data.title, desc:data.desc, category:data.category,
+        quality:data.quality, price:Number(data.price), origin:Number(data.origin)||0, location:data.location, contact:data.contact||'',
+        bargainable:!!data.bargainable, status:'在售', orderNo:genOrderNo('GD'),
+        images:(data.images&&data.images.length)?data.images:[U.placeholder(data.title.slice(0,4),300,300)], collectCount:0, collectors:[],
+        buyerId:null, soldAt:null, createdAt:now(), updatedAt:now() };
+      Store.insert('goods',g); Store.audit('发布闲置',g.title,data.sellerId);
+      /* 在线模式：异步推云端 */
+      if(window.API && API.isOnline()){
+        API.restCreate('goods', { sellerId:data.sellerId, title:data.title, description:data.desc, category:data.category,
+          quality:data.quality, price:Number(data.price), origin:Number(data.origin)||0, location:data.location||'',
+          contact:data.contact||'', orderNo:g.orderNo, status:'在售' })
+          .then(remote=>{ if(remote&&remote.id){ Store.update('goods', g.id, {cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[Goods.create] 云端同步失败', e&&e.message));
+      }
+      return {ok:true, goods:g};
+    },
+    update(id, patch){ const g=Store.find('goods',id); if(!g||g.status==='已售出') return null; patch.updatedAt=Date.now(); return Store.update('goods',id,patch); },
+    offshelf(id){ const g=Store.find('goods',id); if(!g) return null; const r=Store.update('goods',id,{status:'已下架',updatedAt:Date.now()});
+      if(window.API&&API.isOnline()&&g.cloudId) API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已下架',updatedAt:new Date().toISOString()}).catch(e=>console.warn('[offshelf]云端失败',e&&e.message));
+      return r; },
+    onshelf(id){ const g=Store.find('goods',id); if(!g||g.status!=='已下架') return null; return Store.update('goods',id,{status:'在售',updatedAt:Date.now()}); },
+    collect(goodsId, userId){ const g=Store.find('goods',goodsId); if(!g) return {ok:false};
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      if(g.collectors.includes(userId)){ g.collectors=g.collectors.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='goods'&&c.targetId===goodsId&&c.userId===userId); if(rec) Store.remove('collections',rec.id); }
+      else { g.collectors.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'goods',targetId:goodsId,ts:Date.now()}); }
+      g.collectCount=g.collectors.length; Store.save(); return {ok:true};
+    },
+    want(goodsId, userId, note){
+      const cw=canWrite(userId,true); if(!cw.ok) return cw;
+      const g=Store.find('goods',goodsId); if(!g) return {ok:false,msg:'物品不存在'};
+      if(g.sellerId===userId) return {ok:false,msg:'不能想要自己的物品'};
+      if(g.status!=='在售') return {ok:false,msg:'该物品当前不可预订'};
+      if(T('goodsWants').some(w=>w.goodsId===goodsId&&w.userId===userId&&w.status==='待处理')) return {ok:false,msg:'你已发送过想要'};
+      Store.insert('goodsWants',{id:U.uid('gw'),goodsId,userId,note:note||'',ts:Date.now(),status:'待处理'});
+      notify(g.sellerId,'闲置预订',User.get(userId)?.name+' 想要你的《'+g.title+'》','goods',goodsId);
+      return {ok:true};
+    },
+    wants(sellerId){ return T('goodsWants').filter(w=>{ const g=Store.find('goods',w.goodsId); return g&&g.sellerId===sellerId; }); },
+    acceptWant(wantId){
+      const w=Store.find('goodsWants',wantId); if(!w) return {ok:false};
+      const g=Store.find('goods',w.goodsId); if(!g||g.status!=='在售') return {ok:false,msg:'物品已不可预订'};
+      Store.update('goodsWants',wantId,{status:'已接受'});
+      g.status='已预订'; g.buyerId=w.userId; g.updatedAt=Date.now(); Store.save();
+      Store.where('goodsWants',x=>x.goodsId===w.goodsId && x.id!==wantId && x.status==='待处理').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
+      notify(w.userId,'闲置预订',User.get(g.sellerId)?.name+' 接受了你对《'+g.title+'》的预订','goods',g.id);
+      return {ok:true};
+    },
+    rejectWant(wantId){ Store.update('goodsWants',wantId,{status:'已拒绝'}); return {ok:true}; },
+    pay(goodsId, userId){
+      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      const g=Store.find('goods',goodsId); if(!g) return {ok:false,msg:'物品不存在'};
+      if(g.sellerId===userId) return {ok:false,msg:'不能购买自己的物品'};
+      if(g.status==='已售出'||g.status==='已下架') return {ok:false,msg:'物品不可购买'};
+      if(g.status==='已预订' && g.buyerId!==userId) return {ok:false,msg:'该物品已被他人预订'};
+      const wB=User.wallet(userId), wS=User.wallet(g.sellerId);
+      if(wB.balance<g.price) return {ok:false,msg:'余额不足，请先完成支付'};
+      const orderNo = g.orderNo||genOrderNo('GD');
+      wB.balance-=g.price; wS.balance+=g.price;
+      g.status='已售出'; g.buyerId=userId; g.soldAt=Date.now(); g.updatedAt=Date.now(); Store.save();
+      // 双流水：买家支出 + 卖家收入
+      Store.insert('transactions',{id:U.uid('t'),type:'闲置购买',refId:goodsId,from:userId,to:g.sellerId,amount:g.price,balanceAfter:wB.balance,ts:Date.now(),desc:'购买《'+g.title+'》',orderNo});
+      Store.insert('transactions',{id:U.uid('t'),type:'闲置收入',refId:goodsId,from:userId,to:g.sellerId,amount:g.price,balanceAfter:wS.balance,ts:Date.now(),desc:'售出《'+g.title+'》收入',orderNo});
+      // 拒绝其他待处理想要
+      Store.where('goodsWants',x=>x.goodsId===goodsId&&x.status==='待处理').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
+      notify(g.sellerId,'闲置售出',User.get(userId)?.name+' 购买了你的《'+g.title+'》','goods',goodsId);
+      Store.audit('闲置交易',g.title,userId);
+      return {ok:true};
+    },
+    remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
+      Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },
+    report(goodsId, userId, reason){ const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',ts:Date.now()}); return {ok:true}; }
+  };
+
+  /* ============ Notification ============ */
+  const Notif = {
+    list(userId){ return T('notifications').filter(n=>n.userId===userId).sort((a,b)=>b.ts-a.ts); },
+    unreadCount(userId){ return T('notifications').filter(n=>n.userId===userId&&!n.read).length; },
+    read(id){ Store.update('notifications',id,{read:true}); },
+    readAll(userId){ T('notifications').filter(n=>n.userId===userId).forEach(n=>Store.update('notifications',n.id,{read:true})); }
+  };
+
+  /* ============ Wallet / Transaction ============ */
+  const Wallet = {
+    get(userId){ return User.wallet(userId); },
+    txs(userId){ return T('transactions').filter(t=>t.from===userId||t.to===userId).sort((a,b)=>b.ts-a.ts); }
+  };
+
+  /* ============ Collection ============ */
+  const Collect = {
+    list(userId, type){ return T('collections').filter(c=>c.userId===userId && (type?c.targetType===type:true)); }
+  };
+
+  /* ============ Report ============ */
+  const Report = {
+    list(){ return T('reports').sort((a,b)=>b.ts-a.ts); },
+    handle(id, result){ Store.update('reports',id,{status:'已处理',result,handledAt:Date.now()}); Store.audit('处理举报',id,Store.getSession()); },
+    /* 核实举报：pass=true→核实通过扣分，pass=false→驳回不扣分 */
+    audit(id, pass, reason){
+      const r=Store.find('reports',id); if(!r) return {ok:false,msg:'举报不存在'};
+      if(r.verifyStatus!=='待审核') return {ok:false,msg:'该举报已处理'};
+      const status = pass ? '核实通过' : '驳回';
+      Store.update('reports',id,{verifyStatus:status, verifyReason:reason||'', status:'已处理', handledAt:Date.now()});
+      Store.audit('举报核实', (pass?'核实通过':'驳回')+'：'+(reason||''), Store.getSession());
+      if(pass && !r.penalized){
+        let targetUserId=null;
+        if(r.targetType==='post'){ const p=Store.find('posts',r.targetId); if(p) targetUserId=p.authorId; }
+        else if(r.targetType==='goods'){ const g=Store.find('goods',r.targetId); if(g) targetUserId=g.sellerId; }
+        else if(r.targetType==='commission'){ const c=Store.find('commissions',r.targetId); if(c) targetUserId=c.publisherId; }
+        if(targetUserId){
+          const rule=Store.all('creditRules').find(x=>x.code==='REPORT_VERIFIED'&&x.enabled);
+          if(rule && window.S && S.Credit) S.Credit.deduct(targetUserId, rule.code, r.id, '举报核实通过：'+(reason||''), Store.getSession());
+          r.penalized=true; Store.save();
+        }
+      }
+      return {ok:true};
+    }
+  };
+
+  /* ============ Credit（信用分） ============ */
+  const Credit = {
+    config(){ return { rules:Store.all('creditRules'), config:Store.creditConfig || {initial:100,min:0,max:100,excellent:85,good:60,lowThreshold:40,warnThreshold:60,recoverStreak:3,noReviewDays:7} }; },
+    /* 通用加/扣分（幂等：ruleCode+refId+userId 唯一）；delta>0 加分，delta<0 扣分 */
+    apply(userId, ruleCode, refId, reason, operator){
+      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
+      const rule=Store.all('creditRules').find(r=>r.code===ruleCode); if(!rule) return {ok:false,msg:'规则不存在'};
+      if(!rule.enabled) return {ok:false,msg:'规则未启用'};
+      const cfg=Store.creditConfig||{min:0,max:100};
+      const delta=Number(rule.delta)||0;
+      const idempotentKey=ruleCode+'_'+(refId||'null')+'_'+userId;
+      if(Store.all('creditLogs').some(l=>l.idempotentKey===idempotentKey)) return {ok:false,msg:'已处理，不重复加减分'};
+      const before=u.credit||0;
+      const after=Math.max(cfg.min||0, Math.min(cfg.max||100, before+delta));
+      const realDelta=after-before;
+      Store.update('users',userId,{credit:after});
+      Store.insert('creditLogs',{ id:U.uid('cl'), userId, delta:realDelta, before, after, ruleCode, refId:refId||null, reason:reason||'', operator:operator||'system', ts:Date.now(), idempotentKey });
+      Store.audit(delta<0?'信用扣分':'信用加分','用户 '+userId+' '+ruleCode+' '+realDelta+'（'+before+'→'+after+'）', operator||'system');
+      return {ok:true,before,after,delta:realDelta};
+    },
+    /* 扣分（向后兼容：等价于 apply） */
+    deduct(userId, ruleCode, refId, reason, operator){ return Credit.apply(userId, ruleCode, refId, reason, operator); },
+    /* 查看扣分明细 */
+    logs(userId, forSelf){
+      const logs=Store.all('creditLogs').filter(l=>l.userId===userId).sort((a,b)=>b.ts-a.ts);
+      if(forSelf) return logs;
+      return logs.map(l=>({ id:l.id, delta:l.delta, before:l.before, after:l.after, ruleCode:l.ruleCode, ts:l.ts, reason:l.reason.replace(/举报人[：:].*?[，。]/g,'') }));
+    },
+    /* 手动调整（管理员），走流水 */
+    adjust(userId, delta, reason, operator){
+      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
+      const cfg=Store.creditConfig||{min:0,max:100};
+      const before=u.credit||0;
+      const after=Math.max(cfg.min||0, Math.min(cfg.max||100, before+(Number(delta)||0)));
+      const realDelta=after-before;
+      Store.update('users',userId,{credit:after});
+      Store.insert('creditLogs',{ id:U.uid('cl'), userId, delta:realDelta, before, after, ruleCode:'MANUAL', refId:null, reason:reason||'管理员手动调整', operator:operator||'system', ts:Date.now(), idempotentKey:'MANUAL_'+Date.now()+'_'+userId });
+      Store.audit('信用调整','用户 '+userId+' '+realDelta+'（'+before+'→'+after+'）原因：'+(reason||''), operator||'system');
+      return {ok:true,before,after,delta:realDelta};
+    },
+    /* 直接设置信用分（管理员），走流水，等价于一次性 adjust */
+    set(userId, value, reason, operator){
+      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
+      const cfg=Store.creditConfig||{min:0,max:100};
+      const before=u.credit||0;
+      const after=Math.max(cfg.min||0, Math.min(cfg.max||100, Number(value)||0));
+      const realDelta=after-before;
+      if(realDelta===0) return {ok:true,before,after,delta:0,msg:'分数未变化'};
+      Store.update('users',userId,{credit:after});
+      Store.insert('creditLogs',{ id:U.uid('cl'), userId, delta:realDelta, before, after, ruleCode:'MANUAL_SET', refId:null, reason:reason||'管理员设置信用分', operator:operator||'system', ts:Date.now(), idempotentKey:'MANUAL_SET_'+Date.now()+'_'+userId });
+      Store.audit('设置信用分','用户 '+userId+' '+realDelta+'（'+before+'→'+after+'）原因：'+(reason||''), operator||'system');
+      return {ok:true,before,after,delta:realDelta};
+    },
+    /* 规则 CRUD */
+    addRule(rule, operator){
+      if(!rule||!rule.code||!rule.name) return {ok:false,msg:'规则编码与名称必填'};
+      const rules=Store.all('creditRules');
+      if(rules.some(r=>r.code===rule.code)) return {ok:false,msg:'规则编码已存在'};
+      Store.insert('creditRules',{ code:rule.code, name:rule.name, delta:Number(rule.delta)||0, enabled:rule.enabled!==false, scene:rule.scene||'其他', desc:rule.desc||'' });
+      Store.audit('新增信用规则', rule.code+' '+rule.name+' delta='+rule.delta, operator||null);
+      return {ok:true};
+    },
+    updateRule(code, patch, operator){
+      const rules=Store.all('creditRules');
+      const r=rules.find(x=>x.code===code); if(!r) return {ok:false,msg:'规则不存在'};
+      if(patch.name!=null) r.name=patch.name;
+      if(patch.delta!=null) r.delta=Number(patch.delta)||0;
+      if(patch.enabled!=null) r.enabled=!!patch.enabled;
+      if(patch.scene!=null) r.scene=patch.scene;
+      if(patch.desc!=null) r.desc=patch.desc;
+      Store.save();
+      Store.audit('编辑信用规则', code+' → delta='+r.delta+' enabled='+r.enabled, operator||null);
+      return {ok:true};
+    },
+    toggleRule(code, operator){
+      const r=Store.all('creditRules').find(x=>x.code===code); if(!r) return {ok:false,msg:'规则不存在'};
+      r.enabled=!r.enabled; Store.save();
+      Store.audit(r.enabled?'启用信用规则':'停用信用规则', code, operator||null);
+      return {ok:true, enabled:r.enabled};
+    },
+    removeRule(code, operator){
+      const rules=Store.all('creditRules');
+      const idx=rules.findIndex(x=>x.code===code); if(idx<0) return {ok:false,msg:'规则不存在'};
+      if(['TRADE_CANCEL','REPORT_VERIFIED'].includes(code)) return {ok:false,msg:'核心规则不可删除，可停用'};
+      rules.splice(idx,1); Store.save();
+      Store.audit('删除信用规则', code, operator||null);
+      return {ok:true};
+    },
+    /* 保存信用配置（阈值/门槛等） */
+    saveConfig(patch, operator){
+      const cfg=Store.creditConfig||{};
+      Object.assign(cfg, patch||{});
+      Store.creditConfig=cfg; Store.save();
+      Store.audit('保存信用配置', JSON.stringify(patch||{}), operator||null);
+      return {ok:true};
+    },
+    /* 信用分布统计 + 低信用预警 + 扣分原因 Top */
+    stats(){
+      const users=T('users').filter(u=>!u.isAdmin);
+      const cfg=Store.creditConfig||{excellent:85,good:60,warnThreshold:60,lowThreshold:40};
+      const ex=cfg.excellent??85, gd=cfg.good??60, warn=cfg.warnThreshold??60, low=cfg.lowThreshold??40;
+      const dist={ excellent:0, good:0, poor:0, warn:0, blocked:0 };
+      users.forEach(u=>{ const s=u.credit||0;
+        if(s>=ex) dist.excellent++; else if(s>=gd) dist.good++; else dist.poor++;
+        if(s<warn) dist.warn++;
+        if(s<low) dist.blocked++;
+      });
+      const logs=T('creditLogs');
+      const ruleTop={};
+      logs.forEach(l=>{ ruleTop[l.ruleCode]=(ruleTop[l.ruleCode]||0)+1; });
+      const ruleTopArr=Object.entries(ruleTop).sort((a,b)=>b[1]-a[1]).slice(0,5);
+      const recent7=logs.filter(l=>l.ts>=Date.now()-7*86400000).length;
+      return { total:users.length, dist, ruleTop:ruleTopArr, totalLogs:logs.length, recent7 };
+    },
+    /* 低信用预警用户列表 */
+    lowList(){
+      const cfg=Store.creditConfig||{warnThreshold:60};
+      const warn=cfg.warnThreshold??60;
+      return T('users').filter(u=>!u.isAdmin && (u.credit||0)<warn).sort((a,b)=>(a.credit||0)-(b.credit||0));
+    }
+  };
+
+  /* ============ Admin ============ */
+  const Admin = {
+    is(userId){ const u=Store.find('users',userId); return !!u&&!!u.isAdmin; },
+    ban(userId){ Store.update('users',userId,{banned:true}); Store.audit('禁言',userId,Store.getSession()); },
+    unban(userId){ Store.update('users',userId,{banned:false}); Store.audit('启用',userId,Store.getSession()); },
+    setCredit(userId,v,reason){ return Credit.set(userId, v, reason, Store.getSession()); },
+    stats(){ return {
+      users:T('users').filter(u=>!u.isAdmin).length, posts:T('posts').length, commissions:T('commissions').length,
+      goods:T('goods').length, txAmount:T('transactions').filter(t=>t.type!=='委托退款').reduce((s,t)=>s+t.amount,0),
+      reports:T('reports').filter(r=>r.status==='待处理').length,
+      hotTags:(function(){ const m={}; T('posts').forEach(p=>p.tags.forEach(t=>m[t]=(m[t]||0)+1)); return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,8); })(),
+      commByStatus: (function(){ const m={}; T('commissions').forEach(c=>m[c.status]=(m[c.status]||0)+1); return m; })(),
+      goodsByStatus: (function(){ const m={}; T('goods').forEach(g=>m[g.status]=(m[g.status]||0)+1); return m; })()
+    }; },
+    logs(){ return T('auditLogs').sort((a,b)=>b.ts-a.ts); },
+    /* 实名认证列表：支持按状态筛选+关键词搜索，证件号脱敏 */
+    realNameList(filter){
+      let arr=T('users').filter(u=>!u.isAdmin);
+      if(filter){
+        if(filter.status) arr=arr.filter(u=>u.realNameStatus===filter.status);
+        if(filter.kw){ const k=filter.kw.toLowerCase(); arr=arr.filter(u=>(u.name||'').toLowerCase().includes(k)||(u.sid||'').includes(k)); }
+      }
+      return arr.map(u=>({
+        id:u.id, name:u.name, sid:u.sid, class:u.class, college:u.college,
+        realNameStatus:u.realNameStatus, idCardType:u.idCardType,
+        idCardNoMasked:U.maskIdCard(u.idCardNo), realNameSubmitAt:u.realNameSubmitAt,
+        realNameAuditAt:u.realNameAuditAt, realNameAuditor:u.realNameAuditor,
+        realNameRejectReason:u.realNameRejectReason
+      }));
+    },
+    /* 实名详情：返回完整信息，写审计日志 */
+    realNameDetail(userId, operator){
+      const u=Store.find('users',userId); if(!u) return null;
+      Store.audit('查看实名详情','用户 '+userId, operator||null);
+      return { id:u.id, name:u.name, sid:u.sid, class:u.class, phone:u.phone, college:u.college,
+        idCardType:u.idCardType, idCardNo:u.idCardNo, realNameStatus:u.realNameStatus,
+        realNameSubmitAt:u.realNameSubmitAt, realNameAuditAt:u.realNameAuditAt,
+        realNameAuditor:u.realNameAuditor, realNameRejectReason:u.realNameRejectReason };
+    },
+    /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因） */
+    realNameAudit(userId, pass, reason, operator){
+      const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
+      if(u.realNameStatus!=='待审核') return {ok:false,msg:'该用户不在待审核状态'};
+      if(!pass && !reason) return {ok:false,msg:'驳回必须填写原因'};
+      Store.update('users',userId,{
+        realNameStatus: pass?'已通过':'已驳回',
+        realNameAuditAt:Date.now(), realNameAuditor:operator||null,
+        realNameRejectReason: pass?'':(reason||''),
+        verified: !!pass
+      });
+      Store.audit('实名审核', (pass?'通过':'驳回')+' 用户 '+userId+(pass?'':'，原因：'+reason), operator||null);
+      return {ok:true};
+    },
+    /* 信用流水查询 */
+    creditList(filter){
+      let arr=T('creditLogs').sort((a,b)=>b.ts-a.ts);
+      if(filter){
+        if(filter.ruleCode) arr=arr.filter(l=>l.ruleCode===filter.ruleCode);
+        if(filter.kw){ const k=filter.kw.toLowerCase(); arr=arr.filter(l=>{ const u=Store.find('users',l.userId); return u&&((u.name||'').toLowerCase().includes(k)||(u.sid||'').includes(k)); }); }
+      }
+      return arr;
+    },
+    /* 管理员手动调整信用分 */
+    creditAdjust(userId, delta, reason, operator){
+      return Credit.adjust(userId, delta, reason, operator);
+    }
+  };
+
+  /* ============ Search ============ */
+  const Search = {
+    all(kw, type){ if(!kw) return {posts:[],commissions:[],goods:[],users:[]}; const k=kw.toLowerCase();
+      const has = (t)=> !type || type==='all' || type===t;
+      return {
+        posts: has('post')? T('posts').filter(p=>p.title.toLowerCase().includes(k)||p.content.toLowerCase().includes(k)).slice(0,20):[],
+        commissions: has('commission')? T('commissions').filter(c=>c.title.toLowerCase().includes(k)||c.desc.toLowerCase().includes(k)).slice(0,20):[],
+        goods: has('goods')? T('goods').filter(g=>g.title.toLowerCase().includes(k)||g.desc.toLowerCase().includes(k)).slice(0,20):[],
+        users: has('user')? T('users').filter(u=>!u.isAdmin&&(u.name.toLowerCase().includes(k)||u.sid.includes(k))).slice(0,20):[]
+      };
+    }
+  };
+
+  return { Auth, User, Post, Comment, Comm, Goods, Notif, Wallet, Collect, Report, Credit, Admin, Search, canWrite };
+})();
+// 启动时检查过期委托
+try{ S.Comm.checkExpire(); }catch(e){}
