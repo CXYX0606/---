@@ -448,9 +448,6 @@ window.Store = (function(){
   }
 
   async function syncFromCloud(){
-<<<<<<< HEAD
-    if(!window.API || !API.isOnline()) return;
-=======
     if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0};
     var stats = {newPosts:0, newComms:0, newGoods:0};
     var ensureUser = function(uid, college){
@@ -461,7 +458,6 @@ window.Store = (function(){
           follows:[], fans:[], createdAt:Date.now() });
       }
     };
->>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     try{
       /* 拉帖子（upsert：云端更新会覆盖本地） */
       const posts = await API.rest('posts', {
