@@ -424,78 +424,90 @@ window.Store = (function(){
   }
 
   /* ============ 云端数据同步：拉帖子/委托/闲置/评论填充本地 Store ============ */
+  /* upsert 辅助：按 cloudId 或 id 匹配已有记录，存在则更新，不存在则插入 */
+  function upsertByCloudId(table, cloudItem, mapper, idPrefix){
+    if(!cloudItem || !cloudItem.id) return null;
+    var exist = all(table).find(x=>x.cloudId===cloudItem.id || x.id===cloudItem.id);
+    var mapped = mapper(cloudItem) || {};
+    if(exist){
+      /* 只更新业务字段，保留本地扩展字段（likes/collects/collectors 等本地维护的数组） */
+      var patch = Object.assign({}, mapped);
+      delete patch.id; delete patch.cloudId;
+      return update(table, exist.id, patch);
+    }
+    var rec = Object.assign({ id:(idPrefix||'cloud_')+cloudItem.id, cloudId:cloudItem.id }, mapped);
+    return insert(table, rec);
+  }
+  function ensureUser(uid, college){
+    if(uid && !find('users', uid)){
+      insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
+        avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
+        verified:false, credit:80, bio:'', banned:false, isAdmin:false,
+        follows:[], fans:[], createdAt:Date.now() });
+    }
+  }
+
   async function syncFromCloud(){
     if(!window.API || !API.isOnline()) return;
-    var ensureUser = function(uid, college){
-      if(uid && !find('users', uid)){
-        insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
-          avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
-          verified:false, credit:80, bio:'', banned:false, isAdmin:false,
-          follows:[], fans:[], createdAt:Date.now() });
-      }
-    };
     try{
-      /* 拉帖子 */
+      /* 拉帖子（upsert：云端更新会覆盖本地） */
       const posts = await API.rest('posts', {
-        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,like_count,comment_count,created_at',
+        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,like_count,comment_count,created_at,updated_at',
         filters:{ status:'eq.active' },
         order:'created_at.desc', limit:100, noCache:true
       });
       if(Array.isArray(posts)){
         posts.forEach(rp=>{
-          const exist = all('posts').find(p=>p.cloudId===rp.id || p.id===rp.id);
-          if(exist) return;
           ensureUser(rp.authorId, rp.collegeId);
-          insert('posts', {
-            id:'cloud_'+rp.id, cloudId:rp.id,
-            authorId:rp.authorId, title:rp.title||'', content:rp.content||'',
-            tags:rp.tags||[], college:rp.collegeId, images:rp.images||[],
-            anonymous:!!rp.anonymous, isNotice:!!rp.isNotice,
-            likes:[], collects:[], commentCount:rp.commentCount||0, reportCount:0,
-            createdAt:rp.createdAt, updatedAt:rp.createdAt, noticeMeta:null
+          upsertByCloudId('posts', rp, function(p){
+            return {
+              authorId:p.authorId, title:p.title||'', content:p.content||'',
+              tags:p.tags||[], college:p.collegeId, images:p.images||[],
+              anonymous:!!p.anonymous, isNotice:!!p.isNotice,
+              commentCount:p.commentCount||0, reportCount:0,
+              createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null
+            };
           });
         });
       }
-      /* 拉委托 */
+      /* 拉委托（upsert） */
       const comms = await API.rest('commissions', {
-        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,created_at',
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,created_at,updated_at',
         order:'created_at.desc', limit:100, noCache:true
       });
-      console.log('[syncFromCloud] 委托拉取结果:', Array.isArray(comms)?comms.length+'条':comms);
       if(Array.isArray(comms)){
         comms.forEach(rc=>{
-          const exist = all('commissions').find(c=>c.cloudId===rc.id || c.id===rc.id);
-          if(exist) return;
           ensureUser(rc.publisherId);
-          insert('commissions', {
-            id:'cloud_'+rc.id, cloudId:rc.id,
-            publisherId:rc.publisherId, title:rc.title||'', desc:rc.desc||'', category:rc.category||'',
-            price:Number(rc.price)||0, deadline:rc.deadline||0, location:rc.location||'', bargainable:false,
-            status:rc.status||'待接单', acceptedBy:null, orderNo:rc.orderNo||'', frozen:false, frozenAmount:0,
-            images:[], timeline:[{status:rc.status||'待接单',ts:rc.createdAt||Date.now()}],
-            collectCount:0, collectors:[], createdAt:rc.createdAt, updatedAt:rc.createdAt
+          if(rc.acceptedBy) ensureUser(rc.acceptedBy);
+          upsertByCloudId('commissions', rc, function(c){
+            return {
+              publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
+              price:Number(c.price)||0, deadline:c.deadline||0, location:c.location||'', bargainable:false,
+              status:c.status||'待接单', acceptedBy:c.acceptedBy||null, orderNo:c.orderNo||'', frozen:false, frozenAmount:0,
+              timeline:[{status:c.status||'待接单',ts:c.createdAt||Date.now()}],
+              collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt
+            };
           });
         });
       }
-      /* 拉闲置 */
+      /* 拉闲置（upsert） */
       const goods = await API.rest('goods', {
-        select:'id,seller_id,title,description,category,quality,price,origin,location,contact,order_no,status,created_at',
+        select:'id,seller_id,title,description,category,quality,price,origin,location,contact,order_no,status,buyer_id,sold_at,created_at,updated_at',
         order:'created_at.desc', limit:100, noCache:true
       });
-      console.log('[syncFromCloud] 闲置拉取结果:', Array.isArray(goods)?goods.length+'条':goods);
       if(Array.isArray(goods)){
         goods.forEach(rg=>{
-          const exist = all('goods').find(g=>g.cloudId===rg.id || g.id===rg.id);
-          if(exist) return;
           ensureUser(rg.sellerId);
-          insert('goods', {
-            id:'cloud_'+rg.id, cloudId:rg.id,
-            sellerId:rg.sellerId, title:rg.title||'', desc:rg.desc||'', category:rg.category||'',
-            quality:rg.quality||'', price:Number(rg.price)||0, origin:Number(rg.origin)||0,
-            location:rg.location||'', contact:rg.contact||'', bargainable:false,
-            status:rg.status||'在售', orderNo:rg.orderNo||'',
-            images:[], collectCount:0, collectors:[], buyerId:null, soldAt:null,
-            createdAt:rg.createdAt, updatedAt:rg.createdAt
+          if(rg.buyerId) ensureUser(rg.buyerId);
+          upsertByCloudId('goods', rg, function(g){
+            return {
+              sellerId:g.sellerId, title:g.title||'', desc:g.desc||'', category:g.category||'',
+              quality:g.quality||'', price:Number(g.price)||0, origin:Number(g.origin)||0,
+              location:g.location||'', contact:g.contact||'', bargainable:false,
+              status:g.status||'在售', orderNo:g.orderNo||'',
+              buyerId:g.buyerId||null, soldAt:g.soldAt||null,
+              collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt
+            };
           });
         });
       }
@@ -503,7 +515,193 @@ window.Store = (function(){
     }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); }
   }
 
+  /* ============ 用户个人数据全量同步（多设备互通核心） ============
+   * 登录后/会话恢复时调用：从云端拉取该用户的个人数据并 upsert 到本地 Store，
+   * 使同一账号在不同设备上数据一致（通知/收藏/关注/钱包/我的帖子/委托/闲置/评价/流水）。
+   */
+  async function syncUserData(userId){
+    if(!userId || !window.API || !API.isOnline()) return;
+    var synced = { profile:false, notifications:0, collections:0, follows:0, posts:0, commissions:0, goods:0, reviews:0, transactions:0 };
+
+    /* 1. profile + wallet（经 API.me 拉取，含余额） */
+    try{
+      var profile = await API.me();
+      if(profile && window.S && S.Auth && S.Auth._upsert){
+        S.Auth._upsert(profile);
+        var w = all('wallets').find(x=>x.userId===userId);
+        if(w) update('wallets', w.id, { balance:profile.balance||0, frozen:profile.frozen||0 });
+        synced.profile = true;
+      }
+    }catch(e){ console.warn('[syncUserData] profile 失败', e&&e.message); }
+
+    /* 2. notifications（该用户的通知） */
+    try{
+      var notifs = await API.rest('notifications', {
+        select:'id,user_id,type,content,ref_type,ref_id,is_read,created_at',
+        filters:{ user_id:'eq.'+userId },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(notifs)){
+        notifs.forEach(function(rn){
+          var exist = all('notifications').find(n=>n.cloudId===rn.id || n.id===rn.id);
+          var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null, refId:rn.refId||null, read:!!rn.isRead, ts:rn.createdAt, cloudId:rn.id };
+          if(exist) update('notifications', exist.id, rec);
+          else insert('notifications', Object.assign({ id:'cloud_'+rn.id }, rec));
+        });
+        synced.notifications = notifs.length;
+      }
+    }catch(e){ console.warn('[syncUserData] notifications 失败', e&&e.message); }
+
+    /* 3. collections（该用户的收藏） */
+    try{
+      var cols = await API.rest('collections', {
+        select:'id,user_id,target_type,target_id,created_at',
+        filters:{ user_id:'eq.'+userId },
+        order:'created_at.desc', limit:500, noCache:true
+      });
+      if(Array.isArray(cols)){
+        cols.forEach(function(rc){
+          var exist = all('collections').find(c=>c.cloudId===rc.id || c.id===rc.id);
+          var rec = { userId:rc.userId, targetType:rc.targetType, targetId:rc.targetId, ts:rc.createdAt, cloudId:rc.id };
+          if(exist) update('collections', exist.id, rec);
+          else insert('collections', Object.assign({ id:'cloud_'+rc.id }, rec));
+        });
+        synced.collections = cols.length;
+      }
+    }catch(e){ console.warn('[syncUserData] collections 失败', e&&e.message); }
+
+    /* 4. follows（该用户的关注与被关注，用于多设备同步关注列表） */
+    try{
+      var follows = await API.rest('follows', {
+        select:'id,follower_id,followee_id,created_at',
+        filters:{ or:'(follower_id.eq.'+userId+',followee_id.eq.'+userId+')' },
+        order:'created_at.desc', limit:500, noCache:true
+      });
+      if(Array.isArray(follows)){
+        follows.forEach(function(rf){
+          ensureUser(rf.followerId); ensureUser(rf.followeeId);
+          var exist = all('follows').find(f=>f.cloudId===rf.id || f.id===rf.id);
+          var rec = { from:rf.followerId, to:rf.followeeId, ts:rf.createdAt, cloudId:rf.id };
+          if(exist) update('follows', exist.id, rec);
+          else insert('follows', Object.assign({ id:'cloud_'+rf.id }, rec));
+        });
+        /* 重建该用户的 follows/fans 数组 */
+        var u = find('users', userId);
+        if(u){
+          u.follows = all('follows').filter(f=>f.from===userId).map(f=>f.to);
+          u.fans = all('follows').filter(f=>f.to===userId).map(f=>f.from);
+        }
+        synced.follows = follows.length;
+      }
+    }catch(e){ console.warn('[syncUserData] follows 失败', e&&e.message); }
+
+    /* 5. my posts（作者=该用户） */
+    try{
+      var myPosts = await API.rest('posts', {
+        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,like_count,comment_count,created_at,updated_at',
+        filters:{ author_id:'eq.'+userId },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(myPosts)){
+        myPosts.forEach(function(rp){
+          upsertByCloudId('posts', rp, function(p){
+            return { authorId:p.authorId, title:p.title||'', content:p.content||'',
+              tags:p.tags||[], college:p.collegeId, images:p.images||[],
+              anonymous:!!p.anonymous, isNotice:!!p.isNotice,
+              commentCount:p.commentCount||0, reportCount:0,
+              createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null };
+          });
+        });
+        synced.posts = myPosts.length;
+      }
+    }catch(e){ console.warn('[syncUserData] posts 失败', e&&e.message); }
+
+    /* 6. my commissions（发布人或接单人=该用户） */
+    try{
+      var myComms = await API.rest('commissions', {
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,created_at,updated_at',
+        filters:{ or:'(publisher_id.eq.'+userId+',accepted_by.eq.'+userId+')' },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(myComms)){
+        myComms.forEach(function(rc){
+          ensureUser(rc.publisherId); if(rc.acceptedBy) ensureUser(rc.acceptedBy);
+          upsertByCloudId('commissions', rc, function(c){
+            return { publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
+              price:Number(c.price)||0, deadline:c.deadline||0, location:c.location||'', bargainable:false,
+              status:c.status||'待接单', acceptedBy:c.acceptedBy||null, orderNo:c.orderNo||'', frozen:false, frozenAmount:0,
+              timeline:[{status:c.status||'待接单',ts:c.createdAt||Date.now()}],
+              collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt };
+          });
+        });
+        synced.commissions = myComms.length;
+      }
+    }catch(e){ console.warn('[syncUserData] commissions 失败', e&&e.message); }
+
+    /* 7. my goods（卖家=该用户） */
+    try{
+      var myGoods = await API.rest('goods', {
+        select:'id,seller_id,title,description,category,quality,price,origin,location,contact,order_no,status,buyer_id,sold_at,created_at,updated_at',
+        filters:{ seller_id:'eq.'+userId },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(myGoods)){
+        myGoods.forEach(function(rg){
+          upsertByCloudId('goods', rg, function(g){
+            return { sellerId:g.sellerId, title:g.title||'', desc:g.desc||'', category:g.category||'',
+              quality:g.quality||'', price:Number(g.price)||0, origin:Number(g.origin)||0,
+              location:g.location||'', contact:g.contact||'', bargainable:false,
+              status:g.status||'在售', orderNo:g.orderNo||'',
+              buyerId:g.buyerId||null, soldAt:g.soldAt||null,
+              collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt };
+          });
+        });
+        synced.goods = myGoods.length;
+      }
+    }catch(e){ console.warn('[syncUserData] goods 失败', e&&e.message); }
+
+    /* 8. reviews（评价方或被评价方=该用户） */
+    try{
+      var reviews = await API.rest('reviews', {
+        select:'id,commission_id,from_user,to_user,score,content,created_at',
+        filters:{ or:'(from_user.eq.'+userId+',to_user.eq.'+userId+')' },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(reviews)){
+        reviews.forEach(function(rr){
+          var exist = all('reviews').find(r=>r.cloudId===rr.id || r.id===rr.id);
+          var rec = { commissionId:rr.commissionId, from:rr.fromUser, to:rr.toUser, score:rr.score, content:rr.content||'', ts:rr.createdAt, cloudId:rr.id };
+          if(exist) update('reviews', exist.id, rec);
+          else insert('reviews', Object.assign({ id:'cloud_'+rr.id }, rec));
+        });
+        synced.reviews = reviews.length;
+      }
+    }catch(e){ console.warn('[syncUserData] reviews 失败', e&&e.message); }
+
+    /* 9. transactions（收支方=该用户） */
+    try{
+      var txs = await API.rest('transactions', {
+        select:'id,type,ref_id,from_user,to_user,amount,balance_after,order_no,description,created_at',
+        filters:{ or:'(from_user.eq.'+userId+',to_user.eq.'+userId+')' },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(txs)){
+        txs.forEach(function(rt){
+          var exist = all('transactions').find(t=>t.cloudId===rt.id || t.id===rt.id);
+          var rec = { type:rt.type, refId:rt.refId||null, from:rt.fromUser, to:rt.toUser, amount:Number(rt.amount)||0, balanceAfter:Number(rt.balanceAfter)||0, orderNo:rt.orderNo||'', desc:rt.description||'', ts:rt.createdAt, cloudId:rt.id };
+          if(exist) update('transactions', exist.id, rec);
+          else insert('transactions', Object.assign({ id:'cloud_'+rt.id }, rec));
+        });
+        synced.transactions = txs.length;
+      }
+    }catch(e){ console.warn('[syncUserData] transactions 失败', e&&e.message); }
+
+    save();
+    console.log('[syncUserData] 同步完成', synced);
+    return synced;
+  }
+
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud };
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData };
 })();
 Store.load();

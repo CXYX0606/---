@@ -353,6 +353,38 @@ window.API = (function () {
   /* 是否在线模式 */
   function isOnline(){ var c=cfg(); return !!(c.supabaseUrl && c.restBase && window.Sess && Sess.mode!=='degraded'); }
 
+  /* ============ PostgREST RPC 调用 ============ */
+  async function rpc(fn, params){
+    var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
+    var url = c.restBase.replace(/\/+$/,'')+'/rpc/'+fn;
+    var token = window.Sess&&Sess.accessToken ? Sess.accessToken : c.supabaseAnonKey;
+    var res = await fetchWithRetry(url, {
+      method:'POST',
+      headers:{ apikey:c.supabaseAnonKey, Authorization:'Bearer '+token, 'Content-Type':'application/json' },
+      body: JSON.stringify(params||{})
+    });
+    var data = await res.json().catch(function(){ return null; });
+    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||'RPC调用失败', res.status);
+    return mapDto(data);
+  }
+
+  /* ============ 多设备会话管理 ============ */
+  /* 拉取当前用户的活跃会话列表（多设备登录记录） */
+  function sessions(){
+    return rest('sessions', {
+      select:'id,user_id,expires_at,revoked,ip,user_agent,created_at,last_used_at',
+      filters:{ revoked:'eq.false' },
+      order:'created_at.desc', noCache:true
+    });
+  }
+  /* 吊销会话：sessionId 省略则吊销该用户全部其他会话（踢出其他设备） */
+  function revokeSession(sessionId){
+    if(!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED','请先登录',401);
+    var params = { p_user: Sess.user.id };
+    if(sessionId) params.p_session_id = sessionId;
+    return rpc('revoke_session', params);
+  }
+
   /* ============ 会话相关 ============ */
   function login(sid, password) {
     return request({ path: '/api/auth/login', method: 'POST', body: { sid: sid, password: password }, auth: false });
@@ -406,6 +438,9 @@ window.API = (function () {
     logout: logout,
     health: health,
     me: me,
+    rpc: rpc,
+    sessions: sessions,
+    revokeSession: revokeSession,
     invalidate: invalidate,
     mapDto: mapDto,
     apiError: apiError,

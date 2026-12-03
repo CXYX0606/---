@@ -59,6 +59,8 @@ window.S = (function(){
           upsertUser(data.user);
           if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
           Store.setSession(data.user.id);
+          /* 多设备互通：登录后全量同步该用户个人数据（通知/收藏/关注/我的帖子委托闲置等），fire-and-forget 不阻塞跳转 */
+          if(window.Store && Store.syncUserData){ Store.syncUserData(data.user.id).catch(e=>console.warn('[login]用户数据同步失败',e&&e.message)); }
           return {ok:true, user:Store.find('users', data.user.id)};
         }catch(e){
           /* 401/网络异常：若本地有该账号缓存，降级用本地校验；否则返回错误 */
@@ -88,6 +90,8 @@ window.S = (function(){
           if(window.Sess) Sess.set({ user:data.user, accessToken:data.accessToken, refreshToken:data.refreshToken, expiresIn:data.expiresIn });
           Store.setSession(data.user.id);
           Store.audit('注册','新用户 '+info.sid, data.user.id);
+          /* 多设备互通：注册后同步用户数据 */
+          if(window.Store && Store.syncUserData){ Store.syncUserData(data.user.id).catch(e=>console.warn('[register]用户数据同步失败',e&&e.message)); }
           return {ok:true, user:Store.find('users', data.user.id)};
         }catch(e){
           if(e && e.status) return {ok:false,msg:e.message||('注册失败（'+e.code+'）')};

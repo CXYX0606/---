@@ -22,11 +22,14 @@
         showDegradedBanner('服务暂不可用，当前为只读降级模式');
         if(window.Sess) Sess.patch({mode:'degraded'});
       }
-      /* 会话恢复：若 Sess 有快照但 Store 无对应用户，尝试拉 me */
+      /* 会话恢复 + 多设备互通：从云端全量同步该用户个人数据，使本机数据与云端一致 */
       if(window.Sess && Sess.isLogin() && Sess.user){
-        const local = Store.find('users', Sess.user.id);
-        if(!local && window.API){
-          try{ const profile = await API.me(); if(profile){ /* upsert 进 Store */ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
+        if(window.Store && Store.syncUserData){
+          /* 全量同步个人数据（通知/收藏/关注/钱包/我的帖子委托闲置等），完成后重渲染 */
+          Store.syncUserData(Sess.user.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[session]用户数据同步失败', e&&e.message); });
+        } else if(!Store.find('users', Sess.user.id) && window.API){
+          /* 降级：无 syncUserData 时仅拉 me */
+          try{ const profile = await API.me(); if(profile){ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
         }
       }
       /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
@@ -41,8 +44,9 @@
     app.parentNode.insertBefore(bar, app);
   }
 
-  /* ============ 未读轮询：页面可见时每 30s ============ */
-  let _pollTimer=null;
+  /* ============ 未读轮询 + 增量数据同步：页面可见时每 30s 轮询，每 2min 全量同步 ============ */
+  let _pollTimer=null, _lastSyncAt=0;
+  const SYNC_INTERVAL = 2*60*1000; /* 多设备互通：每 2 分钟从云端同步一次该用户数据 */
   function startUnreadPolling(){
     if(_pollTimer) return;
     const tick=()=>{
@@ -55,9 +59,17 @@
         if(dot){ dot.textContent = c>99?'99+':c; if(!c) dot.remove(); }
         else if(c){ const bell=document.getElementById('bell'); if(bell){ const d=document.createElement('span'); d.className='dot'; d.textContent=c>99?'99+':c; bell.appendChild(d); } }
       }catch(e){ /* ignore */ }
+      /* 多设备互通：节流全量同步该用户数据，使本机数据与云端/其他设备保持一致 */
+      const nowTs=Date.now();
+      if(nowTs - _lastSyncAt >= SYNC_INTERVAL){
+        _lastSyncAt = nowTs;
+        if(window.Store && Store.syncUserData){
+          Store.syncUserData(u.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[poll]数据同步失败', e&&e.message); });
+        }
+      }
     };
     _pollTimer=setInterval(tick, (window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.pollInterval)||30000);
-    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tick(); });
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ _lastSyncAt=0; tick(); } /* 切回前台立即同步一次 */ });
   }
 
   // 根路径：默认进入论坛
@@ -110,6 +122,7 @@
   Router.on('/mine/goods/:tab', requireLogin(MinePage.myGoods));
   Router.on('/mine/wallet', requireLogin(MinePage.wallet));
   Router.on('/mine/credit', requireLogin(MinePage.credit));
+  Router.on('/mine/devices', requireLogin(MinePage.devices));
   Router.on('/mine/about', requireLogin(MinePage.about));
 
   // 他人主页、通知、搜索
