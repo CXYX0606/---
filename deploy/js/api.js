@@ -384,6 +384,19 @@ window.API = (function () {
     if(sessionId) params.p_session_id = sessionId;
     return rpc('revoke_session', params);
   }
+  /* 检查当前 session 是否已被吊销（被其他设备踢出），返回 true 表示已被踢出 */
+  async function checkSessionRevoked(){
+    if(!window.Sess || !Sess.sessionId) return false;
+    try{
+      var rows = await rest('sessions', {
+        select:'id,revoked',
+        filters:{ id:'eq.'+Sess.sessionId },
+        noCache:true
+      });
+      var s = Array.isArray(rows)?rows[0]:rows;
+      return !!(s && s.revoked);
+    }catch(e){ return false; /* 查询失败不强制登出，避免误伤 */ }
+  }
 
   /* ============ 会话相关 ============ */
   function login(sid, password) {
@@ -441,6 +454,7 @@ window.API = (function () {
     rpc: rpc,
     sessions: sessions,
     revokeSession: revokeSession,
+    checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,
     apiError: apiError,

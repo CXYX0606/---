@@ -61,6 +61,12 @@ window.S = (function(){
           Store.setSession(data.user.id);
           /* 多设备互通：登录后全量同步该用户个人数据（通知/收藏/关注/我的帖子委托闲置等），fire-and-forget 不阻塞跳转 */
           if(window.Store && Store.syncUserData){ Store.syncUserData(data.user.id).catch(e=>console.warn('[login]用户数据同步失败',e&&e.message)); }
+          /* 多设备会话：查最新 session 记录存 sessionId，用于被踢出检测 */
+          if(window.API && API.isOnline && API.isOnline()){
+            API.rest('sessions', { select:'id,revoked', order:'created_at.desc', limit:1, noCache:true })
+              .then(function(rows){ var s=Array.isArray(rows)?rows[0]:rows; if(s&&s.id&&!s.revoked && window.Sess){ Sess.patch({sessionId:s.id}); } })
+              .catch(function(e){ console.warn('[login]session记录获取失败',e&&e.message); });
+          }
           return {ok:true, user:Store.find('users', data.user.id)};
         }catch(e){
           /* 401/网络异常：若本地有该账号缓存，降级用本地校验；否则返回错误 */
@@ -92,6 +98,12 @@ window.S = (function(){
           Store.audit('注册','新用户 '+info.sid, data.user.id);
           /* 多设备互通：注册后同步用户数据 */
           if(window.Store && Store.syncUserData){ Store.syncUserData(data.user.id).catch(e=>console.warn('[register]用户数据同步失败',e&&e.message)); }
+          /* 多设备会话：查最新 session 记录存 sessionId */
+          if(window.API && API.isOnline && API.isOnline()){
+            API.rest('sessions', { select:'id,revoked', order:'created_at.desc', limit:1, noCache:true })
+              .then(function(rows){ var s=Array.isArray(rows)?rows[0]:rows; if(s&&s.id&&!s.revoked && window.Sess){ Sess.patch({sessionId:s.id}); } })
+              .catch(function(e){ console.warn('[register]session记录获取失败',e&&e.message); });
+          }
           return {ok:true, user:Store.find('users', data.user.id)};
         }catch(e){
           if(e && e.status) return {ok:false,msg:e.message||('注册失败（'+e.code+'）')};

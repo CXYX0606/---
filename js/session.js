@@ -11,7 +11,8 @@ window.Sess = (function () {
     expiresAt: 0,
     unreadCount: 0,
     mode: 'online',
-    lastLoginAt: null
+    lastLoginAt: null,
+    sessionId: null
   };
 
   function readRaw() {
@@ -33,6 +34,7 @@ window.Sess = (function () {
     Sess.unreadCount = Number(snapshot.unreadCount) || 0;
     Sess.lastLoginAt = Number(snapshot.lastLoginAt) || null;
     Sess.mode = snapshot.mode || 'online';
+    Sess.sessionId = snapshot.sessionId || null;
   }
 
   function persist() {
@@ -44,7 +46,8 @@ window.Sess = (function () {
         expiresAt: Sess.expiresAt,
         unreadCount: Sess.unreadCount,
         lastLoginAt: Sess.lastLoginAt,
-        mode: Sess.mode
+        mode: Sess.mode,
+        sessionId: Sess.sessionId
       }));
     } catch (e) {
       /* 存储超限时忽略，保持内存态可用 */
@@ -60,6 +63,7 @@ window.Sess = (function () {
     Sess.expiresAt = data.expiresAt || (Date.now() + expiresIn * 1000 - 30000);
     Sess.lastLoginAt = Date.now();
     Sess.mode = 'online';
+    Sess.sessionId = data.sessionId || null;
     persist();
     return Sess;
   };
@@ -72,6 +76,7 @@ window.Sess = (function () {
     if (patch.expiresAt !== undefined) Sess.expiresAt = Number(patch.expiresAt) || 0;
     if (patch.unreadCount !== undefined) Sess.unreadCount = Number(patch.unreadCount) || 0;
     if (patch.mode !== undefined) Sess.mode = patch.mode;
+    if (patch.sessionId !== undefined) Sess.sessionId = patch.sessionId;
     persist();
     return Sess;
   };
@@ -84,6 +89,7 @@ window.Sess = (function () {
     Sess.unreadCount = 0;
     Sess.lastLoginAt = null;
     Sess.mode = 'online';
+    Sess.sessionId = null;
     try {
       localStorage.removeItem(KEY);
       localStorage.removeItem(LEGACY_KEY);

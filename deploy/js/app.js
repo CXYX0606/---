@@ -24,12 +24,16 @@
       }
       /* 会话恢复 + 多设备互通：从云端全量同步该用户个人数据，使本机数据与云端一致 */
       if(window.Sess && Sess.isLogin() && Sess.user){
-        if(window.Store && Store.syncUserData){
-          /* 全量同步个人数据（通知/收藏/关注/钱包/我的帖子委托闲置等），完成后重渲染 */
-          Store.syncUserData(Sess.user.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[session]用户数据同步失败', e&&e.message); });
-        } else if(!Store.find('users', Sess.user.id) && window.API){
-          /* 降级：无 syncUserData 时仅拉 me */
-          try{ const profile = await API.me(); if(profile){ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
+        /* 先检查本机是否已被其他设备踢出，是则强制登出，不再同步 */
+        await checkKicked();
+        if(window.Sess && Sess.isLogin() && Sess.user){
+          if(window.Store && Store.syncUserData){
+            /* 全量同步个人数据（通知/收藏/关注/钱包/我的帖子委托闲置等），完成后重渲染 */
+            Store.syncUserData(Sess.user.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[session]用户数据同步失败', e&&e.message); });
+          } else if(!Store.find('users', Sess.user.id) && window.API){
+            /* 降级：无 syncUserData 时仅拉 me */
+            try{ const profile = await API.me(); if(profile){ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
+          }
         }
       }
       /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
@@ -44,6 +48,24 @@
     app.parentNode.insertBefore(bar, app);
   }
 
+  /* ============ 被踢出检测：本机会话被其他设备吊销时强制登出 ============ */
+  let _kickedChecking = false;
+  async function checkKicked(){
+    if(_kickedChecking) return;
+    if(!window.Sess || !Sess.isLogin() || !window.API || !API.checkSessionRevoked) return;
+    _kickedChecking = true;
+    try{
+      const revoked = await API.checkSessionRevoked();
+      if(revoked){
+        console.warn('[session] 本机会话已被其他设备踢出，强制登出');
+        if(window.S) S.Auth.logout();
+        if(window.U) U.toast('你的账号在其他设备登录，本机已退出');
+        if(window.Router) Router.go('/login');
+      }
+    }catch(e){ /* 忽略，避免误登出 */ }
+    finally{ _kickedChecking = false; }
+  }
+
   /* ============ 未读轮询 + 增量数据同步：页面可见时每 30s 轮询，每 2min 全量同步 ============ */
   let _pollTimer=null, _lastSyncAt=0;
   const SYNC_INTERVAL = 2*60*1000; /* 多设备互通：每 2 分钟从云端同步一次该用户数据 */
@@ -52,6 +74,8 @@
     const tick=()=>{
       if(document.hidden) return;
       const u=cur(); if(!u) return;
+      /* 被踢出检测：每次轮询检查本机会话是否被其他设备吊销 */
+      checkKicked();
       try{
         const c=S.Notif.unreadCount(u.id);
         if(window.Sess) Sess.patch({unreadCount:c});
