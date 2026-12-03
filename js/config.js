@@ -21,7 +21,7 @@
       cloudbaseUrl: '',
       cloudbaseKey: '',
       // 腾讯云自建后端基址（次优先；留空则降级到 Supabase）
-      txcApiBase: 'https://campushub-txc.cbt.api.tcloudbasegateway.com/api',
+      txcApiBase: '',
       // Supabase 兼容字段（最后回滚兜底）
       supabaseUrl: 'https://khgzgdceshssmhjokdea.supabase.co',
       supabaseAnonKey: 'sb_publishable_3GO4NK5Im5nIXKKbOzD2rw_n79cOzpi'

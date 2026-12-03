@@ -31,7 +31,7 @@
       cloudbaseUrl: '',
       cloudbaseKey: '',
       // 腾讯云自建后端基址（次优先；留空则降级到 Supabase）
-      txcApiBase: 'https://campushub-txc.cbt.api.tcloudbasegateway.com/api',
+      txcApiBase: '',
       // Supabase 兼容字段（最后回滚兜底）
 >>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
       supabaseUrl: 'https://khgzgdceshssmhjokdea.supabase.co',
