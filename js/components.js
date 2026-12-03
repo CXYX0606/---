@@ -120,10 +120,10 @@ window.Components = (function(){
     const u=me();
     if(!u){ U.toast('请先登录后使用 AI 助手'); Router.go('/login'); return; }
     aiSession = loadAiSession(u.id);
-    if(!aiSession.length){ aiSession.push({role:'bot',text: AI.isConfigured()?'你好！我是校园帮 AI 助手（已接入盘古大模型）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～':'你好！我是校园帮 AI 助手（演示版）。可以问我校园问题，或用自然语言描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
+    if(!aiSession.length){ aiSession.push({role:'bot',text: AI.isConfigured()?'你好！我是校园帮 AI 助手，可以问我校园问题，或用一句话描述需求帮你筛选委托。试试上方快捷问题～':'你好！我是校园帮助手，校园问题、找委托、写文案都可以交给我。试试上方的快捷问题～'}); saveAiSession(u.id,aiSession); }
     const panel=document.createElement('div'); panel.id='ai-panel'; if(aiMax) panel.classList.add('max');
     panel.innerHTML=`<div class="ai-head">
-        <b>AI 助手 <span class="muted" style="font-size:11px">${AI.isConfigured()?'盘古大模型':'演示版·可接入盘古大模型'}</span></b>
+        <b>AI 助手 <span class="muted" style="font-size:11px">${AI.isConfigured()?'盘古大模型':'校园知识库'}</span></b>
         <span class="ai-head-btns">
           <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">清空</span>
           <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'缩小':'放大'}</span>
