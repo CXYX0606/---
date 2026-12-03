@@ -220,10 +220,21 @@ window.MinePage = (function(){
       <div class="card card-pad"><b>收支明细（${txs.length}）</b>${txs.length?txs.map(t=>`<div class="tx-item"><div><b>${U.esc(t.type)}</b><div class="muted">${U.fmtTime(t.ts)} · ${U.esc(t.desc)}</div></div><span style="color:${t.from===u.id?'var(--danger)':'var(--success)'};font-weight:600">${t.from===u.id?'-':'+'}${U.money(t.amount)}</span></div>`).join(''):'<div class="muted">暂无交易</div>'}</div>
     </div>`; }
 
-  function notifications(){ const u=me(); const ns=S.Notif.list(u.id);
+  let _notifType='all';
+  const NOTIF_CATS=[['all','全部'],['点赞','点赞'],['评论','评论'],['关注','关注'],['委托','委托'],['闲置','闲置']];
+  function _filterNotif(ns,cat){
+    if(cat==='all') return ns;
+    if(cat==='评论') return ns.filter(n=>n.type==='评论'||n.type==='回复');
+    if(cat==='委托') return ns.filter(n=>n.type==='接单申请'||n.type==='接单'||n.type==='订单状态');
+    if(cat==='闲置') return ns.filter(n=>n.type==='闲置预订'||n.type==='闲置售出');
+    return ns.filter(n=>n.type===cat);
+  }
+  function notifications(){ const u=me(); const ns=_filterNotif(S.Notif.list(u.id),_notifType);
     return `${Components.navbar('消息通知',{back:true,right:'<button class="btn btn-sm btn-line" onclick="MinePage._readAll()">全部已读</button>'})}<div class="page">
+      <div class="filter-bar">${NOTIF_CATS.map(c=>`<span class="f ${_notifType===c[0]?'active':''}" onclick="MinePage._setNotifType('${c[0]}')">${c[1]}</span>`).join('')}</div>
       ${ns.length?ns.map(n=>`<div class="card row ${n.read?'':'notif-unread'}" onclick="MinePage._openNotif('${n.id}','${n.refType}','${n.refId}')"><div class="grow"><b>${U.esc(n.type)}</b> ${n.read?'':'<span class="tag tag-red">未读</span>'}<div class="muted">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div></div>`).join(''):Components.empty('🔔','暂无通知')}
     </div>`; }
+  function _setNotifType(t){ _notifType=t; Router.go('/notifications'); }
   function _readAll(){ S.Notif.readAll(me().id); U.toastSuccess('已全部已读'); Router.go('/notifications'); }
   function _openNotif(id,refType,refId){ S.Notif.read(id);
     if(refType==='post') Router.go('/forum/'+refId); else if(refType==='commission') Router.go('/commission/'+refId);
