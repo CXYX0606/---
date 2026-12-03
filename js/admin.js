@@ -292,8 +292,8 @@ window.Admin = (function(){
       ${u.realNameStatus==='待审核'?`<div class="mt8"><input id="rn_reject_reason" placeholder="驳回原因（驳回时必填）" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px"></div>`:''}
     `, buttons: u.realNameStatus==='待审核'?[
       {text:'取消',cls:'btn-line'},
-      {text:'驳回',cls:'btn-danger',handler:()=>{ const reason=document.getElementById('rn_reject_reason').value.trim(); if(!reason){ U.toastError('驳回必须填写原因'); return false; } const r=S.Admin.realNameAudit(userId,false,reason,me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已驳回'); show('realname'); }},
-      {text:'通过',handler:()=>{ const r=S.Admin.realNameAudit(userId,true,'',me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已通过'); show('realname'); }}
+      {text:'驳回',cls:'btn-danger',handler:async()=>{ const reason=document.getElementById('rn_reject_reason').value.trim(); if(!reason){ U.toastError('驳回必须填写原因'); return false; } const r=await S.Admin.realNameAudit(userId,false,reason,me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已驳回'); show('realname'); }},
+      {text:'通过',handler:async()=>{ const r=await S.Admin.realNameAudit(userId,true,'',me()?me().id:null); if(!r.ok){ U.toastError(r.msg); return false; } U.toastSuccess('已通过'); show('realname'); }}
     ]:[{text:'关闭',cls:'btn-line'}] });
   }
 

@@ -1,0 +1,22 @@
+-- 004 回滚：删除索引、约束、触发器
+drop trigger if exists trg_likes_count_ins on likes;
+drop trigger if exists trg_likes_count_del on likes;
+drop trigger if exists trg_collections_count_ins on collections;
+drop trigger if exists trg_collections_count_del on collections;
+drop trigger if exists trg_comments_count_ins on comments;
+drop trigger if exists trg_comments_count_del on comments;
+drop trigger if exists trg_audit_immutable on audit_logs;
+drop function if exists trg_likes_count();
+drop function if exists trg_collections_count();
+drop function if exists trg_comments_count();
+drop function if exists forbid_audit_mutation();
+drop index if exists uq_likes_user_target;
+drop index if exists uq_collections_user_target;
+drop index if exists uq_follows_pair;
+drop index if exists uq_bids_commission_user;
+drop index if exists uq_bids_commission_selected;
+drop index if exists uq_wants_goods_user_pending;
+drop index if exists uq_reviews_commission_from;
+drop index if exists uq_transactions_order;
+drop index if exists uq_commissions_order_no;
+drop index if exists uq_goods_order_no;

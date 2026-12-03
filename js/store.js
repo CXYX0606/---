@@ -448,7 +448,20 @@ window.Store = (function(){
   }
 
   async function syncFromCloud(){
+<<<<<<< HEAD
     if(!window.API || !API.isOnline()) return;
+=======
+    if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0};
+    var stats = {newPosts:0, newComms:0, newGoods:0};
+    var ensureUser = function(uid, college){
+      if(uid && !find('users', uid)){
+        insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
+          avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
+          verified:false, credit:80, bio:'', banned:false, isAdmin:false,
+          follows:[], fans:[], createdAt:Date.now() });
+      }
+    };
+>>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     try{
       /* 拉帖子（upsert：云端更新会覆盖本地） */
       const posts = await API.rest('posts', {
@@ -468,6 +481,7 @@ window.Store = (function(){
               createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null
             };
           });
+          stats.newPosts++;
         });
       }
       /* 拉委托（upsert） */
@@ -488,6 +502,7 @@ window.Store = (function(){
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt
             };
           });
+          stats.newComms++;
         });
       }
       /* 拉闲置（upsert） */
@@ -509,10 +524,12 @@ window.Store = (function(){
               collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt
             };
           });
+          stats.newGoods++;
         });
       }
       save();
-    }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); }
+      return stats;
+    }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); return stats; }
   }
 
   /* ============ 用户个人数据全量同步（多设备互通核心） ============

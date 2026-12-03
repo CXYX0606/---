@@ -27,7 +27,7 @@ window.S = (function(){
   }
 
   /* ============ Auth（双模式：API 优先 + localStorage 降级） ============ */
-  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
   /* 在线登录成功后，把用户 upsert 进 Store 作为缓存，业务方法无需改动 */
   function upsertUser(u){
     if(!u||!u.id) return;
@@ -35,10 +35,11 @@ window.S = (function(){
     const norm = {
       id:u.id, name:u.name||u.sid||'用户', sid:u.sid||'', password:'',
       class:u.class||u.className||'', phone:u.phone||'', avatar:u.avatar||u.avatarUrl||U.placeholder((u.name||'?').slice(0,1),64,64),
-      college:u.college||u.collegeId||'col1', verified:!!u.verified || u.realNameStatus==='已通过', credit:u.credit||80, bio:u.bio||'',
+      college:u.college||u.collegeId||'col1', verified:!!(u.verified || (ex&&ex.verified)), credit:u.credit||80, bio:u.bio||'',
       banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
-      realNameStatus:u.realNameStatus || (u.verified ? '已通过' : '未提交'),
-      idCardType:u.idCardType||'', idCardNo:u.idCardNo||'',
+      /* 实名状态：云端有值用云端，否则保留本地审核结果，最后才用默认 */
+      realNameStatus:u.realNameStatus || (ex&&ex.realNameStatus) || (u.verified ? '已通过' : '未提交'),
+      idCardType:u.idCardType || (ex&&ex.idCardType) || '', idCardNo:u.idCardNo || (ex&&ex.idCardNo) || '',
       follows:u.follows||[], fans:u.fans||[], balance:u.balance, frozen:u.frozen||0,
       createdAt:u.createdAt||Date.now()
     };
@@ -129,6 +130,34 @@ window.S = (function(){
       /* 立即清本地，UI 即时响应（不等网络请求） */
       if(window.Sess) Sess.clear();
       Store.clearSession();
+    },
+    async changePassword(oldPassword, newPassword){
+      if(!oldPassword || !newPassword) return {ok:false,msg:'请输入旧密码和新密码'};
+      if(newPassword.length<6) return {ok:false,msg:'新密码至少 6 位'};
+      if(oldPassword===newPassword) return {ok:false,msg:'新密码不能与旧密码相同'};
+      const u = this.current();
+      if(!u) return {ok:false,msg:'未登录'};
+      /* 在线模式：走后端 */
+      if(AUTH_ONLINE()){
+        try{
+          await API.changePassword(oldPassword, newPassword);
+          /* 同步更新本地缓存密码 */
+          const local = Store.find('users', u.id);
+          if(local) Store.update('users', u.id, { password: newPassword });
+          Store.audit('修改密码','sid='+u.sid, u.id);
+          return {ok:true};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||'修改密码失败'};
+          /* 网络异常：走本地降级 */
+        }
+      }
+      /* 降级模式：本地校验旧密码 + 更新 */
+      const local = Store.find('users', u.id);
+      if(!local) return {ok:false,msg:'用户不存在'};
+      if(local.password && local.password!==oldPassword) return {ok:false,msg:'旧密码错误'};
+      Store.update('users', u.id, { password: newPassword });
+      Store.audit('修改密码','sid='+u.sid, u.id);
+      return {ok:true};
     },
     current(){
       /* 优先在线会话快照 */
@@ -759,11 +788,32 @@ window.S = (function(){
         realNameSubmitAt:u.realNameSubmitAt, realNameAuditAt:u.realNameAuditAt,
         realNameAuditor:u.realNameAuditor, realNameRejectReason:u.realNameRejectReason };
     },
-    /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因） */
-    realNameAudit(userId, pass, reason, operator){
+    /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因）。admin 接口只走 txc-backend，没配则本地降级 */
+    async realNameAudit(userId, pass, reason, operator){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
       if(u.realNameStatus!=='待审核') return {ok:false,msg:'该用户不在待审核状态'};
       if(!pass && !reason) return {ok:false,msg:'驳回必须填写原因'};
+      /* 在线模式：admin REST 只存在于 txc-backend，CloudBase/Supabase 托管无自建 admin 接口 */
+      const ADMIN_API = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.txcApiBase);
+      if(ADMIN_API){
+        try{
+          if(pass) await API.adminRealNameApprove(userId);
+          else await API.adminRealNameReject(userId, reason||'');
+          /* 同步更新本地缓存 */
+          Store.update('users',userId,{
+            realNameStatus: pass?'已通过':'已驳回',
+            realNameAuditAt:Date.now(), realNameAuditor:operator||null,
+            realNameRejectReason: pass?'':(reason||''),
+            verified: !!pass
+          });
+          Store.audit('实名审核', (pass?'通过':'驳回')+' 用户 '+userId+(pass?'':'，原因：'+reason), operator||null);
+          return {ok:true};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||'审核失败'};
+          /* 网络异常：走本地降级 */
+        }
+      }
+      /* 降级模式：本地审核 */
       Store.update('users',userId,{
         realNameStatus: pass?'已通过':'已驳回',
         realNameAuditAt:Date.now(), realNameAuditor:operator||null,

@@ -4,7 +4,7 @@ window.AuthPage = (function(){
 
   function login(){
     if(S.Auth.current()){ Router.go('/forum'); return Components.loadingState(); }
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     return `<div class="navbar"><div class="back"></div><div class="title">校园帮 · 登录</div><div class="right"></div></div>
     <div class="page">
       <div style="text-align:center;padding:20px 0">
@@ -38,7 +38,7 @@ window.AuthPage = (function(){
   }
 
   function register(){
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     return `${Components.navbar('注册',{back:true})}
     <div class="page">
       <div class="card card-pad">

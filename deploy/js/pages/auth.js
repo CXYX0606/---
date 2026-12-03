@@ -4,7 +4,11 @@ window.AuthPage = (function(){
 
   function login(){
     if(S.Auth.current()){ Router.go('/forum'); return Components.loadingState(); }
+<<<<<<< HEAD
     const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+=======
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
+>>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     return `<div class="navbar"><div class="back"></div><div class="title">校园帮 · 登录</div><div class="right"></div></div>
     <div class="page">
       <div style="text-align:center;padding:20px 0">
@@ -38,7 +42,11 @@ window.AuthPage = (function(){
   }
 
   function register(){
+<<<<<<< HEAD
     const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+=======
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
+>>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
     return `${Components.navbar('注册',{back:true})}
     <div class="page">
       <div class="card card-pad">

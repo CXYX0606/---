@@ -58,6 +58,7 @@ window.MinePage = (function(){
           <b>设置</b>
           <div class="mt8">
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
+            <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${(u.verified||u.realNameStatus==='已通过')?'已认证':'未认证'} ›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/devices')"><span>设备管理</span><span class="muted">多端登录 ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
@@ -100,6 +101,38 @@ window.MinePage = (function(){
     S.User.update(u.id,{name,class:cls,phone,bio});
     if(nickname && nickname!==(u.nickname||u.name)){ const r=S.User.updateNickname(u.id,nickname); if(!r.ok){ U.toastError(r.msg); return; } }
     U.toastSuccess('已保存'); Router.back(); }
+
+  /* 修改密码 */
+  function password(){ const u=me(); if(!u) return AuthPage.login();
+    return `${Components.navbar('修改密码',{back:true})}
+    <div class="page"><div class="card card-pad">
+      <div class="field"><label>旧密码</label><input id="pw_old" type="password" placeholder="当前密码" autocomplete="current-password"></div>
+      <div class="field"><label>新密码</label><input id="pw_new" type="password" placeholder="至少 6 位" autocomplete="new-password"></div>
+      <div class="field"><label>确认新密码</label><input id="pw_new2" type="password" placeholder="再次输入新密码" autocomplete="new-password" onkeydown="if(event.key==='Enter')MinePage._savePassword()"></div>
+      <button class="btn btn-block" id="pw_btn" onclick="MinePage._savePassword()">保存</button>
+      <p class="muted" style="font-size:11px;margin-top:8px">修改后需用新密码登录。在线模式下会同步到云端。</p>
+    </div></div>`;
+  }
+  async function _savePassword(){
+    const oldPwd=document.getElementById('pw_old').value;
+    const newPwd=document.getElementById('pw_new').value;
+    const newPwd2=document.getElementById('pw_new2').value;
+    if(!oldPwd||!newPwd||!newPwd2){ U.toastError('请填写完整'); return; }
+    if(newPwd.length<6){ U.toastError('新密码至少 6 位'); return; }
+    if(newPwd!==newPwd2){ U.toastError('两次新密码不一致'); return; }
+    if(oldPwd===newPwd){ U.toastError('新密码不能与旧密码相同'); return; }
+    const btn=document.getElementById('pw_btn'); if(btn){ btn.classList.add('btn-disable'); btn.textContent='保存中…'; }
+    try{
+      const r=await S.Auth.changePassword(oldPwd, newPwd);
+      if(!r.ok){ U.toastError(r.msg||'修改失败'); if(btn){ btn.classList.remove('btn-disable'); btn.textContent='保存'; } return; }
+      U.toastSuccess('密码已修改，请用新密码登录');
+      /* 修改密码后强制重新登录，清除当前会话 */
+      setTimeout(()=>{ S.Auth.logout(); Router.go('/login'); }, 1200);
+    }catch(e){
+      U.toastError((e&&e.message)||'修改失败');
+      if(btn){ btn.classList.remove('btn-disable'); btn.textContent='保存'; }
+    }
+  }
 
   /* 实名认证 */
   function verify(){ const u=me();
@@ -276,6 +309,7 @@ window.MinePage = (function(){
     </div>`;
   }
 
+<<<<<<< HEAD
   /* ============ 设备管理（多设备会话） ============ */
   function deviceName(ua){
     if(!ua) return '未知设备';
@@ -343,4 +377,8 @@ window.MinePage = (function(){
 
   return { mine, profile, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
     _switch, _logout, _reset, _admin, _saveProfile, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
+=======
+  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit,
+    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType };
+>>>>>>> a81ec7a (feat: 前端切 txc 模式适配 + 纳入 txc-backend 后端工程 + deploy 部署目录)
 })();
