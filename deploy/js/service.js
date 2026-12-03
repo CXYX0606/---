@@ -122,9 +122,11 @@ window.S = (function(){
       return {ok:true,user:u};
     },
     async logout(){
+      /* fire-and-forget 通知后端吊销 token（不阻塞 UI），用当前 token */
       if(AUTH_ONLINE() && window.Sess && Sess.refreshToken){
-        try{ await API.logout(); }catch(e){ /* 忽略登出失败 */ }
+        try{ API.logout().catch(function(){}); }catch(e){ /* 忽略登出失败 */ }
       }
+      /* 立即清本地，UI 即时响应（不等网络请求） */
       if(window.Sess) Sess.clear();
       Store.clearSession();
     },
