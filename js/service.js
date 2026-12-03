@@ -290,7 +290,7 @@ window.S = (function(){
       }
       else { p.likes.push(userId); Store.insert('likes',{id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()});
         notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId);
-        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&eG.message));
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&e.message));
       }
       Store.save(); return {ok:true};
     },
@@ -303,13 +303,6 @@ window.S = (function(){
       else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()});
         if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('collections',{postId:p.cloudId,userId}).catch(e=>console.warn('[collect]云端失败',e&&e.message));
       }
-      Store.save(); return {ok:true};
-    },
-    collect(postId, userId){
-      const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      const p=Store.find('posts',postId); if(!p) return {ok:false};
-      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id); }
-      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()}); }
       Store.save(); return {ok:true};
     },
     report(postId, userId, reason){
