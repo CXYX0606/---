@@ -4,6 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>校园帮 CampusHub · 功能介绍</title>
+<meta name="description" content="校园帮 CampusHub 功能介绍：论坛·委托·闲置·AI 助手一体化校园平台，双模式运行（离线 localStorage / 在线 Supabase），支持多设备会话同步与实名认证多端同步。">
+<meta name="keywords" content="校园帮,CampusHub,功能介绍,校园论坛,任务委托,闲置交易,AI助手,Supabase">
+<meta name="author" content="筑梦创新队">
+<meta name="theme-color" content="#7b61ff">
+<link rel="canonical" href="https://cxyx0606.github.io/---/intro.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%237b61ff'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='white'%3E🎓%3C/text%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="校园帮 CampusHub · 功能介绍">
+<meta property="og:description" content="论坛·委托·闲置·AI 助手一体化校园平台">
+<meta property="og:url" content="https://cxyx0606.github.io/---/intro.html">
 <style>
   :root{--primary:#7b61ff;--primary-dark:#6b55e0;--bg:#f7f6f9;--card:#fff;--text:#222;--sub:#666;}
   *{box-sizing:border-box;margin:0;padding:0;}
@@ -94,8 +104,8 @@
 const SLIDES = [
   {
     tag:"开篇", title:"校园帮 CampusHub",
-    lead:"校园内「问答论坛 + 任务委托 + 闲置出物 + AI 助手」一体化平台。零依赖单页应用，双击即运行。",
-    points:["四大前台模块 + 后台管理 + AI 助手","原生 HTML/CSS/JS，localStorage 持久化","浅紫米白主题，移动端友好","双模式：API 优先 / 离线降级"],
+    lead:"校园内「问答论坛 + 任务委托 + 闲置出物 + AI 助手」一体化平台。一套前端，双模式运行。",
+    points:["四大前台模块 + 后台管理 + AI 助手","双模式：离线 localStorage / 在线 Supabase 自动切换","多设备会话同步 + 实名认证多端同步","浅紫米白主题，移动端友好，零依赖双击即运行"],
     icon:"🎓", floats:["📚","🤝","🏷️","🤖"], full:true,
     caption:"校园帮——一个为校园生活而生的全能平台"
   },
@@ -121,11 +131,11 @@ const SLIDES = [
     caption:"闲置——让闲置物品流转起来"
   },
   {
-    tag:"模块四 · 我的", title:"个人中心",
-    lead:"个人主页、实名认证、关注粉丝、钱包明细、设置一应俱全。",
-    points:["个人主页：实名信息与认证状态","关注/粉丝/点赞/讨论/委托/收藏/闲置入口","钱包余额与收支明细","他人主页手机号学号脱敏显示"],
+    tag:"模块四 · 我的", title:"个人中心 · 多端同步",
+    lead:"个人主页、实名认证、关注粉丝、钱包明细、会话管理一应俱全，多设备状态云端同步。",
+    points:["个人主页：实名信息与认证状态（多端同步）","关注/粉丝/点赞/讨论/委托/收藏/闲置入口","钱包余额与收支明细","多设备会话管理：查看与吊销其他设备登录态"],
     icon:"👤", floats:["💼","👥","💳","⚙️"],
-    caption:"我的——你的校园数字身份"
+    caption:"我的——你的校园数字身份，多端一致"
   },
   {
     tag:"AI 助手", title:"AI 智能助手",
@@ -150,7 +160,7 @@ const SLIDES = [
   },
   {
     tag:"演示", title:"3 分钟演示脚本",
-    lead:"双击 index.html 即可开始；后台双击 admin.html，账号 admin / admin123。",
+    lead:"双击 index.html 即可开始；后台双击 admin.html，账号 admin / admin123。在线版：cxyx0606.github.io/---/",
     points:["登录页点「张明」一键登录体验前台","AI 助手输入「周五下午找人取快递，10 块以内」","委托全流程：发布→接单→进行→验收→互评","闲置全流程：发布→预订→接受→支付→售出"],
     icon:"🎬", floats:["▶️","⏱️","✅","🎓"], full:true,
     caption:"感谢观看——校园帮，让校园生活更简单"

@@ -12,11 +12,25 @@
 
 # 工具临时目录
 .arts/
+.codeartsdoer/
+
+# 安全审计临时输出
+.security/
+
+# Supabase 本地临时
+supabase/.temp/
+
+# 环境与密钥（严禁入库）
+.env
+.env.*
+*.local
 
 # 系统与编辑器缓存
 .DS_Store
 Thumbs.db
 node_modules/
+.vscode/
+.idea/
 
 # wrangler files
 .wrangler
