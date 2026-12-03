@@ -236,7 +236,7 @@ sync-to-github.bat
 ├── supabase/
 │   ├── config.jsonc          Supabase 项目配置
 │   ├── migrations/           数据库迁移（17 个，含 RLS / 钱包 / 会话 / 实名同步 RPC）
-│   └── functions/            Edge Functions（auth/users/health + _shared 工具）
+│   └── functions/            Edge Functions（auth-login/register/logout/change-password/users-me/health + _shared）
 ├── scripts/
 │   ├── setup.sh              一键安装脚本（macOS/Linux）
 │   ├── setup.ps1             一键安装脚本（Windows）
