@@ -308,7 +308,9 @@ window.API = (function () {
     isNotice:'is_notice', userId:'user_id', postId:'post_id', parentId:'parent_id',
     targetId:'target_id', targetType:'target_type', createdAt:'created_at', updatedAt:'updated_at',
     orderNo:'order_no', acceptedBy:'accepted_by', cancelReason:'cancel_reason', cancelBy:'cancel_by',
-    realNameStatus:'verified', idCardType:'id_card_type', idCardNo:'id_card_no',
+    realNameStatus:'real_name_status', idCardType:'id_card_type', idCardNo:'id_card_no',
+    realNameSubmitAt:'real_name_submit_at', realNameAuditAt:'real_name_audit_at',
+    realNameAuditor:'real_name_auditor', realNameRejectReason:'real_name_reject_reason',
     followerId:'follower_id', followeeId:'followee_id', verified:'verified', banned:'banned',
     collegeId:'college_id', className:'class_name', avatarUrl:'avatar_url', legacyId:'legacy_id'
   };
@@ -418,7 +420,7 @@ window.API = (function () {
   async function me() {
     if (!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED', '请先登录', 401);
     var profiles = await rest('profiles', {
-      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at',
+      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at,nickname,real_name_status,real_name_submit_at,real_name_audit_at,real_name_reject_reason,id_card_type',
       filters: { id: 'eq.' + Sess.user.id },
       noCache: true
     });

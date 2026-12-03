@@ -204,6 +204,11 @@ window.S = (function(){
         idCardType:info.idCardType, idCardNo:info.idCardNo,
         realNameStatus:'待审核', realNameSubmitAt:Date.now(), realNameRejectReason:''
       });
+      /* 推云端：多设备同步实名状态，fire-and-forget */
+      if(window.API && API.isOnline && API.isOnline()){
+        API.rpc('submit_real_name', { p_user:userId, p_id_card_type:info.idCardType, p_id_card_no:info.idCardNo })
+          .catch(function(e){ console.warn('[submitRealName]云端同步失败',e&&e.message); });
+      }
       Store.audit('提交实名','用户 '+userId+' 提交实名认证',userId);
       return {ok:true};
     }
@@ -763,6 +768,11 @@ window.S = (function(){
         realNameRejectReason: pass?'':(reason||''),
         verified: !!pass
       });
+      /* 推云端：多设备同步审核结果，fire-and-forget */
+      if(window.API && API.isOnline && API.isOnline()){
+        API.rpc('audit_real_name', { p_user:userId, p_pass:pass, p_reason:reason||'', p_operator:operator||null })
+          .catch(function(e){ console.warn('[realNameAudit]云端同步失败',e&&e.message); });
+      }
       Store.audit('实名审核', (pass?'通过':'驳回')+' 用户 '+userId+(pass?'':'，原因：'+reason), operator||null);
       return {ok:true};
     },
