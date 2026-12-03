@@ -14,7 +14,7 @@ window.Admin = (function(){
   }
 
   function loginView(){
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     return `<div class="admin-login">
       <h2 style="text-align:center;margin-bottom:6px">校园帮 · 后台管理</h2>
       <p class="muted" style="text-align:center;margin-bottom:16px">仅管理员可进入</p>
@@ -22,7 +22,7 @@ window.Admin = (function(){
         <div class="field"><label>管理员学号</label><input id="ad_sid" placeholder="管理员学号" autocomplete="username"></div>
         <div class="field"><label>密码</label><input id="ad_pwd" type="password" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')document.getElementById('ad_login').click()"></div>
         <button class="btn btn-block" id="ad_login">登录</button>
-        <p class="muted mt8" style="text-align:center">${online?'在线模式 · 管理员账号由初始化脚本创建':'离线模式 · 演示管理员 admin / admin123'}</p>
+        <p class="muted mt8" style="text-align:center">${online?'在线模式 · 管理员账号由初始化脚本创建':'演示模式 · 管理员学号 admin，密码 admin123'}</p>
         <p class="muted" style="text-align:center;font-size:12px"><a href="index.html">← 返回前台</a></p>
       </div></div>`;
   }
