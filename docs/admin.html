@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>校园帮 · 后台管理</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/pages.css">
+</head>
+<body class="admin-body">
+<div id="app"></div>
+<script>
+window.addEventListener('error', function(e){
+  var msg = (e && e.message) ? e.message : String(e);
+  if(e && e.filename) msg += ' @ ' + e.filename.split(/[\\/]/).pop() + ':' + (e.lineno||'?');
+  var d = document.getElementById('_err_bar');
+  if(!d){ d = document.createElement('div'); d.id='_err_bar'; d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#ff5c5c;color:#fff;font-size:12px;padding:6px 10px;word-break:break-all;max-height:40vh;overflow:auto;'; document.body.appendChild(d); }
+  var line = document.createElement('div'); line.textContent = '❌ ' + msg; d.appendChild(line);
+}, true);
+</script>
+<script src="js/utils.js"></script>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/session.js"></script>
+<script src="js/store.js"></script>
+<script src="js/service.js"></script>
+<script src="js/admin.js"></script>
+<script>
+/* fallback：若 admin.js 加载失败或 render 未生效，500ms 后显示兜底登录表单 */
+setTimeout(function(){
+  var app = document.getElementById('app');
+  if(app && (!app.innerHTML || app.innerHTML.trim() === '')){
+    app.innerHTML = '<div class="admin-login"><h2 style="text-align:center;margin-bottom:6px">校园帮 · 后台管理</h2><p class="muted" style="text-align:center;margin-bottom:16px">仅管理员可进入</p><div class="card card-pad" style="max-width:360px;margin:0 auto"><div class="field"><label>管理员学号</label><input id="ad_sid" placeholder="管理员学号" value="admin"></div><div class="field"><label>密码</label><input id="ad_pwd" type="password" placeholder="密码" value="admin123"></div><button class="btn btn-block" id="ad_login_fb">登录</button><p class="muted mt8" style="text-align:center">离线模式 · 演示管理员 admin / admin123</p><p class="muted" style="text-align:center;font-size:12px"><a href="index.html">← 返回前台</a></p></div></div>';
+    var btn = document.getElementById('ad_login_fb');
+    btn.onclick = async function(){
+      var sid = document.getElementById('ad_sid').value.trim();
+      var pwd = document.getElementById('ad_pwd').value;
+      if(!sid || !pwd){ alert('请输入学号和密码'); return; }
+      btn.textContent = '登录中…';
+      try{
+        var r = await S.Auth.login(sid, pwd);
+        if(r && r.ok && r.user && r.user.isAdmin){
+          if(window.Admin && Admin.render){ Admin.render(); }
+          else { location.reload(); }
+        } else {
+          alert('管理员账号或密码错误');
+          btn.textContent = '登录';
+        }
+      }catch(e){
+        alert((e && e.message) || '登录失败');
+        btn.textContent = '登录';
+      }
+    };
+  }
+}, 500);
+</script>
+</body>
+</html>

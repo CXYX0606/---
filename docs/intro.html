@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>校园帮 CampusHub · 功能介绍</title>
+<style>
+  :root{--primary:#7b61ff;--primary-dark:#6b55e0;--bg:#f7f6f9;--card:#fff;--text:#222;--sub:#666;}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:linear-gradient(135deg,#f7f6f9 0%,#efeafb 100%);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--text);overflow:hidden;
+  }
+  .stage{position:fixed;inset:0;display:flex;flex-direction:column;}
+  .topbar{
+    height:56px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 24px;background:rgba(255,255,255,.7);backdrop-filter:blur(10px);
+    border-bottom:1px solid rgba(123,97,255,.12);z-index:10;
+  }
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--primary);}
+  .brand .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#7b61ff,#a78bfa);
+    display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;}
+  .controls{display:flex;align-items:center;gap:10px;}
+  .btn{border:none;background:#fff;color:var(--primary);padding:7px 14px;border-radius:999px;
+    font-size:13px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.06);transition:.2s;}
+  .btn:hover{background:var(--primary);color:#fff;}
+  .btn.primary{background:var(--primary);color:#fff;}
+  .btn.primary:hover{background:var(--primary-dark);}
+  .slide-wrap{flex:1;position:relative;overflow:hidden;}
+  .slide{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    opacity:0;transform:translateX(40px);transition:opacity .6s,transform .6s;
+    pointer-events:none;padding:40px;
+  }
+  .slide.active{opacity:1;transform:translateX(0);pointer-events:auto;}
+  .card{
+    width:min(960px,92vw);background:var(--card);border-radius:24px;padding:48px;
+    box-shadow:0 12px 40px rgba(123,97,255,.12);display:grid;grid-template-columns:1fr 1fr;gap:40px;
+    align-items:center;
+  }
+  .slide.full .card{grid-template-columns:1fr;text-align:center;}
+  .info .tag{display:inline-block;background:#f0ecff;color:var(--primary);font-size:12px;
+    padding:4px 12px;border-radius:999px;margin-bottom:14px;}
+  .info h1{font-size:34px;line-height:1.25;margin-bottom:18px;color:#1a1a2e;}
+  .info p.lead{font-size:15px;color:var(--sub);line-height:1.7;margin-bottom:22px;}
+  .info ul{list-style:none;}
+  .info li{font-size:14px;color:#333;padding:7px 0 7px 24px;position:relative;line-height:1.55;}
+  .info li::before{content:"✦";position:absolute;left:0;top:7px;color:var(--primary);font-size:13px;}
+  .visual{
+    height:340px;border-radius:18px;background:linear-gradient(135deg,#f0ecff,#e6e0ff);
+    display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;
+  }
+  .visual .ico{font-size:120px;filter:drop-shadow(0 8px 16px rgba(123,97,255,.3));}
+  .visual .float{position:absolute;font-size:42px;animation:float 4s ease-in-out infinite;}
+  @keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-14px);}}
+  .caption{
+    position:absolute;left:0;right:0;bottom:0;padding:18px 24px;text-align:center;
+    background:linear-gradient(0deg,rgba(0,0,0,.55),transparent);color:#fff;font-size:15px;
+    min-height:60px;display:flex;align-items:center;justify-content:center;z-index:5;
+  }
+  .progress{position:absolute;top:0;left:0;height:3px;background:var(--primary);width:0;z-index:6;}
+  .dots{position:absolute;bottom:80px;left:0;right:0;display:flex;justify-content:center;gap:8px;z-index:5;}
+  .dot{width:8px;height:8px;border-radius:50%;background:rgba(123,97,255,.3);cursor:pointer;transition:.2s;}
+  .dot.active{background:var(--primary);width:24px;border-radius:4px;}
+  .hint{position:absolute;top:72px;right:24px;font-size:12px;color:var(--sub);z-index:5;
+    background:rgba(255,255,255,.7);padding:6px 12px;border-radius:999px;}
+  @media(max-width:760px){
+    .card{grid-template-columns:1fr;padding:28px;gap:24px;}
+    .visual{height:200px;}
+    .info h1{font-size:24px;}
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="topbar">
+    <div class="brand"><div class="logo">🎓</div>校园帮 CampusHub · 功能介绍</div>
+    <div class="controls">
+      <button class="btn" id="prevBtn">◀ 上一页</button>
+      <button class="btn primary" id="playBtn">⏸ 暂停</button>
+      <button class="btn" id="nextBtn">下一页 ▶</button>
+    </div>
+  </div>
+  <div class="slide-wrap" id="wrap">
+    <div class="progress" id="progress"></div>
+    <div class="dots" id="dots"></div>
+    <div class="hint">空格暂停 / ← → 翻页</div>
+  </div>
+</div>
+
+<script>
+const SLIDES = [
+  {
+    tag:"开篇", title:"校园帮 CampusHub",
+    lead:"校园内「问答论坛 + 任务委托 + 闲置出物 + AI 助手」一体化平台。零依赖单页应用，双击即运行。",
+    points:["四大前台模块 + 后台管理 + AI 助手","原生 HTML/CSS/JS，localStorage 持久化","浅紫米白主题，移动端友好","双模式：API 优先 / 离线降级"],
+    icon:"🎓", floats:["📚","🤝","🏷️","🤖"], full:true,
+    caption:"校园帮——一个为校园生活而生的全能平台"
+  },
+  {
+    tag:"模块一 · 论坛", title:"问答论坛 · 学院专区",
+    lead:"发帖讨论、学院专区、活动通知三处同源同步，支持匿名发布与楼中楼回复。",
+    points:["发帖：标题/正文/图片/话题标签/匿名/活动通知","最新·最热排序，按标签与学院筛选","八个学院专区，独立头图与通知板块","点赞·收藏·评论（楼中楼）·评论点赞·举报"],
+    icon:"📚", floats:["💬","❤️","🔖","🏫"],
+    caption:"论坛——让每个学院都有自己的讨论阵地"
+  },
+  {
+    tag:"模块二 · 委托", title:"任务委托交易",
+    lead:"完整订单状态机 + 模拟钱包冻结结算，从发单到互评全流程闭环。",
+    points:["状态机：待接单→已接单→进行中→待验收→已完成","接单申请、选定接单人、模拟钱包冻结","订单号与交易流水、订单留言","双方互评并影响信用分"],
+    icon:"🤝", floats:["📝","💰","⭐","✅"],
+    caption:"委托——把麻烦事交给同学，信用说话"
+  },
+  {
+    tag:"模块三 · 闲置", title:"闲置物品出物",
+    lead:"独立一级界面，发布·预订·支付·下架全流程，买卖双方钱包双流水。",
+    points:["商品网格 + 分类/成色/价格筛选排序","发布闲置、我想要（预订）、接受/拒绝","模拟支付：卖家收入 + 买家支出双流水","下架/重新上架/编辑价格、我的闲置四子页"],
+    icon:"🏷️", floats:["🛍️","💵","📦","🔄"],
+    caption:"闲置——让闲置物品流转起来"
+  },
+  {
+    tag:"模块四 · 我的", title:"个人中心",
+    lead:"个人主页、实名认证、关注粉丝、钱包明细、设置一应俱全。",
+    points:["个人主页：实名信息与认证状态","关注/粉丝/点赞/讨论/委托/收藏/闲置入口","钱包余额与收支明细","他人主页手机号学号脱敏显示"],
+    icon:"👤", floats:["💼","👥","💳","⚙️"],
+    caption:"我的——你的校园数字身份"
+  },
+  {
+    tag:"AI 助手", title:"AI 智能助手",
+    lead:"左上角悬浮入口，知识库答疑 + 自然语言委托筛选 + 文案生成。",
+    points:["校园知识库答疑（32 条）","自然语言智能筛选委托，Top 推荐并说明理由","反向推荐：我能提供什么","快捷指令：/找委托 /写文案 一键预填发布页"],
+    icon:"🤖", floats:["💬","🎯","✨","📝"],
+    caption:"AI 助手——一句话找到你要的委托与文案"
+  },
+  {
+    tag:"消息与搜索", title:"消息通知 · 全局搜索",
+    lead:"右上角铃铛聚合所有互动，顶部搜索同时检索四类内容。",
+    points:["通知：点赞/评论/关注/接单/订单状态/闲置预订/售出","未读红点、下拉列表、逐条跳转、一键已读","全局搜索：帖子/委托/闲置/用户同检","类型筛选 + 关键词高亮"],
+    icon:"🔔", floats:["🔍","❤️","💬","📦"],
+    caption:"通知与搜索——不错过任何一条与你相关的消息"
+  },
+  {
+    tag:"后台管理", title:"管理后台 admin.html",
+    lead:"六大模块支撑平台运营，匿名追溯让匿名发布依然可控。",
+    points:["数据看板：KPI + 状态分布图 + 热门标签 + 最近交易","内容审计：匿名帖显示真实作者、可追溯删除","用户管理：实名/信用/禁言/启用","订单管理 + 举报处理 + 操作留痕分页"],
+    icon:"🛠️", floats:["📊","👥","⚖️","📜"],
+    caption:"后台——平台运营与内容安全的中枢"
+  },
+  {
+    tag:"演示", title:"3 分钟演示脚本",
+    lead:"双击 index.html 即可开始；后台双击 admin.html，账号 admin / admin123。",
+    points:["登录页点「张明」一键登录体验前台","AI 助手输入「周五下午找人取快递，10 块以内」","委托全流程：发布→接单→进行→验收→互评","闲置全流程：发布→预订→接受→支付→售出"],
+    icon:"🎬", floats:["▶️","⏱️","✅","🎓"], full:true,
+    caption:"感谢观看——校园帮，让校园生活更简单"
+  }
+];
+
+const wrap = document.getElementById('wrap');
+const dotsEl = document.getElementById('dots');
+const progressEl = document.getElementById('progress');
+const playBtn = document.getElementById('playBtn');
+
+let idx = 0, playing = true, timer = null, progTimer = null;
+const DWELL = 5200;
+
+function build(){
+  SLIDES.forEach((s,i)=>{
+    const el = document.createElement('div');
+    el.className = 'slide' + (s.full?' full':'');
+    const floats = (s.floats||[]).map((f,k)=>
+      `<div class="float" style="left:${15+k*22}%;top:${20+((k%2)*30)}%;animation-delay:${k*.4}s">${f}</div>`
+    ).join('');
+    el.innerHTML = `
+      <div class="card">
+        <div class="info">
+          <span class="tag">${s.tag}</span>
+          <h1>${s.title}</h1>
+          <p class="lead">${s.lead}</p>
+          <ul>${s.points.map(p=>`<li>${p}</li>`).join('')}</ul>
+        </div>
+        <div class="visual">
+          <div class="ico">${s.icon}</div>
+          ${floats}
+        </div>
+      </div>
+      <div class="caption">${s.caption}</div>`;
+    wrap.appendChild(el);
+    const d = document.createElement('div');
+    d.className='dot'; d.onclick=()=>go(i);
+    dotsEl.appendChild(d);
+  });
+}
+
+function render(){
+  document.querySelectorAll('.slide').forEach((e,i)=>e.classList.toggle('active',i===idx));
+  document.querySelectorAll('.dot').forEach((e,i)=>e.classList.toggle('active',i===idx));
+}
+
+function go(i){
+  idx = (i+SLIDES.length)%SLIDES.length;
+  render();
+  resetTimers();
+}
+
+function next(){ go(idx+1); }
+function prev(){ go(idx-1); }
+
+function resetTimers(){
+  clearInterval(progTimer); clearTimeout(timer);
+  if(!playing) return;
+  let t = 0;
+  progTimer = setInterval(()=>{
+    t += 50;
+    progressEl.style.width = (t/DWELL*100)+'%';
+  },50);
+  timer = setTimeout(()=>{ progressEl.style.width='0%'; next(); }, DWELL);
+}
+
+function togglePlay(){
+  playing = !playing;
+  playBtn.textContent = playing ? '⏸ 暂停' : '▶ 播放';
+  if(playing) resetTimers();
+  else { clearInterval(progTimer); clearTimeout(timer); }
+}
+
+document.getElementById('nextBtn').onclick = next;
+document.getElementById('prevBtn').onclick = prev;
+playBtn.onclick = togglePlay;
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight') next();
+  else if(e.key==='ArrowLeft') prev();
+  else if(e.key===' '){ e.preventDefault(); togglePlay(); }
+});
+
+build(); render(); resetTimers();
+</script>
+</body>
+</html>
