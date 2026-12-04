@@ -119,6 +119,7 @@
   // 根路径：默认进入论坛
   Router.on('/', ()=>{ if(cur()){ Router.go('/forum'); return ''; } Router.go('/forum'); return Components.loadingState(); });
   Router.on('/login', ()=>AuthPage.login());
+  Router.on('/login/reset', ()=>AuthPage.reset());
   Router.on('/register', ()=>AuthPage.register());
 
   // 论坛（浏览公开 / 写需登录）

@@ -132,9 +132,9 @@ window.ForumPage = (function(){
     </div>`;
   }
   let _imgs=[];
-  function _addImg(){ U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
+  function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
   function _renderImgs(){ const w=document.getElementById('p_imgs'); if(!w) return;
-    w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${s}" class="img-prev" alt=""><span class="img-del" onclick="ForumPage._rmImg(${i})">×</span></span>`).join(''); }
+    w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev" alt=""><span class="img-del" onclick="ForumPage._rmImg(${i})">×</span></span>`).join(''); }
   function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }
   function _submit(){
     const u=me(); const title=document.getElementById('p_title').value.trim();
@@ -161,7 +161,7 @@ window.ForumPage = (function(){
     const author = p.anonymous?{name:'匿名用户',avatar:U.placeholder('匿',64,64)}:S.User.get(p.authorId);
     const navRight = u ? '' : "<a style='color:#fff' onclick=\"Router.go('/login')\">登录</a>";
     const authorClick = p.anonymous ? '' : ('onclick="Router.go(\'/user/'+p.authorId+'\')"');
-    const noticeBlock = p.isNotice && p.noticeMeta ? `<div class="notice-meta-card"><b>活动详情</b><div class="mt8">时间：${U.fmtTime(p.noticeMeta.eventTime)}</div><div>地点：${U.esc(p.noticeMeta.location||'')}</div>${p.noticeMeta.cover?`<img src="${p.noticeMeta.cover}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`:''}${u?`<button class="btn btn-sm mt8" onclick="ForumPage._join('${p.id}')">${(p.noticeMeta.signups||[]).includes(u.id)?'已报名 · 共 '+((p.noticeMeta.signups||[]).length)+' 人':'立即报名'}</button>`:''}</div>` : '';
+    const noticeBlock = p.isNotice && p.noticeMeta ? `<div class="notice-meta-card"><b>活动详情</b><div class="mt8">时间：${U.fmtTime(p.noticeMeta.eventTime)}</div><div>地点：${U.esc(p.noticeMeta.location||'')}</div>${p.noticeMeta.cover?`<img src="${U.safeImg(p.noticeMeta.cover)}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`:''}${u?`<button class="btn btn-sm mt8" onclick="ForumPage._join('${p.id}')">${(p.noticeMeta.signups||[]).includes(u.id)?'已报名 · 共 '+((p.noticeMeta.signups||[]).length)+' 人':'立即报名'}</button>`:''}</div>` : '';
     return `${Components.navbar('帖子详情',{back:true,right:navRight})}
     <div class="page">
       <div class="card card-pad ${p.isNotice?'post-notice-bg':''}">
@@ -169,7 +169,7 @@ window.ForumPage = (function(){
         <h3 style="margin:10px 0 6px">${U.esc(p.title)}</h3>
         <div>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</div>
         <div style="margin:10px 0;white-space:pre-wrap">${U.esc(p.content)}</div>
-        ${(p.images||[]).map(s=>`<img src="${s}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
+        ${(p.images||[]).map(s=>`<img src="${U.safeImg(s)}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
         ${noticeBlock}
         <div class="divider"></div>
         <div class="row between">

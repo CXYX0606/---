@@ -7,6 +7,8 @@ window.Store = (function(){
   const KEY = 'campushub_db_v5';
   const SESSION = 'campushub_session';
   let db = null;
+  let saveError = null;
+  let saveToastShown = false;
 
   function defaultDB(){ return {
     users:[], posts:[], comments:[], likes:[], follows:[], collections:[],
@@ -21,6 +23,18 @@ window.Store = (function(){
       /* 字段补全：确保数组字段存在，防止 undefined.length/includes */
       const ensureArr=(o,fields)=>{ fields.forEach(f=>{ if(!Array.isArray(o[f])) o[f]=[]; }); };
       db.users.forEach(u=>ensureArr(u,['follows','fans']));
+      /* 旧库字段补全：昵称/实名信息，避免读回默认“未提交” */
+      db.users.forEach(u=>{
+        if(!u.nickname) u.nickname = u.name;
+        if(!u.idCardType) u.idCardType = '';
+        if(!u.idCardNo) u.idCardNo = '';
+        if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交';
+        if(u.realNameSubmitAt==null) u.realNameSubmitAt = null;
+        if(u.realNameAuditAt==null) u.realNameAuditAt = null;
+        if(u.realNameAuditor==null) u.realNameAuditor = null;
+        if(!u.realNameRejectReason) u.realNameRejectReason = '';
+        if(u.nicknameUpdatedAt==null) u.nicknameUpdatedAt = null;
+      });
       db.posts.forEach(p=>ensureArr(p,['tags','images','likes','collects']));
       db.commissions.forEach(c=>{ ensureArr(c,['images','timeline','collectors']); if(typeof c.collectCount!=='number') c.collectCount=0; });
       db.goods.forEach(g=>{ ensureArr(g,['images','collectors']); if(typeof g.collectCount!=='number') g.collectCount=0; });
@@ -33,7 +47,12 @@ window.Store = (function(){
       Object.keys(sc).forEach(k=>{ if(db.creditConfig[k]==null) db.creditConfig[k]=sc[k]; });
       return db; } }catch(e){}
     db = defaultDB(); seed(); save(); return db; }
-  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ /* 存储超限时忽略 */ } }
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); saveError=null; return true; }catch(e){ saveError=e; if(window&&window.console) console.warn('[Store] saveError 本地存储写入失败（可能超出浏览器配额），本次改动未持久化：', e&&e.message);
+    /* 回滚到上一次成功持久化的状态，避免内存与磁盘脱节导致后续读写基于未持久化数据 */
+    try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1}; } }catch(re){}
+    /* 前端弹窗提示（节流，避免连续 save 失败刷屏） */
+    if(window && window.U && U.toastError && !saveToastShown){ saveToastShown=true; U.toastError('本地存储写入失败，本次改动已回滚，请清理浏览器存储后重试'); setTimeout(()=>{ saveToastShown=false; }, 3000); }
+    return false; } }
   function reset(){ db=defaultDB(); seed(); save(); return db; }
 
   /* 表访问 */
@@ -772,6 +791,7 @@ window.Store = (function(){
   }
 
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData };
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData,
+    get saveError(){ return saveError; } };
 })();
 Store.load();

@@ -183,7 +183,7 @@ window.Admin = (function(){
       Store.audit('查看评论详情','评论 '+id,me()?me().id:null);
     }
   }
-  function _delPost(id){ U.confirm('确认删除该帖子？',()=>{ S.Post.remove(id); Store.audit('删除帖子',id,me()?me().id:null); U.toastSuccess('已删除'); show('content'); }); }
+  function _delPost(id){ U.confirm('确认删除该帖子？',()=>{ S.Post.remove(id,{byAdmin:true}); Store.audit('删除帖子',id,me()?me().id:null); U.toastSuccess('已删除'); show('content'); }); }
   function _delComment(id){ U.confirm('确认删除该评论？',()=>{ S.Comment.remove(id); Store.audit('删除评论',id,me()?me().id:null); U.toastSuccess('已删除'); show('content'); }); }
   function _offGoods(id){ U.confirm('确认下架该闲置？',()=>{ S.Goods.offshelf(id); Store.audit('下架闲置',id,me()?me().id:null); U.toastSuccess('已下架'); show('content'); }); }
   /* 管理员强制下架委托：走 changeStatus 取消，reason='管理员下架' 不扣发布人分，已冻结则退款 */
@@ -245,7 +245,7 @@ window.Admin = (function(){
   function _handleReport(id,type,targetId){ U.modal({ title:'处理举报', html:`<p class="muted">核实后会自动扣减被举报人信用分，并留下操作记录。</p>`,
     buttons:[{text:'取消',cls:'btn-line'},
       {text:'驳回举报',handler:()=>{ const r=S.Report.audit(id,false,'经核实举报不成立'); U.toastSuccess(r.ok?'已驳回':'处理失败'); show('report'); }},
-      {text:'核实通过扣分',handler:()=>{ const r=S.Report.audit(id,true,'经核实确有违规'); if(r.ok&&type==='post'){ S.Post.remove(targetId); } else if(r.ok&&type==='goods'){ S.Goods.offshelf(targetId); } U.toastSuccess(r.ok?'已核实并扣减信用分':'处理失败'); show('report'); }},
+      {text:'核实通过扣分',handler:()=>{ const r=S.Report.audit(id,true,'经核实确有违规'); if(r.ok&&type==='post'){ S.Post.remove(targetId,{byAdmin:true}); } else if(r.ok&&type==='goods'){ S.Goods.offshelf(targetId); } U.toastSuccess(r.ok?'已核实并扣减信用分':'处理失败'); show('report'); }},
       {text:'仅标记已处理',handler:()=>{ S.Report.handle(id,'已核实'); U.toastSuccess('已处理'); show('report'); }}] }); }
 
   /* ===== 操作留痕（分页） ===== */

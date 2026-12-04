@@ -33,8 +33,8 @@ window.U = (function(){
   // 估算 localStorage 占用（字节）
   function estimateSize(){ try{ let total=0; for(const k in localStorage){ if(Object.prototype.hasOwnProperty.call(localStorage,k)) total += (localStorage[k].length + k.length)*2; } return total; }catch(e){ return 0; } }
   // 文件转 Base64（压缩到 maxKB 以内不保证，超限返回原数据并提示）
-  function fileToBase64(file, maxKB, cb){ maxKB=maxKB||200; const reader=new FileReader();
-    reader.onload=()=>{ const res=reader.result; const kb=Math.round(res.length*0.75/1024); if(kb>maxKB){ toast('图片较大（约'+kb+'KB），可能影响本地存储'); } cb(res); };
+  function fileToBase64(file, maxKB, cb){ maxKB=maxKB||100; const reader=new FileReader();
+    reader.onload=()=>{ const res=reader.result; const kb=Math.round(res.length*0.75/1024); if(kb>maxKB){ toastError('图片过大（约'+kb+'KB），超过 '+maxKB+'KB 上限，请更换较小图片'); return; } cb(res); };
     reader.onerror=()=>toast('读取图片失败'); reader.readAsDataURL(file); }
 
   /* Toast：支持成功/失败/普通，1.8s 自动消失，多条堆叠 */
@@ -109,6 +109,16 @@ window.U = (function(){
     const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#efeaff"/><text x="50%" y="50%" fill="#7c5cff" font-size="16" font-family="sans-serif" text-anchor="middle" dominant-baseline="middle">${esc(text||'图片')}</text></svg>`;
     return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg); }
 
+  /* 图片地址白名单：仅放行 data:image、http(s)、本地 images/ 相对路径，其余回占位图，挡住注入 src 的脚本 */
+  function safeImg(url){
+    if(url==null||url==='') return placeholder('图片',64,64);
+    const s=String(url).trim();
+    if(/^data:image\//i.test(s)) return s;
+    if(/^https?:\/\//i.test(s)) return s;
+    if(/^(?:\.\/)?images\//i.test(s) || s.startsWith('/images/')) return s;
+    return placeholder('图片',64,64);
+  }
+
   /* 状态颜色标签：7 种状态各不同色 */
   function statusTag(s){
     const map={ '待接单':'s-wait','待选':'s-wait','已接单':'s-take','进行中':'s-doing','待验收':'s-check',
@@ -134,7 +144,7 @@ window.U = (function(){
 
   /* 头像压缩：读取 File → Canvas 裁剪正方形 → 压缩到 maxKB 以内 → 回调 dataURI */
   function compressAvatar(file, maxKB, cb){
-    maxKB=maxKB||200;
+    maxKB=maxKB||100;
     if(!file || !/^image\//.test(file.type)){ U.toastError('请选择图片文件'); return; }
     if(file.size > 5*1024*1024){ U.toastError('图片不能超过 5MB'); return; }
     const reader=new FileReader();
@@ -153,7 +163,7 @@ window.U = (function(){
         let q=0.9; let data=canvas.toDataURL('image/jpeg',q);
         while(data.length*0.75/1024 > maxKB && q>0.3){ q-=0.1; data=canvas.toDataURL('image/jpeg',q); }
         const kb=Math.round(data.length*0.75/1024);
-        if(kb>maxKB) U.toast('图片较大（约'+kb+'KB），可能影响本地存储');
+        if(kb>maxKB){ U.toastError('图片压缩后仍约 '+kb+'KB，超过 '+maxKB+'KB 上限，请更换较小图片'); return; }
         cb(data);
       };
       img.onerror=()=>U.toastError('图片加载失败');
@@ -196,7 +206,7 @@ window.U = (function(){
       if(!file) return;
       if(!/^image\//.test(file.type)){ U.toastError('请选择图片文件'); return; }
       U.loading('处理图片中…');
-      U.compressAvatar(file, 200, (data)=>{
+      U.compressAvatar(file, 100, (data)=>{
         U.removeLoading();
         cb(data);
       });
@@ -216,6 +226,6 @@ window.U = (function(){
   return { uid, esc, hl, fmtTime, fmtDate, fromNow, fmtDeadline, maskPhone, maskSid, debounce, clone, money, hash,
     safeJson, estimateSize, fileToBase64,
     toast, toastSuccess, toastError, loading, removeLoading, modal, confirm, alert, prompt,
-    V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, statusTag, stars,
+    V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, safeImg, statusTag, stars,
     maskIdCard, creditLevel, compressAvatar, initInputCompat, isComposing, pickImage };
 })();

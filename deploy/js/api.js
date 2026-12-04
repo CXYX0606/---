@@ -220,8 +220,7 @@ window.API = (function () {
 
     var headers = { 'Content-Type': 'application/json' };
     headers['apikey'] = c.supabaseAnonKey;
-    if (useAuth) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
-    if (window.Sess && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
+    if (useAuth && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
     if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
 
     var url;
@@ -436,6 +435,10 @@ window.API = (function () {
     return request({ path: '/api/auth/change-password', method: 'POST', body: { oldPassword: oldPassword, newPassword: newPassword } });
   }
 
+  function resetPassword(sid, phone, newPassword) {
+    return request({ path: '/api/auth/reset-password', method: 'POST', body: { sid: sid, phone: phone, newPassword: newPassword } });
+  }
+
   /* ============ 后台实名审核 ============ */
   function adminRealNameList(params) {
     var qs = [];
@@ -494,6 +497,7 @@ window.API = (function () {
     register: register,
     logout: logout,
     changePassword: changePassword,
+    resetPassword: resetPassword,
     adminRealNameList: adminRealNameList,
     adminRealNameDetail: adminRealNameDetail,
     adminRealNameApprove: adminRealNameApprove,
