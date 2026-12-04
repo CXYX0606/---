@@ -77,7 +77,7 @@ window.MinePage = (function(){
   function _switch(){ S.Auth.logout(); U.toast('已退出，请选择要切换的账号'); Router.go('/login'); }
   function _logout(){ U.confirm('确认退出登录？',()=>{ S.Auth.logout(); Router.go('/login'); }); }
   function _reset(){ U.confirm('确认清空所有演示数据并恢复种子？（会清除你的所有操作）',()=>{ Store.reset(); try{ S.Comm.checkExpire(); }catch(e){} U.toastSuccess('已恢复种子数据'); Router.go('/login'); }); }
-  function _admin(){ var d=window.CAMPUSHUB_CONFIG&&window.CAMPUSHUB_CONFIG.demo; location.href=d?'demo-admin.html':'admin.html'; }
+  function _admin(){ location.href='admin.html'; }
 
   /* 修改资料 */
   function profile(){ const u=me();
