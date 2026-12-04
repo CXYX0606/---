@@ -14,7 +14,12 @@ window.S = (function(){
     const u = userId?Store.find('users',userId):null;
     if(!u) return { ok:false, msg:'请先登录' };
     if(u.banned) return { ok:false, msg:'账号已被禁言，无法操作' };
-    if(needVerify && u.realNameStatus!=='已通过' && !u.isAdmin) return { ok:false, msg:'请先完成实名认证' };
+    if(needVerify && u.realNameStatus!=='已通过' && !u.isAdmin){
+      const msg = u.realNameStatus==='待审核' ? '实名正在管理员审核中，请耐心等待'
+        : u.realNameStatus==='已驳回' ? '实名审核不通过'+(u.realNameRejectReason?('：'+u.realNameRejectReason):'，请重新提交')
+        : '请提交实名认证';
+      return { ok:false, msg };
+    }
     return { ok:true, user:u };
   }
   /* 发布/接单信用门槛：低于 lowThreshold 禁止发布与接单 */
@@ -27,20 +32,29 @@ window.S = (function(){
   }
 
   /* ============ Auth（双模式：API 优先 + localStorage 降级） ============ */
-  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+  const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
   /* 在线登录成功后，把用户 upsert 进 Store 作为缓存，业务方法无需改动 */
   function upsertUser(u){
     if(!u||!u.id) return;
     const ex = Store.find('users', u.id);
+    /* 云端空值不得覆盖本地已有资料：云端有明确值才采用，否则保留本地，最后才用默认 */
+    const pick = (cloud, local, dft)=> (cloud!=null && cloud!=='') ? cloud : (local!=null && local!=='' ? local : dft);
     const norm = {
-      id:u.id, name:u.name||u.sid||'用户', sid:u.sid||'', password:'',
-      class:u.class||u.className||'', phone:u.phone||'', avatar:u.avatar||u.avatarUrl||U.placeholder((u.name||'?').slice(0,1),64,64),
-      college:u.college||u.collegeId||'col1', verified:!!u.verified || u.realNameStatus==='已通过', credit:u.credit||80, bio:u.bio||'',
+      id:u.id, name:pick(u.name||u.sid, ex&&ex.name, '用户'), sid:pick(u.sid, ex&&ex.sid, ''),
+      password:(u.password ?? (ex&&ex.password) ?? ''),
+      nickname:pick(u.nickname, ex&&ex.nickname, undefined),
+      class:pick(u.class||u.className, ex&&ex.class, ''), phone:pick(u.phone, ex&&ex.phone, ''),
+      avatar:pick(u.avatar||u.avatarUrl, ex&&ex.avatar, U.placeholder((u.name||'?').slice(0,1),64,64)),
+      college:pick(u.college||u.collegeId, ex&&ex.college, 'col1'), verified:!!(u.verified || (ex&&ex.verified)),
+      credit:(typeof u.credit==='number'?u.credit:(ex?ex.credit:80)), bio:pick(u.bio, ex&&ex.bio, ''),
       banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
-      realNameStatus:u.realNameStatus || (u.verified ? '已通过' : '未提交'),
-      idCardType:u.idCardType||'', idCardNo:u.idCardNo||'',
-      follows:u.follows||[], fans:u.fans||[], balance:u.balance, frozen:u.frozen||0,
-      createdAt:u.createdAt||Date.now()
+      /* 实名状态：云端有非空值用云端，否则保留本地审核结果（待审核/已驳回不被默认值冲掉） */
+      realNameStatus:pick(u.realNameStatus, ex&&ex.realNameStatus, (u.verified ? '已通过' : '未提交')),
+      idCardType:pick(u.idCardType, ex&&ex.idCardType, ''), idCardNo:pick(u.idCardNo, ex&&ex.idCardNo, ''),
+      follows:(Array.isArray(u.follows)&&u.follows.length)?u.follows:(ex?ex.follows:[]),
+      fans:(Array.isArray(u.fans)&&u.fans.length)?u.fans:(ex?ex.fans:[]),
+      balance:u.balance!=null?u.balance:(ex?ex.balance:undefined), frozen:u.frozen!=null?u.frozen:(ex?ex.frozen:0),
+      createdAt:u.createdAt||(ex&&ex.createdAt)||Date.now()
     };
     if(ex) Store.update('users', u.id, norm);
     else Store.insert('users', norm);
@@ -78,14 +92,16 @@ window.S = (function(){
         }
       }
       /* 降级模式 / 本地分支 */
-      const u = T('users').find(x=>x.sid===sid && (x.password===password || !x.password));
+      const u = T('users').find(x=>x.sid===sid);
       if(!u) return {ok:false, msg:'学号或密码错误'};
+      if(!u.password) return {ok:false, msg:'该账号需联网登录后使用，请检查网络或联系管理员'};
+      if(u.password!==password) return {ok:false, msg:'学号或密码错误'};
       if(u.banned) return {ok:false, msg:'该账号已被禁言，无法登录'};
       Store.setSession(u.id);
       if(window.Sess) Sess.set({ user:u, accessToken:null, refreshToken:null, expiresIn:0 });
       return {ok:true, user:u};
     },
-    demoLogin(){ const u=T('users').find(x=>x.sid==='20210001'); Store.setSession(u.id); return u; },
+    demoLogin(){ const u=T('users').find(x=>x.sid==='20210001'); if(window.Sess) Sess.clear(); Store.setSession(u.id); if(window.Sess) Sess.set({user:u, accessToken:null, refreshToken:null, expiresIn:0}); return u; },
     async register(info){
       if(T('users').some(x=>x.sid===info.sid)) return {ok:false,msg:'该学号已注册'};
       if(AUTH_ONLINE()){
@@ -130,18 +146,70 @@ window.S = (function(){
       if(window.Sess) Sess.clear();
       Store.clearSession();
     },
-    current(){
-      /* 优先在线会话快照 */
-      if(window.Sess && Sess.isLogin() && Sess.user){
-        const local = Store.find('users', Sess.user.id);
-        const u = local || Sess.user;
-        if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
-        return u;
+    async changePassword(oldPassword, newPassword){
+      if(!oldPassword || !newPassword) return {ok:false,msg:'请输入旧密码和新密码'};
+      if(newPassword.length<6) return {ok:false,msg:'新密码至少 6 位'};
+      if(oldPassword===newPassword) return {ok:false,msg:'新密码不能与旧密码相同'};
+      const u = this.current();
+      if(!u) return {ok:false,msg:'未登录'};
+      /* 在线模式：走后端 */
+      if(AUTH_ONLINE()){
+        try{
+          await API.changePassword(oldPassword, newPassword);
+          /* 同步更新本地缓存密码 */
+          const local = Store.find('users', u.id);
+          if(local) Store.update('users', u.id, { password: newPassword });
+          Store.audit('修改密码','sid='+u.sid, u.id);
+          return {ok:true};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||'修改密码失败'};
+          /* 网络异常：走本地降级 */
+        }
       }
-      const id=Store.getSession(); const u=id?Store.find('users',id):null;
+      /* 降级模式：本地校验旧密码 + 更新 */
+      const local = Store.find('users', u.id);
+      if(!local) return {ok:false,msg:'用户不存在'};
+      if(!local.password) return {ok:false,msg:'该账号无本地凭证，请联网后修改密码'};
+      if(local.password!==oldPassword) return {ok:false,msg:'旧密码错误'};
+      Store.update('users', u.id, { password: newPassword });
+      Store.audit('修改密码','sid='+u.sid, u.id);
+      return {ok:true};
+    },
+    /* 找回密码（未登录）：学号 + 手机号核验身份 → 重置 */
+    async resetPassword(sid, phone, newPassword){
+      if(!sid || !phone || !newPassword) return {ok:false,msg:'请输入学号、手机号和新密码'};
+      if(newPassword.length<6) return {ok:false,msg:'新密码至少 6 位'};
+      /* 在线模式：走后端 */
+      if(AUTH_ONLINE()){
+        try{
+          await API.resetPassword(sid, phone, newPassword);
+          /* 同步更新本地缓存密码（若本地存在该用户） */
+          const local = T('users').find(x=>x.sid===sid);
+          if(local) Store.update('users', local.id, { password: newPassword });
+          Store.audit('找回密码','sid='+sid, local&&local.id);
+          return {ok:true};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||'找回密码失败'};
+          /* 网络异常：走本地降级 */
+        }
+      }
+      /* 降级模式：本地校验学号+手机号匹配后重置 */
+      const local = T('users').find(x=>x.sid===sid);
+      if(!local) return {ok:false,msg:'该学号未注册'};
+      if(!local.password) return {ok:false,msg:'该账号无本地凭证，请联网后找回密码'};
+      if(local.phone!==phone) return {ok:false,msg:'学号与手机号不匹配'};
+      Store.update('users', local.id, { password: newPassword });
+      Store.audit('找回密码','sid='+sid, local.id);
+      return {ok:true};
+    },
+    current(){
+      /* 一律以本地库记录为准：先按会话快照 id、再按本地 session 定位用户；快照仅作兜底，避免旧资料覆盖本地最新数据 */
+      let local=null;
+      if(window.Sess && Sess.user && Sess.user.id) local=Store.find('users', Sess.user.id);
+      if(!local){ const id=Store.getSession(); local=id?Store.find('users',id):null; }
+      const u = local || (window.Sess && Sess.user) || null;
       if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
       return u;
-
     },
     _upsert: upsertUser
   };
@@ -229,10 +297,11 @@ window.S = (function(){
     create(data){
       const cw=canWrite(data.authorId,true); if(!cw.ok) return cw;
       const cp=checkPublish(data.authorId); if(!cp.ok) return cp;
+      const notice = !!(cw.user && cw.user.isAdmin) && !!data.isNotice;
       const p={ id:U.uid('p'), authorId:data.authorId, title:data.title, content:data.content, tags:data.tags||[],
-        college:data.college||null, isNotice:!!data.isNotice, anonymous:!!data.anonymous, images:data.images||[],
+        college:data.college||null, isNotice:notice, anonymous:!!data.anonymous, images:data.images||[],
         likes:[], collects:[], commentCount:0, reportCount:0, createdAt:now(), updatedAt:now(),
-        noticeMeta: data.isNotice ? { eventTime: data.eventTime||now()+3*86400000, location: data.location||'', sponsor: data.college||null, cover: data.cover||'', pinned: !!data.pinned } : null };
+        noticeMeta: notice ? { eventTime: data.eventTime||now()+3*86400000, location: data.location||'', sponsor: data.college||null, cover: data.cover||'', pinned: !!data.pinned } : null };
       Store.insert('posts',p); Store.audit('发帖'+(p.anonymous?'(匿名)':''),p.title,data.authorId);
       /* 在线模式：异步推云端（fire-and-forget，不阻塞用户） */
       if(window.API && API.isOnline()){
@@ -246,12 +315,12 @@ window.S = (function(){
       return p;
     },
     update(id, patch){ patch.updatedAt=Date.now(); return Store.update('posts',id,patch); },
-    remove(id){ const p=Store.find('posts',id); if(!p) return false;
-      const authorId=p.authorId;
+    remove(id, opts){ const p=Store.find('posts',id); if(!p) return false;
+      const authorId=p.authorId; const byAdmin=!!(opts&&opts.byAdmin);
       Store.remove('posts',id); Store.where('comments',c=>c.postId===id).forEach(c=>Store.remove('comments',c.id));
-      Store.save(); Store.audit('删帖','',Store.getSession());
-      /* 帖子被删：作者信用 POST_DELETED -3（幂等，按帖子id） */
-      if(authorId && window.S && S.Credit) S.Credit.apply(authorId, 'POST_DELETED', id, '帖子被管理员删除：'+(p.title||''), 'system');
+      Store.save(); Store.audit(byAdmin?'管理员删帖':'作者自删帖','',Store.getSession());
+      /* 仅管理员删除才扣 POST_DELETED；作者自删、级联清理不扣分（幂等，按帖子id） */
+      if(byAdmin && authorId && window.S && S.Credit) S.Credit.apply(authorId, 'POST_DELETED', id, '帖子被管理员删除：'+(p.title||''), 'system');
       return true; },
     like(postId, userId){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
@@ -261,7 +330,7 @@ window.S = (function(){
       }
       else { p.likes.push(userId); Store.insert('likes',{id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()});
         notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId);
-        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&eG.message));
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&e.message));
       }
       Store.save(); return {ok:true};
     },
@@ -276,16 +345,9 @@ window.S = (function(){
       }
       Store.save(); return {ok:true};
     },
-    collect(postId, userId){
-      const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      const p=Store.find('posts',postId); if(!p) return {ok:false};
-      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id); }
-      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()}); }
-      Store.save(); return {ok:true};
-    },
     report(postId, userId, reason){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',ts:Date.now()});
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
       const p=Store.find('posts',postId); if(p){ p.reportCount=(p.reportCount||0)+1; Store.save(); }
       return {ok:true};
     }
@@ -331,8 +393,10 @@ window.S = (function(){
     create(data){
       const cw=canWrite(data.publisherId,true); if(!cw.ok) return cw;
       const cp=checkPublish(data.publisherId); if(!cp.ok) return cp;
+      const price=Number(data.price);
+      if(!isFinite(price) || !(price>0) || price>10000) return {ok:false,msg:'委托金额需为 0–10000 之间的正数'};
       const c={ id:U.uid('m'), publisherId:data.publisherId, title:data.title, desc:data.desc, category:data.category,
-        price:Number(data.price), deadline:data.deadline, location:data.location, bargainable:!!data.bargainable,
+        price:price, deadline:data.deadline, location:data.location, bargainable:!!data.bargainable,
         status:'待接单', acceptedBy:null, orderNo:genOrderNo('CM'), frozen:false, frozenAmount:0,
         images:data.images||[], timeline:[{status:'待接单',ts:now()}],
         collectCount:0, collectors:[], createdAt:now(), updatedAt:now() };
@@ -340,7 +404,7 @@ window.S = (function(){
       /* 在线模式：异步推云端 */
       if(window.API && API.isOnline()){
         API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
-          price:Number(data.price), deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单' })
+          price:price, deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单' })
           .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
           .catch(e=>console.warn('[Comm.create] 云端同步失败', e&&e.message));
       }
@@ -351,16 +415,23 @@ window.S = (function(){
       const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
       if(c.publisherId===userId) return {ok:false,msg:'不能接自己发布的单'};
       if(c.status!=='待接单') return {ok:false,msg:'该订单已被接单或不可接单'};
+      const q=Number(quote);
+      if(!isFinite(q) || !(q>0) || q>c.price*3) return {ok:false,msg:'报价需为大于 0 且不超过发布价 3 倍的数字'};
       if(T('bids').some(b=>b.commissionId===commId&&b.userId===userId)) return {ok:false,msg:'你已提交过接单申请'};
-      Store.insert('bids',{id:U.uid('b'),commissionId:commId,userId,quote:Number(quote)||c.price,note:note||'',ts:Date.now(),status:'待选'});
+      Store.insert('bids',{id:U.uid('b'),commissionId:commId,userId,quote:q,note:note||'',ts:Date.now(),status:'待选'});
       notify(c.publisherId,'接单申请',User.get(userId)?.name+' 申请接单《'+c.title+'》','commission',commId);
       return {ok:true};
     },
     bids(commId){ return T('bids').filter(b=>b.commissionId===commId); },
-    acceptBid(commId, bidId){
+    acceptBid(commId, bidId, actorId){
       const c=Store.find('commissions',commId), b=Store.find('bids',bidId); if(!c||!b) return {ok:false,msg:'数据不存在'};
+      const actor=actorId||Store.getSession();
+      if(c.publisherId!==actor) return {ok:false,msg:'只有发布人可以选定接单人'};
+      if(b.commissionId!==commId) return {ok:false,msg:'接单申请不属于该订单'};
+      if(b.status!=='待选') return {ok:false,msg:'该申请已被处理'};
       if(c.status!=='待接单') return {ok:false,msg:'该订单已不可选定接单人'};
       const amt = Number(b.quote)||c.price;
+      if(!(amt>0)) return {ok:false,msg:'金额异常'};
       // 冻结发布人金额（余额足够才冻结，保证演示闭环）
       const wP = User.wallet(c.publisherId);
       if(wP.balance>=amt){ wP.balance-=amt; wP.frozen=(wP.frozen||0)+amt; c.frozen=true; c.frozenAmount=amt; }
@@ -371,8 +442,17 @@ window.S = (function(){
       Store.save(); notify(b.userId,'接单',User.get(c.publisherId)?.name+' 选定了你接单《'+c.title+'》','commission',commId);
       return {ok:true};
     },
-    changeStatus(commId, status, cancelInfo){
+    changeStatus(commId, status, cancelInfo, actorId){
       const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const actor = actorId || Store.getSession();
+      const isPub = actor && c.publisherId===actor;
+      const isAcc = actor && c.acceptedBy===actor;
+      if(!isPub && !isAcc) return {ok:false,msg:'无权操作该订单'};
+      const FLOW = { '已接单':['进行中','已取消'], '进行中':['待验收','已取消'], '待验收':['已完成','已取消'] };
+      const ALLOW = FLOW[c.status] || [];
+      if(!ALLOW.includes(status)) return {ok:false,msg:'当前状态不能变更为「'+status+'」'};
+      if(status==='已完成' && !isPub) return {ok:false,msg:'只有发布人可以确认完成'};
+      if(status==='已取消' && !isPub && !isAcc) return {ok:false,msg:'无权取消'};
       const prevStatus=c.status;
       c.status=status; c.timeline.push({status,ts:now()}); c.updatedAt=now();
       if(status==='已完成'){
@@ -399,17 +479,19 @@ window.S = (function(){
       return {ok:true};
     },
     _settle(c){
+      if(c.settled) return;
       if(!c.acceptedBy) return;
       const amt = c.frozenAmount || (Store.all('bids').find(b=>b.commissionId===c.id&&b.status==='选中')?.quote) || c.price;
       const wP=User.wallet(c.publisherId), wA=User.wallet(c.acceptedBy);
       if(c.frozen){ wP.frozen=Math.max(0,(wP.frozen||0)-amt); } else { wP.balance-=amt; }
-      wA.balance+=amt; c.frozen=false;
+      wA.balance+=amt; c.frozen=false; c.settled=true;
       Store.insert('transactions',{id:U.uid('t'),type:'委托结算',refId:c.id,from:c.publisherId,to:c.acceptedBy,amount:amt,balanceAfter:wP.balance,ts:now(),desc:'委托《'+c.title+'》完成结算',orderNo:c.orderNo||genOrderNo('CM')});
     },
     _refund(c){
+      if(c.refunded) return;
       if(!c.frozen) return;
       const amt=c.frozenAmount||0; const wP=User.wallet(c.publisherId);
-      wP.frozen=Math.max(0,(wP.frozen||0)-amt); wP.balance+=amt; c.frozen=false;
+      wP.frozen=Math.max(0,(wP.frozen||0)-amt); wP.balance+=amt; c.frozen=false; c.refunded=true;
       Store.insert('transactions',{id:U.uid('t'),type:'委托退款',refId:c.id,from:'system',to:c.publisherId,amount:amt,balanceAfter:wP.balance,ts:now(),desc:'委托《'+c.title+'》取消退款',orderNo:c.orderNo||genOrderNo('CM')});
     },
     collect(commId, userId){ const c=Store.find('commissions',commId); if(!c) return {ok:false};
@@ -420,6 +502,8 @@ window.S = (function(){
     },
     messages(commId){ return T('messages').filter(m=>m.commId===commId).sort((a,b)=>a.ts-b.ts); },
     sendMsg(commId, from, content){ const cw=canWrite(from,false); if(!cw.ok) return cw;
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      if(!(c.publisherId===from || c.acceptedBy===from)) return {ok:false,msg:'无权在该订单留言'};
       Store.insert('messages',{id:U.uid('msg'),commId,from,content,ts:Date.now()}); return {ok:true}; },
     review(commId, from, to, score, content){
       const cw=canWrite(from,false); if(!cw.ok) return cw;
@@ -479,8 +563,10 @@ window.S = (function(){
     create(data){
       const cw=canWrite(data.sellerId,true); if(!cw.ok) return cw;
       const cp=checkPublish(data.sellerId); if(!cp.ok) return cp;
+      const price=Number(data.price);
+      if(!isFinite(price) || !(price>0) || price>10000) return {ok:false,msg:'价格需为 0–10000 之间的正数'};
       const g={ id:U.uid('g'), sellerId:data.sellerId, title:data.title, desc:data.desc, category:data.category,
-        quality:data.quality, price:Number(data.price), origin:Number(data.origin)||0, location:data.location, contact:data.contact||'',
+        quality:data.quality, price:price, origin:Number(data.origin)||0, location:data.location, contact:data.contact||'',
         bargainable:!!data.bargainable, status:'在售', orderNo:genOrderNo('GD'),
         images:(data.images&&data.images.length)?data.images:[U.placeholder(data.title.slice(0,4),300,300)], collectCount:0, collectors:[],
         buyerId:null, soldAt:null, createdAt:now(), updatedAt:now() };
@@ -517,21 +603,28 @@ window.S = (function(){
       return {ok:true};
     },
     wants(sellerId){ return T('goodsWants').filter(w=>{ const g=Store.find('goods',w.goodsId); return g&&g.sellerId===sellerId; }); },
-    acceptWant(wantId){
-      const w=Store.find('goodsWants',wantId); if(!w) return {ok:false};
+    acceptWant(wantId, actorId){
+      const w=Store.find('goodsWants',wantId); if(!w) return {ok:false,msg:'预订记录不存在'};
       const g=Store.find('goods',w.goodsId); if(!g||g.status!=='在售') return {ok:false,msg:'物品已不可预订'};
+      const actor=actorId||Store.getSession();
+      if(g.sellerId!==actor) return {ok:false,msg:'只有卖家可以接受预订'};
       Store.update('goodsWants',wantId,{status:'已接受'});
       g.status='已预订'; g.buyerId=w.userId; g.updatedAt=Date.now(); Store.save();
       Store.where('goodsWants',x=>x.goodsId===w.goodsId && x.id!==wantId && x.status==='待处理').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
       notify(w.userId,'闲置预订',User.get(g.sellerId)?.name+' 接受了你对《'+g.title+'》的预订','goods',g.id);
       return {ok:true};
     },
-    rejectWant(wantId){ Store.update('goodsWants',wantId,{status:'已拒绝'}); return {ok:true}; },
+    rejectWant(wantId, actorId){
+      const w=Store.find('goodsWants',wantId); if(!w) return {ok:false,msg:'预订记录不存在'};
+      const g=Store.find('goods',w.goodsId); const actor=actorId||Store.getSession();
+      if(!g||g.sellerId!==actor) return {ok:false,msg:'只有卖家可以拒绝预订'};
+      Store.update('goodsWants',wantId,{status:'已拒绝'}); return {ok:true}; },
     pay(goodsId, userId){
-      const cw=canWrite(userId,false); if(!cw.ok) return cw;
+      const cw=canWrite(userId,true); if(!cw.ok) return cw;
       const g=Store.find('goods',goodsId); if(!g) return {ok:false,msg:'物品不存在'};
       if(g.sellerId===userId) return {ok:false,msg:'不能购买自己的物品'};
       if(g.status==='已售出'||g.status==='已下架') return {ok:false,msg:'物品不可购买'};
+      if(!(Number(g.price)>0) || Number(g.price)>10000) return {ok:false,msg:'物品价格异常，无法支付'};
       if(g.status==='已预订' && g.buyerId!==userId) return {ok:false,msg:'该物品已被他人预订'};
       const wB=User.wallet(userId), wS=User.wallet(g.sellerId);
       if(wB.balance<g.price) return {ok:false,msg:'余额不足，请先完成支付'};
@@ -550,7 +643,7 @@ window.S = (function(){
     remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
       Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },
     report(goodsId, userId, reason){ const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',ts:Date.now()}); return {ok:true}; }
+      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); return {ok:true}; }
   };
 
   /* ============ Notification ============ */
@@ -576,10 +669,12 @@ window.S = (function(){
   const Report = {
     list(){ return T('reports').sort((a,b)=>b.ts-a.ts); },
     handle(id, result){ Store.update('reports',id,{status:'已处理',result,handledAt:Date.now()}); Store.audit('处理举报',id,Store.getSession()); },
-    /* 核实举报：pass=true→核实通过扣分，pass=false→驳回不扣分 */
+    /* 核实举报：pass=true→核实通过扣分，pass=false→驳回不扣分（仅管理员） */
     audit(id, pass, reason){
+      if(!Admin._gate()) return {ok:false,msg:'仅管理员可操作'};
       const r=Store.find('reports',id); if(!r) return {ok:false,msg:'举报不存在'};
-      if(r.verifyStatus!=='待审核') return {ok:false,msg:'该举报已处理'};
+      if(r.verifyStatus!=='待审核' && r.status!=='待处理') return {ok:false,msg:'该举报已处理'};
+      if(!r.verifyStatus) r.verifyStatus='待审核';
       const status = pass ? '核实通过' : '驳回';
       Store.update('reports',id,{verifyStatus:status, verifyReason:reason||'', status:'已处理', handledAt:Date.now()});
       Store.audit('举报核实', (pass?'核实通过':'驳回')+'：'+(reason||''), Store.getSession());
@@ -723,9 +818,10 @@ window.S = (function(){
   /* ============ Admin ============ */
   const Admin = {
     is(userId){ const u=Store.find('users',userId); return !!u&&!!u.isAdmin; },
-    ban(userId){ Store.update('users',userId,{banned:true}); Store.audit('禁言',userId,Store.getSession()); },
-    unban(userId){ Store.update('users',userId,{banned:false}); Store.audit('启用',userId,Store.getSession()); },
-    setCredit(userId,v,reason){ return Credit.set(userId, v, reason, Store.getSession()); },
+    _gate(){ return this.is(Store.getSession()); },
+    ban(userId){ if(!this._gate()) return {ok:false,msg:'仅管理员可操作'}; Store.update('users',userId,{banned:true}); Store.audit('禁言',userId,Store.getSession()); return {ok:true}; },
+    unban(userId){ if(!this._gate()) return {ok:false,msg:'仅管理员可操作'}; Store.update('users',userId,{banned:false}); Store.audit('启用',userId,Store.getSession()); return {ok:true}; },
+    setCredit(userId,v,reason){ if(!this._gate()) return {ok:false,msg:'仅管理员可操作'}; return Credit.set(userId, v, reason, Store.getSession()); },
     stats(){ return {
       users:T('users').filter(u=>!u.isAdmin).length, posts:T('posts').length, commissions:T('commissions').length,
       goods:T('goods').length, txAmount:T('transactions').filter(t=>t.type!=='委托退款').reduce((s,t)=>s+t.amount,0),
@@ -759,11 +855,33 @@ window.S = (function(){
         realNameSubmitAt:u.realNameSubmitAt, realNameAuditAt:u.realNameAuditAt,
         realNameAuditor:u.realNameAuditor, realNameRejectReason:u.realNameRejectReason };
     },
-    /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因） */
-    realNameAudit(userId, pass, reason, operator){
+    /* 审核实名：pass=true→已通过，pass=false→已驳回（需原因）。admin 接口只走 txc-backend，没配则本地降级 */
+    async realNameAudit(userId, pass, reason, operator){
+      if(!this._gate()) return {ok:false,msg:'仅管理员可操作'};
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
       if(u.realNameStatus!=='待审核') return {ok:false,msg:'该用户不在待审核状态'};
       if(!pass && !reason) return {ok:false,msg:'驳回必须填写原因'};
+      /* 在线模式：admin REST 只存在于 txc-backend，CloudBase/Supabase 托管无自建 admin 接口 */
+      const ADMIN_API = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.txcApiBase);
+      if(ADMIN_API){
+        try{
+          if(pass) await API.adminRealNameApprove(userId);
+          else await API.adminRealNameReject(userId, reason||'');
+          /* 同步更新本地缓存 */
+          Store.update('users',userId,{
+            realNameStatus: pass?'已通过':'已驳回',
+            realNameAuditAt:Date.now(), realNameAuditor:operator||null,
+            realNameRejectReason: pass?'':(reason||''),
+            verified: !!pass
+          });
+          Store.audit('实名审核', (pass?'通过':'驳回')+' 用户 '+userId+(pass?'':'，原因：'+reason), operator||null);
+          return {ok:true};
+        }catch(e){
+          if(e && e.status) return {ok:false,msg:e.message||'审核失败'};
+          /* 网络异常：走本地降级 */
+        }
+      }
+      /* 降级模式：本地审核 */
       Store.update('users',userId,{
         realNameStatus: pass?'已通过':'已驳回',
         realNameAuditAt:Date.now(), realNameAuditor:operator||null,
@@ -789,6 +907,7 @@ window.S = (function(){
     },
     /* 管理员手动调整信用分 */
     creditAdjust(userId, delta, reason, operator){
+      if(!this._gate()) return {ok:false,msg:'仅管理员可操作'};
       return Credit.adjust(userId, delta, reason, operator);
     }
   };

@@ -1,4 +1,4 @@
-/* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 钱包 / 通知 / 搜索 */
+/* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 交易流水 / 通知 / 搜索 */
 window.MinePage = (function(){
   const me = ()=>S.Auth.current();
 
@@ -58,6 +58,7 @@ window.MinePage = (function(){
           <b>设置</b>
           <div class="mt8">
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
+            <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${(u.verified||u.realNameStatus==='已通过')?'已认证':'未认证'} ›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/devices')"><span>设备管理</span><span class="muted">多端登录 ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
@@ -100,6 +101,38 @@ window.MinePage = (function(){
     S.User.update(u.id,{name,class:cls,phone,bio});
     if(nickname && nickname!==(u.nickname||u.name)){ const r=S.User.updateNickname(u.id,nickname); if(!r.ok){ U.toastError(r.msg); return; } }
     U.toastSuccess('已保存'); Router.back(); }
+
+  /* 修改密码 */
+  function password(){ const u=me(); if(!u) return AuthPage.login();
+    return `${Components.navbar('修改密码',{back:true})}
+    <div class="page"><div class="card card-pad">
+      <div class="field"><label>旧密码</label><input id="pw_old" type="password" placeholder="当前密码" autocomplete="current-password"></div>
+      <div class="field"><label>新密码</label><input id="pw_new" type="password" placeholder="至少 6 位" autocomplete="new-password"></div>
+      <div class="field"><label>确认新密码</label><input id="pw_new2" type="password" placeholder="再次输入新密码" autocomplete="new-password" onkeydown="if(event.key==='Enter')MinePage._savePassword()"></div>
+      <button class="btn btn-block" id="pw_btn" onclick="MinePage._savePassword()">保存</button>
+      <p class="muted" style="font-size:11px;margin-top:8px">修改后需用新密码登录。在线模式下会同步到云端。</p>
+    </div></div>`;
+  }
+  async function _savePassword(){
+    const oldPwd=document.getElementById('pw_old').value;
+    const newPwd=document.getElementById('pw_new').value;
+    const newPwd2=document.getElementById('pw_new2').value;
+    if(!oldPwd||!newPwd||!newPwd2){ U.toastError('请填写完整'); return; }
+    if(newPwd.length<6){ U.toastError('新密码至少 6 位'); return; }
+    if(newPwd!==newPwd2){ U.toastError('两次新密码不一致'); return; }
+    if(oldPwd===newPwd){ U.toastError('新密码不能与旧密码相同'); return; }
+    const btn=document.getElementById('pw_btn'); if(btn){ btn.classList.add('btn-disable'); btn.textContent='保存中…'; }
+    try{
+      const r=await S.Auth.changePassword(oldPwd, newPwd);
+      if(!r.ok){ U.toastError(r.msg||'修改失败'); if(btn){ btn.classList.remove('btn-disable'); btn.textContent='保存'; } return; }
+      U.toastSuccess('密码已修改，请用新密码登录');
+      /* 修改密码后强制重新登录，清除当前会话 */
+      setTimeout(()=>{ S.Auth.logout(); Router.go('/login'); }, 1200);
+    }catch(e){
+      U.toastError((e&&e.message)||'修改失败');
+      if(btn){ btn.classList.remove('btn-disable'); btn.textContent='保存'; }
+    }
+  }
 
   /* 实名认证 */
   function verify(){ const u=me();
@@ -216,8 +249,14 @@ window.MinePage = (function(){
     </div>`; }
 
   function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);
-    return `${Components.navbar('交易记录',{back:true})}<div class="page">
+    return `${Components.navbar('交易流水',{back:true})}<div class="page">
+      <div class="card card-pad" style="background:linear-gradient(135deg,#7b61ff,#9d8bff);color:#fff">
+        <div class="between"><span style="opacity:.85">累计交易</span><span style="opacity:.85;font-size:11px">微信/支付宝线上支付</span></div>
+        <div style="font-size:30px;font-weight:700;margin:6px 0">${txs.length} 笔</div>
+        <div style="opacity:.85;font-size:12px">本平台不代收资金，仅记录交易流水</div>
+      </div>
       <div class="card card-pad"><b>收支明细（${txs.length}）</b>${txs.length?txs.map(t=>`<div class="tx-item"><div><b>${U.esc(t.type)}</b><div class="muted">${U.fmtTime(t.ts)} · ${U.esc(t.desc)}</div></div><span style="color:${t.from===u.id?'var(--danger)':'var(--success)'};font-weight:600">${t.from===u.id?'-':'+'}${U.money(t.amount)}</span></div>`).join(''):'<div class="muted">暂无交易</div>'}</div>
+      <p class="muted" style="font-size:11px;text-align:center">本平台不代收资金，请使用微信/支付宝等线上方式完成支付；此处仅记录交易流水备查。</p>
     </div>`; }
 
   let _notifType='all';
@@ -250,7 +289,7 @@ window.MinePage = (function(){
       <div class="filter-bar">${types.map(t=>`<span class="f ${type===t[0]?'active':''}" onclick="MinePage._setSearchType('${t[0]}','${encodeURIComponent(kw)}')">${t[1]}</span>`).join('')}</div>
       ${r.posts.length?`<b>帖子（${r.posts.length}）</b>${r.posts.map(p=>{const a=S.User.get(p.authorId); return `<div class="card post-item" onclick="Router.go('/forum/${p.id}')"><b>${U.hl(p.title,kw)}</b><div class="muted">${p.anonymous?'匿名用户':U.esc(a?a.name:'')} · ${U.fromNow(p.createdAt)} · 💬${p.commentCount}</div><div class="summary">${U.hl((p.content||'').slice(0,60),kw)}</div></div>`;}).join('')}`:''}
       ${r.commissions.length?`<b class="mt8" style="display:block">委托（${r.commissions.length}）</b>${r.commissions.map(c=>`<div class="card comm-card" onclick="Router.go('/commission/${c.id}')"><div class="between"><b>${U.hl(c.title,kw)}</b>${U.statusTag(c.status)}</div><div class="meta"><span class="price">${U.money(c.price)}</span><span class="tag tag-gray">${U.esc(c.category)}</span></div></div>`).join('')}`:''}
-      ${r.goods.length?`<b class="mt8" style="display:block">闲置（${r.goods.length}）</b><div class="goods-grid">${r.goods.map(g=>`<div class="card goods-card" onclick="Router.go('/goods/${g.id}')"><img class="cover" src="${(g.images&&g.images[0])||U.placeholder('物品',300,300)}"><b class="ellipsis" style="display:block;margin-top:6px">${U.hl(g.title,kw)}</b><div class="mt8"><span class="price">${U.money(g.price)}</span></div><div class="mt8">${U.statusTag(g.status)}</div></div>`).join('')}</div>`:''}
+      ${r.goods.length?`<b class="mt8" style="display:block">闲置（${r.goods.length}）</b><div class="goods-grid">${r.goods.map(g=>`<div class="card goods-card" onclick="Router.go('/goods/${g.id}')"><img class="cover" src="${U.safeImg((g.images&&g.images[0])||U.placeholder('物品',300,300))}"><b class="ellipsis" style="display:block;margin-top:6px">${U.hl(g.title,kw)}</b><div class="mt8"><span class="price">${U.money(g.price)}</span></div><div class="mt8">${U.statusTag(g.status)}</div></div>`).join('')}</div>`:''}
       ${r.users.length?`<b class="mt8" style="display:block">用户（${r.users.length}）</b>${r.users.map(x=>`<div class="card row" onclick="Router.go('/user/${x.id}')">${Components.avatar(x,40)}<div class="grow"><b>${U.hl(x.name,kw)}</b><div class="muted">${U.esc(x.class)}</div></div></div>`).join('')}`:''}
       ${(!r.posts.length&&!r.commissions.length&&!r.goods.length&&!r.users.length)?Components.empty('🔍','没有找到与「'+U.esc(kw)+'」相关的内容'):''}
     </div>`; }
@@ -276,6 +315,7 @@ window.MinePage = (function(){
     </div>`;
   }
 
+
   /* ============ 设备管理（多设备会话） ============ */
   function deviceName(ua){
     if(!ua) return '未知设备';
@@ -288,7 +328,7 @@ window.MinePage = (function(){
   }
   function devices(){
     const u=me(); if(!u) return AuthPage.login();
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.supabaseUrl);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     let list = window._devicesCache || null;
     /* 无缓存：触发异步拉取，返回加载态 */
     if(!list && online && window.API){
@@ -306,7 +346,7 @@ window.MinePage = (function(){
       <div class="card card-pad">
         <b>已登录设备（${rows.length}）</b>
         <p class="muted" style="font-size:11px;margin:4px 0 8px">同一账号在其他设备登录会显示在此，可远程踢出以保障账号安全。</p>
-        ${!online?'<div class="muted mt8">离线模式不支持设备管理。配置后端后可查看多设备登录记录。</div>':''}
+        ${!online?'<div class="muted mt8">演示版使用本地数据；接入后端后可查看同一账号在多台设备的登录记录并远程踢出。</div>':''}
         ${list&&list.error?`<div class="muted mt8" style="color:var(--danger)">拉取失败：${U.esc(list.error)}</div>`:''}
         ${rows.length?rows.map(function(s){
           const isCurrent = s.userAgent===currentUa;
@@ -341,6 +381,6 @@ window.MinePage = (function(){
     });
   }
 
-  return { mine, profile, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
-    _switch, _logout, _reset, _admin, _saveProfile, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
+  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
+    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
 })();

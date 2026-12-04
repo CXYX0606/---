@@ -4,9 +4,11 @@
  * bargainable（可议价）/ acceptedBy（接单人）/ targetType+targetId（通用引用）等。
  */
 window.Store = (function(){
-  const KEY = 'campushub_db_v4';
+  const KEY = 'campushub_db_v5';
   const SESSION = 'campushub_session';
   let db = null;
+  let saveError = null;
+  let saveToastShown = false;
 
   function defaultDB(){ return {
     users:[], posts:[], comments:[], likes:[], follows:[], collections:[],
@@ -21,6 +23,18 @@ window.Store = (function(){
       /* 字段补全：确保数组字段存在，防止 undefined.length/includes */
       const ensureArr=(o,fields)=>{ fields.forEach(f=>{ if(!Array.isArray(o[f])) o[f]=[]; }); };
       db.users.forEach(u=>ensureArr(u,['follows','fans']));
+      /* 旧库字段补全：昵称/实名信息，避免读回默认“未提交” */
+      db.users.forEach(u=>{
+        if(!u.nickname) u.nickname = u.name;
+        if(!u.idCardType) u.idCardType = '';
+        if(!u.idCardNo) u.idCardNo = '';
+        if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交';
+        if(u.realNameSubmitAt==null) u.realNameSubmitAt = null;
+        if(u.realNameAuditAt==null) u.realNameAuditAt = null;
+        if(u.realNameAuditor==null) u.realNameAuditor = null;
+        if(!u.realNameRejectReason) u.realNameRejectReason = '';
+        if(u.nicknameUpdatedAt==null) u.nicknameUpdatedAt = null;
+      });
       db.posts.forEach(p=>ensureArr(p,['tags','images','likes','collects']));
       db.commissions.forEach(c=>{ ensureArr(c,['images','timeline','collectors']); if(typeof c.collectCount!=='number') c.collectCount=0; });
       db.goods.forEach(g=>{ ensureArr(g,['images','collectors']); if(typeof g.collectCount!=='number') g.collectCount=0; });
@@ -33,7 +47,12 @@ window.Store = (function(){
       Object.keys(sc).forEach(k=>{ if(db.creditConfig[k]==null) db.creditConfig[k]=sc[k]; });
       return db; } }catch(e){}
     db = defaultDB(); seed(); save(); return db; }
-  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ /* 存储超限时忽略 */ } }
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); saveError=null; return true; }catch(e){ saveError=e; if(window&&window.console) console.warn('[Store] saveError 本地存储写入失败（可能超出浏览器配额），本次改动未持久化：', e&&e.message);
+    /* 回滚到上一次成功持久化的状态，避免内存与磁盘脱节导致后续读写基于未持久化数据 */
+    try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1}; } }catch(re){}
+    /* 前端弹窗提示（节流，避免连续 save 失败刷屏） */
+    if(window && window.U && U.toastError && !saveToastShown){ saveToastShown=true; U.toastError('本地存储写入失败，本次改动已回滚，请清理浏览器存储后重试'); setTimeout(()=>{ saveToastShown=false; }, 3000); }
+    return false; } }
   function reset(){ db=defaultDB(); seed(); save(); return db; }
 
   /* 表访问 */
@@ -166,45 +185,100 @@ window.Store = (function(){
       ['u7','智慧工地技术应用','#学习','col7',false,false],
       ['u7','城建项目管理模板分享','#学习','col7',false,false]
     ];
+    /* 帖子正文（按标题写真实内容，避免演示占位文案） */
+    const POST_TEXT = {
+      '高数期末复习攻略':'期末周把高数（上）的复习提纲整理了一遍：极限与连续、导数与微分、中值定理、不定积分、定积分应用五块，每块列了常考题型和两道例题。建议先把课本例题过一遍，再刷历年期末卷，最后两天只看错题。要电子版的评论区留言，我发群里。',
+      '求助：电脑蓝屏怎么办':'今早开机突然蓝屏，提示 0x0000007B，重启三次都一样。重插过内存条、也换了一根新的，还是在进系统前就崩。安全模式能进，怀疑是上次更新的驱动有问题。有同学遇到过吗，求一个排查顺序。',
+      '考研数据结构推荐书目':'准备 26 考研，408 的数据结构想找一本能吃透的书。现在在看王道单科，配严蔚敏的教材做补充，但代码题还是没思路。想问问学长学姐还有没有别的推荐，最好带习题解析。',
+      '四六级听力怎么练':'六级听力一直卡在 150 分上下。最近试了精听：一句一句听写，对完答案再跟读三遍，两周下来正确率明显上来了。泛听别浪费通勤时间，走路听真题原文就够。有一起练的可以约图书馆三楼。',
+      '选课系统又崩了':'选课系统又崩了，页面一直转圈，刷新就是 502。宿舍四个人同时抢一门公选，全都没进去。听说往年凌晨一点反而好进，今晚准备定闹钟再试。有抢到的同学说说几点进去的吗？',
+      '智能网联汽车实验报告分享':'感知实验做完了，报告整理成三部分：激光雷达点云预处理、相机与雷达的时间同步、融合后的目标检测结果。附了雨天和夜间的对比数据，雨天漏检率大概高了 8 个百分点。做同一套实验的同学可以对照看看。',
+      '车联网协议栈学习笔记':'这周把车联网协议栈梳理了一遍，从物理层到应用层，重点记了 DSRC 和 C-V2X 的差异，以及 BSM、SPaT 几种消息的用途。做成了一张分层图，考前看一遍比翻书快。需要的评论区说一声。',
+      '食品营养学重点整理':'食品营养学的重点集中在六大营养素、能量计算和各类人群膳食指南。我把 DRIs 里常用的几个表抄成了一页，蛋白质、脂肪供能比这些计算题一定要会。考前一周就靠这一页反复看。',
+      '食堂二楼新窗口测评':'食堂二楼新开的窗口今天去试了：麻辣香锅自选，人均 12 块左右，米饭免费加。味道偏重，微辣也够辣，排队大概十分钟。相比一楼套餐性价比高一些，推荐错峰，十二点以后人少。',
+      '电商运营案例分析':'课上分析了一个校园文创店的运营案例：三个月做到月销 800 单，靠开学季的宿舍地推加社群复购。最有意思的是它的转化漏斗，从曝光到下单只用了两步，比传统电商短很多。整理成 PPT 了，需要的找我。',
+      '求一份管理学原理笔记':'管理学原理下周随堂测，我上课漏了两节，笔记不全。想求一份完整的课堂笔记，可以付费，也可以拿我的经济学笔记交换。重点是组织行为那几章和几个经典理论模型。',
+      '海报作业求点评':'校园音乐节海报做完了，主视觉用紫绿撞色，想表达年轻和夜晚的感觉。自己看有点花，但老师说要有冲突感。想听大家的意见，特别是标题和日期的层级是不是不够清楚。',
+      'BIM建模入门经验分享':'BIM 入门踩过的坑记录一下：先定项目基点和标高，再建轴网，族库别用太复杂的；Revit 版本尽量和课程一致，不然会提示版本不兼容。练手从一栋小教学楼开始，两天能出第一版模型。',
+      '机械制图作业求带':'这周作业是支架的三视图加一个剖视图，画了两遍还是被退回，说剖面线方向不对。有没有同学能带一下，主要是剖切位置和可见轮廓那部分，可以请喝奶茶。',
+      '智能制造产线实习心得':'在智能制造产线实习三个月，最有感触的是节拍：工位再快，瓶颈工位不改善，整线产量上不去。另外 MES 报工一定要及时，不然数据全是假的。写了一份实习总结，可以给准备实习的同学参考。',
+      '人工智能学院学术讲座通知':'本周五晚七点，学院报告厅举办「大模型与智能体在校园场景的落地」讲座。主讲人为企业算法负责人，会讲到检索增强与工具调用，并现场演示一个校园问答智能体。座位先到先得，建议提前十分钟入场。',
+      '文旅学院社会实践动员会':'暑期社会实践动员会：本次主题为乡村振兴与文旅融合，组队前往周边两个县做调研。会上讲选题、分组与经费报销流程，报名后统一建群。大一同学也可参加，计入实践学分。',
+      '智能网联技术沙龙通知':'本期技术沙龙聊 C-V2X 外场测试，包括路侧单元部署与时延测量。现场会带一套测试设备演示。周四下午三点，实验楼 302，限 30 人，先报名先得。',
+      '食品健康实验开放日':'实验室开放日：可参观理化检测与微生物两个实验室，并现场做一次农残快检。想了解实验流程或准备做大创的同学都欢迎，请穿实验服、长发扎起。',
+      '数字商贸创新创业大赛':'创新创业大赛开始报名，赛道分校园服务、内容电商、数据分析三类。初赛提交商业计划书，决赛路演。一等奖 2000 元并推荐参加省赛，报名截止本月底。',
+      '艺术与新媒体毕业展通知':'毕业展开展：视觉传达、数字媒体、动画三个方向共 80 余件作品，含两组交互装置。展期两周，工作日晚上同样开放，欢迎来看展拍照。',
+      '智慧城建实地考察活动':'实地考察安排：前往装配式建筑工地，观摩预制构件吊装与灌浆工艺，现场由工程师讲解。早上八点集合，统一乘校车，安全帽由学院提供。名额 40 人。',
+      '智能制造产线参观通知':'组织企业参观：前往本地一家汽车零部件工厂，参观自动化装配线与仓储机器人，并安排工程师座谈，可咨询就业与实习。报名后需提交身份证信息用于入园登记。',
+      '机器学习入门书单推荐':'入门书单三本：先用《统计学习方法》打公式基础，再用《机器学习》（西瓜书）补算法直觉，最后用《动手学深度学习》写代码。顺序别反，不然容易被公式劝退。',
+      '公共管理案例分析':'案例分析课要交 3000 字报告，我整理了一个通用框架：背景与问题界定、利益相关方、方案比较、实施与评估。套这个框架写起来快很多，附一份范文结构。',
+      '自动驾驶感知算法讨论':'最近在讨论 BEV 与多传感器融合。纯视觉在逆光和雨天还是不稳，加毫米波雷达后鲁棒性明显好一些，但标定与同步成本上来了。想找同学一起复现一篇开源方案。',
+      '食品安全检测标准解读':'两个标准经常被混：GB 2760 是添加剂使用，GB 2762 是污染物限量。做课程报告一定要写清标准号和年份，检测方法对应 GB 5009 系列。整理了一张对照表。',
+      '直播带货运营技巧':'几个实操点：选品要看退货率而不是只看佣金；前 30 秒必须把利益点说清；停留时长比转化率更早反映问题。我们小组用这套方法把单场 GMV 做到了原来的两倍。',
+      '短视频剪辑教程分享':'剪辑入门三步走：先粗剪去废镜头，再统一字幕样式，最后调节奏加转场。导出 1080P 30 帧就够，别盲目上 4K。附一条校园 vlog 的时间线截图。',
+      '新媒体运营实习心得':'实习三个月，最大的体会是选题比拍摄重要。同一个校园题材，换一个提问式标题，播放量能差五倍。另外一定要建自己的素材库，临时找图最耗时间。',
+      '智慧工地技术应用':'几个落地应用：塔吊限位与吊钩可视化、人员实名制闸机、扬尘噪声在线监测。数据汇总到一个平台，项目经理在手机上就能看。真正的难点是网络和供电，不是软件。',
+      '城建项目管理模板分享':'常用三张表：进度计划（横道图加关键线路）、质量检查记录、安全隐患台账。每周更新一次，例会照着讲，比写长篇报告有用。模板已整理，评论区可索取。'
+    };
+    /* 帖子配图（本地实拍素材，缺失时自动不显示） */
+    const POST_IMG = { '高数期末复习攻略':'images/posts/study.jpg', '食堂二楼新窗口测评':'images/posts/canteen.jpg', '海报作业求点评':'images/posts/poster.jpg', '人工智能学院学术讲座通知':'images/posts/lecture.jpg' };
     db.posts = postSeed.map((p,i)=>{ const id='p'+(i+1); const ts=D(32-i);
       const col = db.colleges.find(c=>c.id===p[3]);
       return { id, authorId:p[0], title:p[1],
-        content:p[1]+'。'+(p[4]?('（'+(col?col.name:'')+'活动通知）活动时间地点详见正文，欢迎报名参加。'):'以下是个人经验与详细说明，欢迎交流讨论，有问题可在评论区留言。')+' 第'+(i+1)+'条帖子用于演示论坛列表与详情页。',
+        content: POST_TEXT[p[1]] || (p[1]+'。'+(p[4]?'活动时间地点详见正文，欢迎报名参加。':'欢迎在评论区交流讨论。')),
         tags:[p[2]], college:p[3], isNotice:!!p[4], anonymous:!!p[5],
-        images: i%5===0?[U.placeholder('图'+(i+1),300,200)]:[], likes:[], collects:[], commentCount:0, reportCount:0,
-        noticeMeta: p[4] ? { eventTime: D(-3-i), location: (col?col.name:'')+'活动中心', sponsor: p[3], cover: U.placeholder('活动'+(i+1),300,160), pinned: i<3 } : null,
+        images: POST_IMG[p[1]]?[POST_IMG[p[1]]]:[], likes:[], collects:[], commentCount:0, reportCount:0,
+        noticeMeta: p[4] ? { eventTime: D(-3-i), location: (col?col.name:'')+'活动中心', sponsor: p[3], cover: POST_IMG[p[1]]||'', pinned: i<3, signups:['u2','u3','u5'] } : null,
         createdAt:ts, updatedAt:ts };
     });
 
-    // 评论（≥20 条，含楼中楼）
-    const cmtSeed = [
-      ['p1','u2','感谢分享！保存了'],
-      ['p1','u3','笔记很清晰，赞一个'],
-      ['p1','u5','正好期末要用，太及时了'],
-      ['p2','u1','多听真题，精听泛听结合效果最好'],
-      ['p2','u6','建议每天半小时，坚持一个月'],
-      ['p3','u2','收藏了，谢谢学长'],
-      ['p3','u5','阅读确实要先看题干再定位'],
-      ['p4','u5','可能是内存条松动，重新插拔试试'],
-      ['p4','u2','也可能是显卡驱动，更新一下'],
-      ['p5','u4','同求带！我也不会'],
-      ['p6','u1','王道确实经典，配合视频更好'],
-      ['p7','u1','已报名！'],
-      ['p8','u3','明天去尝尝'],
-      ['p9','u5','凌晨12点刷最容易进'],
-      ['p9','u2','我试过，确实有效'],
-      ['p10','u3','想要，多少钱？'],
-      ['p11','u6','我这也经常掉线'],
-      ['p12','u5','座位图很有用'],
-      ['p13','u1','配色不错，字再大点'],
-      ['p14','u7','收到，谢谢通知'],
-      ['p15','u2','我有，回头私你'],
-      ['p1','u4','收藏收藏']
+    // 评论（按帖子主题对应，内容与正文一致；含楼中楼）
+    const CMT_SEED = [
+      ['高数期末复习攻略','u2','整理得很清楚，极限那块正好卡住我'],
+      ['高数期末复习攻略','u3','求电子版，评论区蹲一个'],
+      ['高数期末复习攻略','u5','期末就靠这份提纲了，谢谢'],
+      ['求助：电脑蓝屏怎么办','u2','先更新显卡驱动试试，我上次就是这个问题'],
+      ['求助：电脑蓝屏怎么办','u6','也可能是硬盘模式变了，进 BIOS 看下 AHCI'],
+      ['考研数据结构推荐书目','u5','王道配合视频过一遍就够了，代码题一定要手写'],
+      ['考研数据结构推荐书目','u2','收藏了，谢谢学长'],
+      ['四六级听力怎么练','u5','精听确实有用，我这样练涨了 20 分'],
+      ['四六级听力怎么练','u2','阅读先看题干再定位，比通读快很多'],
+      ['选课系统又崩了','u4','凌晨一点亲测能进，我蹲了两晚'],
+      ['选课系统又崩了','u2','今年虽然扩容了，但还是抢不到'],
+      ['智能网联汽车实验报告分享','u2','雨天漏检这块能发下原始数据吗'],
+      ['车联网协议栈学习笔记','u1','分层图求一份，考试要用'],
+      ['食品营养学重点整理','u3','DRIs 那几个表确实是重点，计算题必考'],
+      ['食堂二楼新窗口测评','u3','中午去试了，微辣就很辣，量很足'],
+      ['食堂二楼新窗口测评','u5','十二点半去基本不用排队'],
+      ['电商运营案例分析','u3','转化漏斗那段能展开讲讲吗'],
+      ['求一份管理学原理笔记','u6','我有完整笔记，可以换你的经济学笔记'],
+      ['海报作业求点评','u5','标题再大一号会更清楚，配色挺好的'],
+      ['BIM建模入门经验分享','u7','版本不兼容这个坑我也踩了，装 2020 版就好'],
+      ['机械制图作业求带','u7','剖面线跟着剖切箭头方向走，私聊发你图'],
+      ['智能制造产线实习心得','u2','节拍这段说到点上了，实习总结能借我看看吗'],
+      ['人工智能学院学术讲座通知','u1','会去，报告厅几点开门'],
+      ['文旅学院社会实践动员会','u3','请问大一能报名吗'],
+      ['智能网联技术沙龙通知','u5','C-V2X 时延测量这块很感兴趣'],
+      ['食品健康实验开放日','u4','开放日需要提前登记吗'],
+      ['数字商贸创新创业大赛','u2','组队还缺一个做数据的'],
+      ['艺术与新媒体毕业展通知','u6','毕业展几点关门，想下班过去'],
+      ['智慧城建实地考察活动','u7','安全帽现场发还是自己带'],
+      ['智能制造产线参观通知','u4','参观能问到实习机会吗'],
+      ['机器学习入门书单推荐','u1','西瓜书公式太多，建议先看统计学习方法'],
+      ['公共管理案例分析','u3','框架很实用，范文结构能发一份吗'],
+      ['自动驾驶感知算法讨论','u5','复现算我一个，我这边有标定工具'],
+      ['食品安全检测标准解读','u4','两个标准确实容易混，对照表求分享'],
+      ['直播带货运营技巧','u2','退货率这点太真实了'],
+      ['短视频剪辑教程分享','u6','导出 4K 是真的没必要，文件还大'],
+      ['新媒体运营实习心得','u2','选题比拍摄重要，深有同感'],
+      ['智慧工地技术应用','u7','供电确实是难点，工地经常断电'],
+      ['城建项目管理模板分享','u7','三张表模板求一份']
     ];
-    db.comments = cmtSeed.map((c,i)=>({ id:'c'+(i+1), postId:c[0], authorId:c[1], content:c[2], parentId:null, likes:[], createdAt:H(30-i), updatedAt:H(30-i), ts:H(30-i) }));
+    const pidOf = t => { const p=db.posts.find(x=>x.title===t); return p?p.id:'p1'; };
+    db.comments = CMT_SEED.map((c,i)=>({ id:'c'+(i+1), postId:pidOf(c[0]), authorId:c[1], content:c[2], parentId:null, likes:[], createdAt:H(40-i), updatedAt:H(40-i), ts:H(40-i) }));
     // 楼中楼回复
-    db.comments.push({ id:'cR1', postId:'p1', authorId:'u1', content:'@李婷 不客气～', parentId:'c1', likes:[], createdAt:H(28), updatedAt:H(28), ts:H(28) });
-    db.comments.push({ id:'cR2', postId:'p4', authorId:'u1', content:'@刘洋 好的我试试，谢谢！', parentId:'c8', likes:[], createdAt:H(6), updatedAt:H(6), ts:H(6) });
+    db.comments.push({ id:'cR1', postId:pidOf('高数期末复习攻略'), authorId:'u1', content:'@李婷 已经发群里了，查收～', parentId:'c1', likes:[], createdAt:H(28), updatedAt:H(28), ts:H(28) });
+    db.comments.push({ id:'cR2', postId:pidOf('四六级听力怎么练'), authorId:'u3', content:'@刘洋 坚持两周就能感觉到差别，加油', parentId:'c8', likes:[], createdAt:H(6), updatedAt:H(6), ts:H(6) });
 
     // 帖子点赞 / 收藏
     db.likes = [
@@ -243,13 +317,15 @@ window.Store = (function(){
       ['u4','资料分享：考研真题','有偿分享近三年机械原理真题','资料分享',15,'线上',false,'待接单'],
       ['u7','其他：帮忙填问卷','填一份调研问卷，5分钟搞定','其他',3,'线上',false,'待接单']
     ];
+    /* 委托配图（按订单类型匹配本地实拍素材） */
+    const TASK_IMG = ['images/task/parcel.jpg','images/posts/canteen.jpg','','images/posts/study.jpg','images/task/printout.jpg','images/task/parcel.jpg','images/goods/g6.jpg','images/posts/study.jpg','images/task/printout.jpg','images/task/parcel.jpg','images/posts/study.jpg',''];
     db.commissions = commSeed.map((c,i)=>{
       const id='m'+(i+1); const ts=D(10-i); const status=c[7];
       // 截止时间：已过期用过去时间，其余用未来时间，避免误判
       const deadline = status==='已过期' ? now - 86400000 : now + (i+1)*86400000 + 3600000*3;
       const obj={ id, publisherId:c[0], title:c[1], desc:c[2], category:c[3], price:c[4], deadline,
         location:c[5], bargainable:!!c[6], status, acceptedBy:null, orderNo:orderNo('CM',i),
-        frozen:false, images:i%3===0?[U.placeholder('委托图',300,200)]:[],
+        frozen:false, images:TASK_IMG[i]?[TASK_IMG[i]]:[],
         timeline:[{status:'待接单',ts}], collectCount:0, collectors:[], createdAt:ts, updatedAt:ts };
       // 接单人（已完成/待验收/进行中/已接单都有接单人）
       if(['已完成','待验收','进行中','已接单'].includes(status)){
@@ -302,7 +378,7 @@ window.Store = (function(){
       const id='g'+(i+1); const ts=D(12-i); const status=g[9];
       const obj={ id, sellerId:g[0], title:g[1], desc:g[2], category:g[3], quality:g[4], price:g[5], origin:g[6],
         location:g[7], bargainable:!!g[8], status, orderNo:orderNo('GD',i),
-        images:[U.placeholder(g[1].slice(0,4),300,300)], collectCount:0, collectors:[], buyerId:null, soldAt:null,
+        images:['images/goods/g'+(i+1)+'.jpg'], collectCount:0, collectors:[], buyerId:null, soldAt:null,
         createdAt:ts, updatedAt:ts };
       if(status==='已售出'){ obj.buyerId = g[0]==='u1'?'u2':'u1'; obj.soldAt=ts+86400000; }
       if(status==='已预订'){ obj.buyerId = g[0]==='u1'?'u3':'u2'; }
@@ -382,8 +458,8 @@ window.Store = (function(){
 
     // 举报（进入后台待处理）
     db.reports = [
-      {id:U.uid('rp'),reporterId:'u5',targetType:'post',targetId:'p11',reason:'内容不实/疑似广告',status:'待处理',ts:H(5)},
-      {id:U.uid('rp'),reporterId:'u3',targetType:'goods',targetId:'g9',reason:'价格异常，疑似虚假',status:'待处理',ts:H(3)}
+      {id:U.uid('rp'),reporterId:'u5',targetType:'post',targetId:'p11',reason:'内容不实/疑似广告',status:'待处理',verifyStatus:'待审核',ts:H(5)},
+      {id:U.uid('rp'),reporterId:'u3',targetType:'goods',targetId:'g9',reason:'价格异常，疑似虚假',status:'待处理',verifyStatus:'待审核',ts:H(3)}
     ];
 
     // 信用规则配置（可扩展，不写死在业务代码里）
@@ -448,7 +524,16 @@ window.Store = (function(){
   }
 
   async function syncFromCloud(){
-    if(!window.API || !API.isOnline()) return;
+    if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0};
+    var stats = {newPosts:0, newComms:0, newGoods:0};
+    var ensureUser = function(uid, college){
+      if(uid && !find('users', uid)){
+        insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
+          avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
+          verified:false, credit:80, bio:'', banned:false, isAdmin:false,
+          follows:[], fans:[], createdAt:Date.now() });
+      }
+    };
     try{
       /* 拉帖子（upsert：云端更新会覆盖本地） */
       const posts = await API.rest('posts', {
@@ -468,6 +553,7 @@ window.Store = (function(){
               createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null
             };
           });
+          stats.newPosts++;
         });
       }
       /* 拉委托（upsert） */
@@ -488,6 +574,7 @@ window.Store = (function(){
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt
             };
           });
+          stats.newComms++;
         });
       }
       /* 拉闲置（upsert） */
@@ -509,10 +596,12 @@ window.Store = (function(){
               collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt
             };
           });
+          stats.newGoods++;
         });
       }
       save();
-    }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); }
+      return stats;
+    }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); return stats; }
   }
 
   /* ============ 用户个人数据全量同步（多设备互通核心） ============
@@ -702,6 +791,7 @@ window.Store = (function(){
   }
 
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData };
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData,
+    get saveError(){ return saveError; } };
 })();
 Store.load();

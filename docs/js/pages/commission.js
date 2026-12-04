@@ -6,6 +6,8 @@ window.CommPage = (function(){
     const u=me();
     const cat=ctx.params.cat||'', status=ctx.params.status||'', kw=ctx.params.kw?decodeURIComponent(ctx.params.kw):'';
     let arr=S.Comm.list({cat,status,kw});
+    const pr=_priceRange();
+    if(pr){ if(pr.min!=null) arr=arr.filter(c=>Number(c.price)>=pr.min); if(pr.max!=null) arr=arr.filter(c=>Number(c.price)<=pr.max); }
     const sort=ctx.params.sort||'new';
     if(sort==='price') arr=U.sortBy(arr,'price','asc'); else if(sort==='hot') arr=U.sortBy(arr,'hot','desc'); else arr=U.sortBy(arr,'created','desc');
     const listHtml = arr.length? Components.paged('commlist', arr, Components.commItem, 6) : Components.empty('📋','暂无委托，发布一个试试');
@@ -21,19 +23,32 @@ window.CommPage = (function(){
         ${S.Comm.STATUS.map(s=>`<span class="f ${status===s?'active':''}" onclick="Router.go('/commission/status/${encodeURIComponent(s)}')">${U.esc(s)}</span>`).join('')}
       </div>
       <div class="filter-row">
-        <input class="price-in" id="cm_min" type="number" placeholder="最低价">
+        <input class="price-in" id="cm_min" type="number" placeholder="最低价" value="${pr&&pr.min!=null?pr.min:''}">
         <span class="muted">-</span>
-        <input class="price-in" id="cm_max" type="number" placeholder="最高价">
+        <input class="price-in" id="cm_max" type="number" placeholder="最高价" value="${pr&&pr.max!=null?pr.max:''}">
         <select class="sort-sel" id="cm_sort" onchange="Router.go('/commission/sort/'+this.value)">
           <option value="new" ${sort==='new'?'selected':''}>最新</option>
           <option value="price" ${sort==='price'?'selected':''}>价格</option>
         </select>
-        <button class="btn btn-sm" onclick="U.toast('已筛选：价格 '+(document.getElementById('cm_min').value||'不限')+' ~ '+(document.getElementById('cm_max').value||'不限'))">筛选</button>
+        <button class="btn btn-sm" onclick="CommPage._applyPrice()">筛选</button>
       </div>
+      ${pr?`<div class="muted" style="margin:2px 0 8px">已按价格 ¥${pr.min!=null?pr.min:'不限'} – ¥${pr.max!=null?pr.max:'不限'} 筛选 · <a onclick="CommPage._clearPrice()">清除</a></div>`:''}
       <div class="muted" style="margin:2px 0 10px">共 ${arr.length} 个委托 · <a onclick="Router.go('/mine/commission')">我的委托</a></div>
       ${listHtml}
     </div>${Components.tabbar('/commission')}`;
   }
+  /* 价格区间筛选（写入 sessionStorage，重新渲染列表时生效） */
+  function _priceRange(){ try{ return U.safeJson(sessionStorage.getItem('cm_price'), null); }catch(e){ return null; } }
+  function _applyPrice(){
+    const mn=document.getElementById('cm_min').value, mx=document.getElementById('cm_max').value, p={};
+    if(mn!=='') p.min=Number(mn); if(mx!=='') p.max=Number(mx);
+    if(p.min!=null&&p.max!=null&&p.min>p.max){ U.toastError('最低价不能大于最高价'); return; }
+    if(p.min==null&&p.max==null) sessionStorage.removeItem('cm_price');
+    else sessionStorage.setItem('cm_price', JSON.stringify(p));
+    U.toastSuccess(p.min==null&&p.max==null?'已取消价格筛选':'筛选完成');
+    Router.go(Router.current||'/commission');
+  }
+  function _clearPrice(){ sessionStorage.removeItem('cm_price'); Router.go(Router.current||'/commission'); }
   function _new(){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } Router.go('/commission/new'); }
 
   function newComm(){
@@ -93,7 +108,7 @@ window.CommPage = (function(){
         <div class="muted mt8">${U.esc(c.category)} · <span style="color:var(--danger);font-weight:600">${U.money(c.price)}</span> · 截止 ${U.fmtDeadline(c.deadline)} · ${U.esc(c.location)}${c.bargainable?' · 可议价':''}</div>
         <div class="muted" style="font-size:11px">订单号：${U.esc(c.orderNo||c.id)}</div>
         <div style="margin:10px 0;white-space:pre-wrap">${U.esc(c.desc)}</div>
-        ${(c.images||[]).map(s=>`<img src="${s}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
+        ${(c.images||[]).map(s=>`<img src="${U.safeImg(s)}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
       </div>
       <div class="card card-pad">
         <b>状态时间线</b>
@@ -134,24 +149,27 @@ window.CommPage = (function(){
       if(c.status==='待接单') return `<button class="btn btn-block btn-danger mb8" onclick="CommPage._cancel('${c.id}')">取消订单</button>`;
     }
     if(role==='acc'){
-      if(c.status==='进行中') return `<button class="btn btn-block btn-line mb8" onclick="U.toastSuccess('已催单（演示）')">催单</button>`;
+      if(c.status==='进行中') return `<button class="btn btn-block btn-line mb8" onclick="CommPage._urge('${c.id}')">催单</button>`;
       if(c.status==='待验收') return `<button class="btn btn-block mb8" onclick="CommPage._st('${c.id}','已完成')">确认完成</button>`;
     }
     return '';
   }
   function _bid(id){ const q=Number(document.getElementById('b_quote').value),n=document.getElementById('b_note').value.trim();
     const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess('已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
-  function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后将冻结对应金额',()=>{ const r=S.Comm.acceptBid(cid,bid); if(r.ok){ U.toastSuccess('已选定接单人'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
-  function _st(cid,st){ U.confirm('确认将订单状态更新为「'+st+'」？',()=>{ S.Comm.changeStatus(cid,st); U.toastSuccess('状态已更新'); Router.go('/commission/'+cid); }); }
-  function _cancel(cid){ U.confirm('确认取消该订单？已冻结的演示金额将退回',()=>{ S.Comm.changeStatus(cid,'已取消'); U.toastSuccess('订单已取消'); Router.go('/commission/'+cid); }); }
+  function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后将冻结对应金额',()=>{ const r=S.Comm.acceptBid(cid,bid,me()?me().id:null); if(r.ok){ U.toastSuccess('已选定接单人'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
+  function _st(cid,st){ U.confirm('确认将订单状态更新为「'+st+'」？',()=>{ const r=S.Comm.changeStatus(cid,st,null,me().id); if(r.ok){ U.toastSuccess('状态已更新'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
+  function _urge(cid){ const c=S.Comm.get(cid); if(!c||!c.acceptedBy){ U.toastError('暂无接单人'); return; }
+    Store.insert('notifications',{id:U.uid('n'),userId:c.acceptedBy,type:'订单状态',content:'发布人催单：《'+c.title+'》，请尽快完成',refType:'commission',refId:cid,read:false,ts:Date.now()});
+    U.toastSuccess('已催单，接单人会收到提醒'); Router.go('/commission/'+cid); }
+  function _cancel(cid){ U.confirm('确认取消该订单？已冻结的演示金额将退回',()=>{ const r=S.Comm.changeStatus(cid,'已取消',null,me().id); if(r.ok){ U.toastSuccess('订单已取消'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
   function _collect(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } const r=S.Comm.collect(cid,me().id); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
-  function _report(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } Store.insert('reports',{id:U.uid('rp'),reporterId:me().id,targetType:'commission',targetId:cid,reason:v,status:'待处理',ts:Date.now()}); U.toastSuccess('已举报'); }); }
+  function _report(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } Store.insert('reports',{id:U.uid('rp'),reporterId:me().id,targetType:'commission',targetId:cid,reason:v,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); U.toastSuccess('已举报'); }); }
   let _star=0;
   function _setStar(n){ _star=n; const el=document.getElementById('rv_star'); if(el) el.innerHTML=[1,2,3,4,5].map(i=>`<span class="${i<=n?'on':''}" onclick="CommPage._setStar(${i})">${i<=n?'★':'☆'}</span>`).join(''); }
   function _review(cid){ const v=document.getElementById('rv_content').value.trim(); if(!_star){ U.toast('请选择评分'); return; }
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
-  return { list, newComm, detail, _new, _submit, _bid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review };
+  return { list, newComm, detail, _new, _submit, _bid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
 })();

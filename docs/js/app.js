@@ -11,9 +11,9 @@
   /* ============ bootstrap：健康检查 + 会话恢复 + 降级横幅 ============ */
   async function bootstrap(){
     const cfg = window.CAMPUSHUB_CONFIG||{};
-    /* 降级横幅：未配置后端 或 Sess.mode!=='online' 时显示 */
-    if(!cfg.supabaseUrl){
-      showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
+    /* 降级横幅：仅在"配了后端却连不上"时提示；演示模式/纯离线不打扰 */
+    if(!cfg.backend){
+      if(!cfg.demo) showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
     }else{
       /* 在线模式：健康检查 + 会话校验 */
       try{
@@ -96,9 +96,30 @@
     document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ _lastSyncAt=0; tick(); } /* 切回前台立即同步一次 */ });
   }
 
+  /* ============ 云端定时同步：每 4s 拉帖子/委托/闲置，有新增才刷新 ============ */
+  let _cloudSyncTimer=null;
+  function startCloudSync(){
+    if(_cloudSyncTimer) return;
+    if(!(window.API && API.isOnline())) return;
+    const tick=async ()=>{
+      if(document.hidden) return;
+      try{
+        if(window.Store && Store.syncFromCloud){
+          const stats = await Store.syncFromCloud();
+          if(stats && (stats.newPosts||stats.newComms||stats.newGoods) && window.Router){
+            Router.render();
+          }
+        }
+      }catch(e){ /* ignore */ }
+    };
+    _cloudSyncTimer=setInterval(tick, 4000);
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tick(); });
+  }
+
   // 根路径：默认进入论坛
   Router.on('/', ()=>{ if(cur()){ Router.go('/forum'); return ''; } Router.go('/forum'); return Components.loadingState(); });
   Router.on('/login', ()=>AuthPage.login());
+  Router.on('/login/reset', ()=>AuthPage.reset());
   Router.on('/register', ()=>AuthPage.register());
 
   // 论坛（浏览公开 / 写需登录）
@@ -134,6 +155,7 @@
   // 我的（全部需登录）
   Router.on('/mine', requireLogin(MinePage.mine));
   Router.on('/mine/profile', requireLogin(MinePage.profile));
+  Router.on('/mine/password', requireLogin(MinePage.password));
   Router.on('/mine/verify', requireLogin(MinePage.verify));
   Router.on('/mine/follows', requireLogin(MinePage.follows));
   Router.on('/mine/fans', requireLogin(MinePage.fans));
@@ -162,4 +184,5 @@
   Router.start();
   try{ bootstrap(); }catch(e){ console.error('[bootstrap]', e); }
   try{ startUnreadPolling(); }catch(e){ console.error('[poll]', e); }
+  try{ startCloudSync(); }catch(e){ console.error('[cloudSync]', e); }
 })();
