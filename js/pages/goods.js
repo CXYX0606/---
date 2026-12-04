@@ -77,9 +77,9 @@ window.GoodsPage = (function(){
     </div>`;
   }
   let _imgs=[];
-  function _addImg(){ U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
+  function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
   function _renderImgs(){ const w=document.getElementById('g_imgs'); if(!w) return;
-    w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${s}" class="img-prev"><span class="img-del" onclick="GoodsPage._rmImg(${i})">×</span></span>`).join(''); }
+    w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev"><span class="img-del" onclick="GoodsPage._rmImg(${i})">×</span></span>`).join(''); }
   function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }
   function _submit(){
     const u=me(); const title=document.getElementById('g_title').value.trim();
@@ -105,7 +105,7 @@ window.GoodsPage = (function(){
     return `${Components.navbar('闲置详情',{back:true})}
     <div class="page">
       <div class="card card-pad">
-        ${(g.images||[]).map(s=>`<img src="${s}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
+        ${(g.images||[]).map(s=>`<img src="${U.safeImg(s)}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
         <h3 style="margin:6px 0">${U.esc(g.title)}</h3>
         <div class="row between"><span style="color:var(--danger);font-size:20px;font-weight:600">${U.money(g.price)}</span>${g.origin?`<span class="muted" style="text-decoration:line-through">原价 ${U.money(g.origin)}</span>`:''}</div>
         <div class="mt8"><span class="tag tag-gray">${U.esc(g.quality)}</span><span class="tag tag-gray">${U.esc(g.category)}</span>${g.bargainable?'<span class="tag">可小刀</span>':''}${U.statusTag(g.status)}</div>
@@ -167,8 +167,8 @@ window.GoodsPage = (function(){
   function _edit(id){ const g=Store.find('goods',id); if(!g) return;
     U.modal({ title:'编辑价格', html:`<div class="field"><label>售价（¥）</label><input id="ed_price" type="number" value="${g.price}"></div><div class="field"><label>原价（¥）</label><input id="ed_origin" type="number" value="${g.origin||0}"></div>`,
       buttons:[{text:'取消',cls:'btn-line'},{text:'保存',handler:()=>{ const p=Number(document.getElementById('ed_price').value); if(!(p>0)){ U.toast('价格需大于0'); return false; } S.Goods.update(id,{price:p, origin:Number(document.getElementById('ed_origin').value)||0}); U.toastSuccess('已保存'); Router.go('/goods/'+id); }}] }); }
-  function _acceptWant(wid){ U.confirm('确认接受该预订？其他想要将自动拒绝',()=>{ const r=S.Goods.acceptWant(wid); if(r.ok){ U.toastSuccess('已接受预订'); } else U.toastError(r.msg||'操作失败'); Router.go('/goods/'+Store.find('goodsWants',wid).goodsId); }); }
-  function _rejectWant(wid){ const w=Store.find('goodsWants',wid); S.Goods.rejectWant(wid); U.toastSuccess('已拒绝'); if(w) Router.go('/goods/'+w.goodsId); }
+  function _acceptWant(wid){ U.confirm('确认接受该预订？其他想要将自动拒绝',()=>{ const r=S.Goods.acceptWant(wid,me()?me().id:null); if(r.ok){ U.toastSuccess('已接受预订'); } else U.toastError(r.msg||'操作失败'); Router.go('/goods/'+Store.find('goodsWants',wid).goodsId); }); }
+  function _rejectWant(wid){ const w=Store.find('goodsWants',wid); const r=S.Goods.rejectWant(wid,me()?me().id:null); if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; } U.toastSuccess('已拒绝'); if(w) Router.go('/goods/'+w.goodsId); }
 
   /* 地图定位占位：地图 SDK 需后端配置 key，当前手动输入楼栋级地址兜底 */
   function _pickLoc(){

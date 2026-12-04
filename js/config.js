@@ -11,7 +11,7 @@
       cloudbaseUrl: '',
       cloudbaseKey: '',
       // 腾讯云自建后端基址（次优先；留空则降级到 Supabase）
-      txcApiBase: 'http://localhost:8080/api',
+      txcApiBase: '',
       // Supabase 兼容字段（最后回滚兜底）
       supabaseUrl: 'https://khgzgdceshssmhjokdea.supabase.co',
       supabaseAnonKey: 'sb_publishable_3GO4NK5Im5nIXKKbOzD2rw_n79cOzpi'
@@ -49,10 +49,10 @@
   var supabaseUrl = (override.supabaseUrl || picked.supabaseUrl || '').replace(/\/+$/, '');
   var supabaseAnonKey = override.supabaseAnonKey || picked.supabaseAnonKey || '';
 
-  /* 演示模式（默认开启）：只用本地演示数据，零网络请求。
+  /* 演示模式（默认关闭）：开启后只用本地演示数据，零网络请求。
    * 演示/答辩当天最稳：不依赖后端是否启动、不出现"服务不可用"降级横幅、登录与发帖全部本地即时完成。
-   * 需要切回真实后端联调时，在 index.html 里加 window.__CAMPUSHUB_OVERRIDE__={demo:false} 即可，
-   * 或把下面的 true 改成 false。 */
+   * 需要切回真实后端联调时保持默认即可；要回到纯本地演示，在加载 config.js 之前设置
+   * window.__CAMPUSHUB_OVERRIDE__ = { demo: true }，或把下面的 false 改成 true。 */
   var demo = override.demo !== undefined ? !!override.demo : true;
   if (demo) {
     cloudbaseUrl = ''; cloudbaseKey = '';

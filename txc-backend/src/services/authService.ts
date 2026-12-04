@@ -244,3 +244,39 @@ export async function changePassword(
     [`修改密码成功 sid=${sid} ip=${ip}`, userId, ip, userAgent],
   );
 }
+// 找回密码（未登录）：学号 + 手机号核验身份 → 重置密码
+export async function resetPassword(
+  sid: string,
+  phone: string,
+  newPassword: string,
+  ip: string,
+  userAgent: string,
+): Promise<void> {
+  const sidVal = assertSid(sid);
+  const phoneVal = assertPhone(phone);
+  const newPwd = assertPassword(newPassword);
+
+  // 查 profile：校验学号与手机号匹配
+  const profileResult = await query(
+    "SELECT id, phone FROM profiles WHERE sid = $1",
+    [sidVal],
+  );
+  if (profileResult.rows.length === 0) {
+    throw new ApiError("NOT_FOUND", "该学号未注册", 404);
+  }
+  const profile = profileResult.rows[0] as { id: string; phone: string };
+  if (profile.phone !== phoneVal) {
+    throw new ApiError("INVALID_CREDENTIALS", "学号与手机号不匹配", 401);
+  }
+
+  // 更新密码
+  const email = sidToEmail(sidVal);
+  const newHash = await hashPassword(newPwd);
+  await query("UPDATE auth_users SET password_hash = $1 WHERE email = $2", [newHash, email]);
+
+  // 审计
+  await query(
+    "INSERT INTO audit_logs (action, detail, operator_id, ip, user_agent) VALUES ('reset_password', $1, $2, $3, $4)",
+    [`找回密码成功 sid=${sidVal} ip=${ip}`, profile.id, ip, userAgent],
+  );
+}

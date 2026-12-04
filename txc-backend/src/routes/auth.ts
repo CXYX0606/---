@@ -1,7 +1,7 @@
 // routes/auth.ts —— 认证路由（等价 5 个 Edge Functions）
 
 import { FastifyInstance, FastifyRequest } from "fastify";
-import { register, login, logout, refresh, changePassword } from "../services/authService.js";
+import { register, login, logout, refresh, changePassword, resetPassword } from "../services/authService.js";
 import { requireUser } from "../middlewares/auth.js";
 import { readJson, ValidationError } from "../utils/validate.js";
 import { ok, ApiError } from "../utils/response.js";
@@ -66,6 +66,27 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const ip = clientIp(req);
     const ua = req.headers["user-agent"] ?? "";
     await changePassword(user.id, oldPassword, newPassword, ip, ua);
+    return reply.code(200).send(ok({ ok: true }));
+  });
+
+  // POST /api/auth/reset-password（公开：学号 + 手机号核验身份后重置）
+  app.post("/api/auth/reset-password", async (req, reply) => {
+    const body = readJson(req.body);
+    const sid = body.sid;
+    const phone = body.phone;
+    const newPassword = body.newPassword;
+    if (typeof sid !== "string" || !sid) {
+      throw new ValidationError("缺少学号");
+    }
+    if (typeof phone !== "string" || !phone) {
+      throw new ValidationError("缺少手机号");
+    }
+    if (typeof newPassword !== "string" || !newPassword) {
+      throw new ValidationError("缺少新密码");
+    }
+    const ip = clientIp(req);
+    const ua = req.headers["user-agent"] ?? "";
+    await resetPassword(sid, phone, newPassword, ip, ua);
     return reply.code(200).send(ok({ ok: true }));
   });
 }

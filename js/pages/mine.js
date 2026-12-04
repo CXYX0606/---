@@ -1,4 +1,4 @@
-/* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 钱包 / 通知 / 搜索 */
+/* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 交易流水 / 通知 / 搜索 */
 window.MinePage = (function(){
   const me = ()=>S.Auth.current();
 
@@ -23,11 +23,6 @@ window.MinePage = (function(){
       </div>
       <div class="page-pad">
 
-        <div class="card wallet-mini mt8" onclick="Router.go('/mine/wallet')">
-          <div class="between"><span class="muted">账户余额（演示虚拟币）</span><span class="muted">收支明细 ›</span></div>
-          <div class="wm-bal">${U.money(S.Wallet.get(u.id).balance)}</div>
-          <div class="muted" style="font-size:11px">冻结中 ${U.money(S.Wallet.get(u.id).frozen||0)} · 完成委托/闲置交易后自动结算</div>
-        </div>
         <div class="card wallet-mini mt8" onclick="Router.go('/mine/credit')">
           <div class="between"><span class="muted">我的信用分</span><span class="muted">查看明细 ›</span></div>
           <div class="wm-bal">${Components.creditBadge(u.credit)}</div>
@@ -82,7 +77,7 @@ window.MinePage = (function(){
   function _switch(){ S.Auth.logout(); U.toast('已退出，请选择要切换的账号'); Router.go('/login'); }
   function _logout(){ U.confirm('确认退出登录？',()=>{ S.Auth.logout(); Router.go('/login'); }); }
   function _reset(){ U.confirm('确认清空所有演示数据并恢复种子？（会清除你的所有操作）',()=>{ Store.reset(); try{ S.Comm.checkExpire(); }catch(e){} U.toastSuccess('已恢复种子数据'); Router.go('/login'); }); }
-  function _admin(){ location.href='admin.html'; }
+  function _admin(){ var d=window.CAMPUSHUB_CONFIG&&window.CAMPUSHUB_CONFIG.demo; location.href=d?'demo-admin.html':'admin.html'; }
 
   /* 修改资料 */
   function profile(){ const u=me();
@@ -253,15 +248,15 @@ window.MinePage = (function(){
       ${cur.length?`<div class="goods-grid">${cur.map(Components.goodsItem).join('')}</div>`:Components.empty('🛍️','暂无记录')}
     </div>`; }
 
-  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id); const w=S.Wallet.get(u.id);
-    return `${Components.navbar('我的钱包',{back:true})}<div class="page">
+  function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);
+    return `${Components.navbar('交易流水',{back:true})}<div class="page">
       <div class="card card-pad" style="background:linear-gradient(135deg,#7b61ff,#9d8bff);color:#fff">
-        <div class="between"><span style="opacity:.85">账户余额</span><span style="opacity:.85;font-size:11px">演示虚拟币</span></div>
-        <div style="font-size:30px;font-weight:700;margin:6px 0">${U.money(w.balance)}</div>
-        <div style="opacity:.85;font-size:12px">冻结中 ${U.money(w.frozen||0)} · 累计交易 ${txs.length} 笔</div>
+        <div class="between"><span style="opacity:.85">累计交易</span><span style="opacity:.85;font-size:11px">微信/支付宝线上支付</span></div>
+        <div style="font-size:30px;font-weight:700;margin:6px 0">${txs.length} 笔</div>
+        <div style="opacity:.85;font-size:12px">本平台不代收资金，仅记录交易流水</div>
       </div>
       <div class="card card-pad"><b>收支明细（${txs.length}）</b>${txs.length?txs.map(t=>`<div class="tx-item"><div><b>${U.esc(t.type)}</b><div class="muted">${U.fmtTime(t.ts)} · ${U.esc(t.desc)}</div></div><span style="color:${t.from===u.id?'var(--danger)':'var(--success)'};font-weight:600">${t.from===u.id?'-':'+'}${U.money(t.amount)}</span></div>`).join(''):'<div class="muted">暂无交易</div>'}</div>
-      <p class="muted" style="font-size:11px;text-align:center">平台内使用虚拟币结算，不涉及真实资金充值或提现。</p>
+      <p class="muted" style="font-size:11px;text-align:center">本平台不代收资金，请使用微信/支付宝等线上方式完成支付；此处仅记录交易流水备查。</p>
     </div>`; }
 
   let _notifType='all';
@@ -294,7 +289,7 @@ window.MinePage = (function(){
       <div class="filter-bar">${types.map(t=>`<span class="f ${type===t[0]?'active':''}" onclick="MinePage._setSearchType('${t[0]}','${encodeURIComponent(kw)}')">${t[1]}</span>`).join('')}</div>
       ${r.posts.length?`<b>帖子（${r.posts.length}）</b>${r.posts.map(p=>{const a=S.User.get(p.authorId); return `<div class="card post-item" onclick="Router.go('/forum/${p.id}')"><b>${U.hl(p.title,kw)}</b><div class="muted">${p.anonymous?'匿名用户':U.esc(a?a.name:'')} · ${U.fromNow(p.createdAt)} · 💬${p.commentCount}</div><div class="summary">${U.hl((p.content||'').slice(0,60),kw)}</div></div>`;}).join('')}`:''}
       ${r.commissions.length?`<b class="mt8" style="display:block">委托（${r.commissions.length}）</b>${r.commissions.map(c=>`<div class="card comm-card" onclick="Router.go('/commission/${c.id}')"><div class="between"><b>${U.hl(c.title,kw)}</b>${U.statusTag(c.status)}</div><div class="meta"><span class="price">${U.money(c.price)}</span><span class="tag tag-gray">${U.esc(c.category)}</span></div></div>`).join('')}`:''}
-      ${r.goods.length?`<b class="mt8" style="display:block">闲置（${r.goods.length}）</b><div class="goods-grid">${r.goods.map(g=>`<div class="card goods-card" onclick="Router.go('/goods/${g.id}')"><img class="cover" src="${(g.images&&g.images[0])||U.placeholder('物品',300,300)}"><b class="ellipsis" style="display:block;margin-top:6px">${U.hl(g.title,kw)}</b><div class="mt8"><span class="price">${U.money(g.price)}</span></div><div class="mt8">${U.statusTag(g.status)}</div></div>`).join('')}</div>`:''}
+      ${r.goods.length?`<b class="mt8" style="display:block">闲置（${r.goods.length}）</b><div class="goods-grid">${r.goods.map(g=>`<div class="card goods-card" onclick="Router.go('/goods/${g.id}')"><img class="cover" src="${U.safeImg((g.images&&g.images[0])||U.placeholder('物品',300,300))}"><b class="ellipsis" style="display:block;margin-top:6px">${U.hl(g.title,kw)}</b><div class="mt8"><span class="price">${U.money(g.price)}</span></div><div class="mt8">${U.statusTag(g.status)}</div></div>`).join('')}</div>`:''}
       ${r.users.length?`<b class="mt8" style="display:block">用户（${r.users.length}）</b>${r.users.map(x=>`<div class="card row" onclick="Router.go('/user/${x.id}')">${Components.avatar(x,40)}<div class="grow"><b>${U.hl(x.name,kw)}</b><div class="muted">${U.esc(x.class)}</div></div></div>`).join('')}`:''}
       ${(!r.posts.length&&!r.commissions.length&&!r.goods.length&&!r.users.length)?Components.empty('🔍','没有找到与「'+U.esc(kw)+'」相关的内容'):''}
     </div>`; }

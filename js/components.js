@@ -30,7 +30,7 @@ window.Components = (function(){
 
   function avatar(u, size){ if(!u) return '<div class="avatar">?</div>';
     const st = size?`style="width:${size}px;height:${size}px;font-size:${Math.round(size/2.4)}px"`:'';
-    return `<div class="avatar" ${st}>${u.avatar?`<img src="${u.avatar}" alt="">`:U.esc((u.name||'?').slice(0,1))}</div>`; }
+    return `<div class="avatar" ${st}>${u.avatar?`<img src="${U.safeImg(u.avatar)}" alt="">`:U.esc((u.name||'?').slice(0,1))}</div>`; }
   function userName(u){ if(!u) return '未知用户'; return U.esc(u.nickname||u.name); }
 
   /* 头像上传组件 */
@@ -197,14 +197,14 @@ window.Components = (function(){
     return `<div class="card post-item ${p.isNotice?'post-notice-bg':''}" onclick="Router.go('/forum/${p.id}')">
       <div class="row">${av}<div class="grow"><b class="ellipsis">${U.esc(p.title)}</b><div class="muted">${U.esc(name)}${isAnon?' · 匿名':''}${col?' · '+U.esc(col):''} · ${U.fromNow(p.createdAt)}</div></div>${p.isNotice?'<span class="nc-badge">通知</span>':''}</div>
       <div class="summary">${U.esc((p.content||'').slice(0,90))}</div>
-      ${p.images&&p.images[0]?`<img class="cover" src="${p.images[0]}" alt="">`:''}
+      ${p.images&&p.images[0]?`<img class="cover" src="${U.safeImg(p.images[0])}" alt="">`:''}
       <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">赞 ${(p.likes||[]).length} · 评论 ${p.commentCount||0} · 收藏 ${(p.collects||[]).length}</span></div>
     </div>`; }
   function commItem(c){ const u=S.User.get(c.publisherId);
     const emoji={'代取快递':'📦','代买代购':'🍱','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'📝'}[c.category]||'📌';
     const img=(c.images&&c.images[0])||'';
     return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
-      <div class="comm-thumb">${img?`<img src="${img}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`:emoji}</div>
+      <div class="comm-thumb">${img?`<img src="${U.safeImg(img)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`:emoji}</div>
       <div class="comm-body">
         <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
         <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?(u.nickname||u.name):'未知')}</div>
@@ -215,7 +215,7 @@ window.Components = (function(){
   function goodsItem(g){
     const img = (g.images && g.images[0]) || '';
     return `<div class="card goods-card" onclick="Router.go('/goods/${g.id}')">
-      <div class="goods-ph">${img?`<img src="${img}" alt="${U.esc(g.title)}" loading="lazy">`:`<span>${U.esc(g.category)}</span>`}</div>
+      <div class="goods-ph">${img?`<img src="${U.safeImg(img)}" alt="${U.esc(g.title)}" loading="lazy">`:`<span>${U.esc(g.category)}</span>`}</div>
       <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
       <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
