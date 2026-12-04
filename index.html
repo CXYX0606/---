@@ -39,32 +39,13 @@
 <div id="app"></div>
 <script>
 /* 全局错误捕获：把脚本加载错误与未处理异常显示在页面顶部，便于定位 */
-var _errShown = {};
 window.addEventListener('error', function(e){
-  /* 资源加载错误（img/link/script 404）：e.message 空、e.target 是元素 → 友好提示并去重，不显示 [object Event] */
-  var tgt = e && e.target;
-  if(tgt && (tgt.tagName==='IMG'||tgt.tagName==='LINK'||tgt.tagName==='SCRIPT'||tgt.tagName==='AUDIO'||tgt.tagName==='VIDEO')){
-    var src = (tgt.currentSrc||tgt.src||tgt.href||'');
-    if(src){
-      var short = src.replace(/^https?:\/\/[^/]+/,'').slice(0,60);
-      if(_errShown['res:'+short]) return;
-      _errShown['res:'+short] = 1;
-      showErr('资源加载失败: ' + short);
-    }
-    return;
-  }
-  var msg = (e && e.message) ? e.message : '';
-  if(!msg) return; /* 无 message 的非资源错误忽略，避免 [object Event] */
+  var msg = (e && e.message) ? e.message : String(e);
   if(e && e.filename) msg += ' @ ' + e.filename.split(/[\\/]/).pop() + ':' + (e.lineno||'?');
-  if(_errShown['js:'+msg]) return;
-  _errShown['js:'+msg] = 1;
   showErr(msg);
 }, true);
 window.addEventListener('unhandledrejection', function(e){
-  var msg = 'Promise: ' + ((e && e.reason && (e.reason.message||e.reason)) || '未知拒绝');
-  if(_errShown['p:'+msg]) return;
-  _errShown['p:'+msg] = 1;
-  showErr(msg);
+  showErr('Promise: ' + ((e && e.reason && (e.reason.message||e.reason)) || '未知拒绝'));
 });
 function showErr(msg){
   var d = document.getElementById('_err_bar');
