@@ -1,5 +1,5 @@
 -- 008 注册事务函数（等价原 20261127000800）
--- 改写点：insert profiles 不依赖 Supabase auth.users，直接用传入的 p_user
+-- 改写点：insert profiles 不依赖外部 auth.users，直接用传入的 p_user
 
 create or replace function register_profile_and_wallet(
   p_user uuid,

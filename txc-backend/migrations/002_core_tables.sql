@@ -1,5 +1,5 @@
 -- 002 核心账号与基础设施表（等价原 20261127000200）
--- 改写点：profiles.id 引用 auth_users(id) 而非 Supabase auth.users(id)
+-- 改写点：profiles.id 引用 auth_users(id)（原 auth.users 已迁移为 auth_users）
 
 create table if not exists colleges (
   id text primary key,

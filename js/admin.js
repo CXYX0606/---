@@ -14,7 +14,7 @@ window.Admin = (function(){
   }
 
   function loginView(){
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
+    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.apiBase);
     return `<div class="admin-login">
       <h2 style="text-align:center;margin-bottom:6px">校园帮 · 后台管理</h2>
       <p class="muted" style="text-align:center;margin-bottom:16px">仅管理员可进入</p>
@@ -287,7 +287,7 @@ window.Admin = (function(){
       <div class="info-row"><span>班级</span><b>${U.esc(u.class)}</b></div>
       <div class="info-row"><span>手机号</span><b>${U.esc(u.phone||'')}</b></div>
       <div class="info-row"><span>证件类型</span><b>${U.esc(u.idCardType||'-')}</b></div>
-      <div class="info-row"><span>证件号</span><b>${U.esc(u.idCardNo||'-')}</b></div>
+      <div class="info-row"><span>证件号</span><b>${U.esc(u.idCardNo||u.idCardNoMasked||'-')}</b></div>
       <div class="info-row"><span>状态</span>${U.statusTag(u.realNameStatus)}</div>
       ${u.realNameRejectReason?`<div class="info-row"><span>驳回原因</span><b style="color:var(--danger)">${U.esc(u.realNameRejectReason)}</b></div>`:''}
       ${u.realNameStatus==='待审核'?`<div class="mt8"><input id="rn_reject_reason" placeholder="驳回原因（驳回时必填）" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px"></div>`:''}

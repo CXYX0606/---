@@ -35,7 +35,7 @@ window.MinePage = (function(){
             <div class="info-row"><span>班级</span><b>${U.esc(u.class)}</b></div>
             <div class="info-row"><span>手机号</span><b>${U.maskPhone(u.phone||'')}</b></div>
             ${u.idCardType?`<div class="info-row"><span>证件类型</span><b>${U.esc(u.idCardType)}</b></div>`:''}
-            ${u.idCardNo?`<div class="info-row"><span>证件号</span><b>${U.maskIdCard(u.idCardNo)}</b></div>`:''}
+            ${(u.idCardNoMasked||u.idCardNo)?`<div class="info-row"><span>证件号</span><b>${U.esc(u.idCardNoMasked || U.maskIdCard(u.idCardNo))}</b></div>`:''}
             ${u.realNameRejectReason?`<div class="info-row"><span>驳回原因</span><b style="color:var(--danger)">${U.esc(u.realNameRejectReason)}</b></div>`:''}
           </div>
           <button class="btn btn-line btn-sm btn-block mt8" onclick="Router.go('/mine/verify')">${u.realNameStatus==='已通过'?'查看实名信息':'提交/修改实名信息'}</button>
@@ -93,13 +93,14 @@ window.MinePage = (function(){
       <button class="btn btn-block" onclick="MinePage._saveProfile()">保存</button>
     </div></div>`;
   }
-  function _saveProfile(){ const u=me(); const name=document.getElementById('pf_name').value.trim();
+  async function _saveProfile(){ const u=me(); const name=document.getElementById('pf_name').value.trim();
     const nickname=document.getElementById('pf_nickname').value.trim();
     const cls=document.getElementById('pf_class').value.trim(), phone=document.getElementById('pf_phone').value.trim(), bio=document.getElementById('pf_bio').value.trim();
     const err=U.validate([{label:'姓名',value:name,rules:['required']},{label:'班级',value:cls,rules:['required']},{label:'手机号',value:phone,rules:['required','phone']}]);
     if(err){ U.toastError(err); return; }
-    S.User.update(u.id,{name,class:cls,phone,bio});
-    if(nickname && nickname!==(u.nickname||u.name)){ const r=S.User.updateNickname(u.id,nickname); if(!r.ok){ U.toastError(r.msg); return; } }
+    const r=await S.User.update(u.id,{name,class:cls,phone,bio});
+    if(!r.ok){ U.toastError(r.msg); return; }
+    if(nickname && nickname!==(u.nickname||u.name)){ const r2=await S.User.updateNickname(u.id,nickname); if(!r2.ok){ U.toastError(r2.msg); return; } }
     U.toastSuccess('已保存'); Router.back(); }
 
   /* 修改密码 */
@@ -145,22 +146,22 @@ window.MinePage = (function(){
       <div class="field"><label>手机号</label><input value="${U.maskPhone(u.phone||'')}" disabled></div>
       ${u.realNameStatus==='已通过'?`
         <div class="field"><label>证件类型</label><input value="${U.esc(u.idCardType)}" disabled></div>
-        <div class="field"><label>证件号</label><input value="${U.maskIdCard(u.idCardNo)}" disabled></div>
+        <div class="field"><label>证件号</label><input value="${U.esc(u.idCardNoMasked || (u.idCardNo?U.maskIdCard(u.idCardNo):''))}" disabled></div>
         <p class="muted">已完成实名认证，证件号脱敏显示。</p>
         <button class="btn btn-block btn-disable">已完成认证</button>
       `:`
         <div class="field"><label>证件类型</label><select id="vf_type"><option value="身份证"${u.idCardType==='身份证'?' selected':''}>身份证</option><option value="护照"${u.idCardType==='护照'?' selected':''}>护照</option><option value="学生证"${u.idCardType==='学生证'?' selected':''}>学生证</option></select></div>
-        <div class="field"><label>证件号</label><input id="vf_no" value="${U.esc(u.idCardNo)}" placeholder="请输入证件号"></div>
+        <div class="field"><label>证件号</label><input id="vf_no" value="" placeholder="请输入证件号"></div>
         ${u.realNameStatus==='已驳回'&&u.realNameRejectReason?`<p style="color:var(--danger)">驳回原因：${U.esc(u.realNameRejectReason)}</p>`:''}
         ${u.realNameStatus==='待审核'?`<button class="btn btn-block btn-disable">审核中，请等待管理员审核</button>`:`<button class="btn btn-block" onclick="MinePage._submitRealName()">提交实名认证</button>`}
       `}
-      <p class="muted mt8">说明：仅用于校园身份校验，证件号加密存储，前台脱敏显示，仅本人与管理员可见完整信息。</p>
+      <p class="muted mt8">说明：仅用于校园身份校验，证件号仅本人与管理员可见，前台脱敏显示。</p>
     </div></div>`;
   }
-  function _submitRealName(){ const u=me();
+  async function _submitRealName(){ const u=me();
     const idCardType=document.getElementById('vf_type').value, idCardNo=document.getElementById('vf_no').value.trim();
     if(!idCardNo){ U.toastError('请输入证件号'); return; }
-    const r=S.User.submitRealName(u.id,{idCardType,idCardNo});
+    const r=await S.User.submitRealName(u.id,{idCardType,idCardNo});
     if(!r.ok){ U.toastError(r.msg); return; }
     U.toastSuccess('已提交，等待管理员审核'); Router.go('/mine');
   }
@@ -315,7 +316,6 @@ window.MinePage = (function(){
     </div>`;
   }
 
-
   /* ============ 设备管理（多设备会话） ============ */
   function deviceName(ua){
     if(!ua) return '未知设备';
@@ -366,7 +366,7 @@ window.MinePage = (function(){
       U.confirm('确认踢出所有其他设备？它们将需要重新登录。', function(){
         const rows = (Array.isArray(window._devicesCache)?window._devicesCache:[]).filter(s=>s.userAgent!==navigator.userAgent);
         if(!rows.length){ U.toast('没有其他设备可踢出'); return; }
-        Promise.all(rows.map(s=>API.revokeSession(s.id).catch(()=>null))).then(function(){
+        Promise.all(rows.map(s=>API.revokeSession(s.id))).then(function(){
           U.toastSuccess('已踢出 '+rows.length+' 台设备');
           window._devicesCache = null; Router.render();
         }).catch(function(e){ U.toastError((e&&e.message)||'操作失败'); });

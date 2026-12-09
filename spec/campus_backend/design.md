@@ -1,3 +1,5 @@
+> 历史设计文档：项目已从 Supabase 迁移至 CloudBase PostgreSQL（30 张表 + auth_users），前端鉴权与数据访问统一走 txc-backend。文中 Supabase 相关内容仅作历史记录，不再代表当前实现。
+
 # 一、需求与存量功能关系分析
 
 **分析基线**：当前仓库为纯前端单机应用，入口 `index.html`、`admin.html`，数据层为 `js/store.js` 的 localStorage 文档库（键 `campushub_db_v1`），业务层为 `js/service.js`，页面层直接调用 `S.*` 与 `Store.*`，路由为 `js/router.js` 的同步 hash 路由。需求目标是把同一套业务规则迁移到「GitHub Pages 静态前端 + 独立后端 API + 云数据库 + 多用户共享」的运行形态。

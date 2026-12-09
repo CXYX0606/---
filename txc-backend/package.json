@@ -1,14 +1,16 @@
 {
   "name": "campushub-txc-backend",
   "version": "1.0.0",
-  "description": "校园帮腾讯云后端 - 等价迁移自 Supabase",
+  "description": "校园帮腾讯云后端（CloudBase PostgreSQL）",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
+    "build:migrate": "tsc -p tsconfig.migrate.json",
     "start": "node dist/index.js",
     "migrate": "tsx migrations/runner.ts",
+    "migrate:prod": "node dist-migrate/migrations/runner.js",
     "seed": "tsx seeds/run.ts",
     "selftest": "bash scripts/selfTest.sh",
     "typecheck": "tsc --noEmit"

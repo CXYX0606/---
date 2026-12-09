@@ -9,7 +9,7 @@ VALID_REGEX='^[0-9]+$'
 
 if ! [[ "$RATIO" =~ $VALID_REGEX ]] || [ "$RATIO" -lt 0 ] || [ "$RATIO" -gt 100 ]; then
   echo "用法: $0 <0-100>"
-  echo "  0   = 全走 Supabase"
+  echo "  0   = 全走旧逻辑"
   echo "  100 = 全走腾讯云"
   echo "  50  = 约半数走腾讯云"
   exit 1

@@ -1,4 +1,4 @@
-// utils/jwt.ts —— JWT 签发与校验（自建双令牌，等价 Supabase Auth）
+// utils/jwt.ts —— JWT 签发与校验（自建双令牌）
 // accessToken 1h，refreshToken 30d
 
 import jwt from "jsonwebtoken";

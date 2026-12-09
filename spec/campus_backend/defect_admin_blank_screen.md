@@ -1,3 +1,5 @@
+> 历史设计文档：项目已从 Supabase 迁移至 CloudBase PostgreSQL（30 张表 + auth_users），前端鉴权与数据访问统一走 txc-backend。文中 Supabase 相关内容仅作历史记录，不再代表当前实现。
+
 # 校园帮 CampusHub · 后台管理入口白屏缺陷修复需求规格（EARS）
 
 | 项目 | 内容 |

@@ -1,16 +1,7 @@
-/* api.js —— 唯一出网口：Edge Function / PostgREST / Supabase Auth
+/* api.js —— 唯一出网口：腾讯云后端 REST / 认证
  * 职责：拼地址、注入令牌、超时重试、401 单飞刷新、DTO 映射、GET 缓存、降级标记。
  */
 window.API = (function () {
-  var ROUTES = {
-    '/api/auth/register': 'auth-register',
-    '/api/auth/login': 'auth-login',
-    '/api/auth/logout': 'auth-logout',
-    '/api/users/me': 'users-me',
-    '/api/users/me/verify': 'users-me',
-    '/api/health': 'health'
-  };
-
   var cache = Object.create(null);
   var refreshing = null;
   var consecutiveFailures = 0;
@@ -102,39 +93,32 @@ window.API = (function () {
     });
   }
 
-  /* ============ 令牌刷新（单飞，兼容腾讯云与 Supabase） ============ */
+  /* ============ 令牌刷新（单飞，腾讯云后端） ============ */
   async function doRefresh() {
     var c = cfg();
     var token = window.Sess ? Sess.refreshToken : null;
-    if (!token || !c.authBase) throw apiError('UNAUTHORIZED', '登录已过期', 401);
+    var base = (c.txcApiBase || '').replace(/\/+$/, '');
+    if (!token || !base) throw apiError('UNAUTHORIZED', '登录已过期', 401);
 
     var timer = timeoutSignal();
     try {
-      /* 腾讯云后端：POST /api/auth/refresh {refreshToken}
-       * Supabase 回滚：POST /auth/v1/token?grant_type=refresh_token {refresh_token} */
-      var isTxc = c.backend === 'txc';
-      var url = isTxc ? (c.apiBase + '/auth/refresh') : (c.authBase + '/token?grant_type=refresh_token');
-      var payload = isTxc ? { refreshToken: token } : { refresh_token: token };
-      var res = await fetch(url, {
+      /* 腾讯云后端：POST /api/auth/refresh {refreshToken}，返回 {data:{accessToken,expiresIn}} */
+      var res = await fetch(base + '/auth/refresh', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: c.supabaseAnonKey
-        },
-        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: token }),
         signal: timer.signal
       });
       var body = await res.json().catch(function () { return null; });
-      /* 腾讯云返回 {data:{accessToken,expiresIn}}，Supabase 返回 {access_token,refresh_token,expires_in} */
-      var data = isTxc ? (body && body.data) : body;
-      var accessToken = isTxc ? (data && data.accessToken) : (body && body.access_token);
+      var data = body && body.data;
+      var accessToken = data && data.accessToken;
       if (!res.ok || !accessToken) {
         throw apiError('UNAUTHORIZED', '登录已过期，请重新登录', 401);
       }
       Sess.patch({
         accessToken: accessToken,
-        refreshToken: (isTxc ? token : (body && body.refresh_token)) || token,
-        expiresAt: Date.now() + (Number(isTxc ? (data && data.expiresIn) : (body && body.expires_in)) || 3600) * 1000 - 30000
+        refreshToken: token,
+        expiresAt: Date.now() + (Number(data && data.expiresIn) || 3600) * 1000 - 30000
       });
       return accessToken;
     } finally {
@@ -178,15 +162,6 @@ window.API = (function () {
     }
   }
 
-  function buildFunctionUrl(name, query) {
-    var c = cfg();
-    var base = c.functionsBase || c.apiBase;
-    if (!base) throw apiError('DEGRADED', '未配置后端，当前为只读模式', 0);
-    var url = base.replace(/\/+$/, '') + '/' + name;
-    var qs = toQuery(query);
-    return qs ? url + '?' + qs : url;
-  }
-
   function toQuery(query) {
     if (!query) return '';
     var parts = [];
@@ -202,10 +177,7 @@ window.API = (function () {
     opts = opts || {};
     var path = opts.path;
     var c = cfg();
-    var name = opts.fn || (path && ROUTES[path]);
-    // txc 模式直连后端，path 即真实路径，无需 ROUTES 映射
-    if (!name && c.backend !== 'txc') throw apiError('NOT_IMPLEMENTED', '接口尚未接入：' + (path || '(unknown)'), 0);
-    if (!path && !name) throw apiError('NOT_IMPLEMENTED', '接口尚未接入：' + (path || '(unknown)'), 0);
+    if (!path) throw apiError('NOT_IMPLEMENTED', '接口尚未接入：' + (path || '(unknown)'), 0);
 
     var cacheKey = path + '?' + toQuery(opts.query);
     if ((opts.method || 'GET') === 'GET' && opts.cache !== false) {
@@ -219,20 +191,16 @@ window.API = (function () {
     }
 
     var headers = { 'Content-Type': 'application/json' };
-    headers['apikey'] = c.supabaseAnonKey;
     if (useAuth && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
     if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
 
-    var url;
-    if (c.backend === 'txc') {
-      // txc 后端：apiBase 已含 /api，path 去掉前缀 /api 后拼接
-      var txcPath = (path || '').replace(/^\/api/, '');
-      url = (c.apiBase || '').replace(/\/+$/, '') + txcPath;
-      var txcQs = toQuery(opts.query);
-      if (txcQs) url += '?' + txcQs;
-    } else {
-      url = buildFunctionUrl(name, opts.query);
-    }
+    // 腾讯云后端：txcApiBase 已含 /api，path 去掉前缀 /api 后拼接
+    var base = (c.txcApiBase || '').replace(/\/+$/, '');
+    if (!base) throw apiError('DEGRADED', '未配置后端，当前为只读模式', 0);
+    var txcPath = (path || '').replace(/^\/api/, '');
+    var url = base + txcPath;
+    var txcQs = toQuery(opts.query);
+    if (txcQs) url += '?' + txcQs;
     var payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
 
     var res = await fetchWithRetry(url, {
@@ -267,7 +235,7 @@ window.API = (function () {
     }
 
     consecutiveFailures = 0;
-    if (window.Sess && Sess.mode !== 'online' && cfg().supabaseUrl) Sess.patch({ mode: 'online' });
+    if (window.Sess && Sess.mode !== 'online' && (cfg().txcApiBase || cfg().restBase)) Sess.patch({ mode: 'online' });
 
     var data = body && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body;
     var mapped = mapDto(data);
@@ -296,15 +264,14 @@ window.API = (function () {
       if (cached) return cached;
     }
 
-    var token = window.Sess && Sess.accessToken ? Sess.accessToken : (c.cloudbaseKey || c.supabaseAnonKey);
+    var key = c.cloudbaseKey || '';
+    var token = window.Sess && Sess.accessToken ? Sess.accessToken : key;
+    var readHeaders = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+    if (key) readHeaders.apikey = key;
     var url = c.restBase.replace(/\/+$/, '') + '/' + table + '?' + toQuery(query);
     var res = await fetchWithRetry(url, {
       method: 'GET',
-      headers: {
-        apikey: (c.cloudbaseKey || c.supabaseAnonKey),
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json'
-      }
+      headers: readHeaders
     });
 
     var body = await res.json().catch(function () { return null; });
@@ -341,8 +308,11 @@ window.API = (function () {
 
   /* ============ PostgREST 写 ============ */
   function restHeaders(){
-    var c=cfg(); var token = window.Sess&&Sess.accessToken ? Sess.accessToken : (c.cloudbaseKey || c.supabaseAnonKey);
-    return { apikey:(c.cloudbaseKey || c.supabaseAnonKey), Authorization:'Bearer '+token, 'Content-Type':'application/json', Prefer:'return=representation' };
+    var c=cfg(); var key=c.cloudbaseKey||'';
+    var token = window.Sess&&Sess.accessToken ? Sess.accessToken : key;
+    var headers = { Authorization:'Bearer '+token, 'Content-Type':'application/json', Prefer:'return=representation' };
+    if(key) headers.apikey = key;
+    return headers;
   }
   async function restCreate(table, body){
     var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
@@ -370,26 +340,12 @@ window.API = (function () {
     invalidate('rest:'+table);
     return { ok:true };
   }
-  /* 是否在线模式（腾讯云 apiBase 或 Supabase supabaseUrl 任一生效即可） */
-  function isOnline(){ var c=cfg(); return !!((c.apiBase || c.supabaseUrl) && c.restBase && window.Sess && Sess.mode!=='degraded'); }
-
-  /* ============ PostgREST RPC 调用 ============ */
-  async function rpc(fn, params){
-    var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
-    var url = c.restBase.replace(/\/+$/,'')+'/rpc/'+fn;
-    var token = window.Sess&&Sess.accessToken ? Sess.accessToken : c.supabaseAnonKey;
-    var res = await fetchWithRetry(url, {
-      method:'POST',
-      headers:{ apikey:c.supabaseAnonKey, Authorization:'Bearer '+token, 'Content-Type':'application/json' },
-      body: JSON.stringify(params||{})
-    });
-    var data = await res.json().catch(function(){ return null; });
-    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||'RPC调用失败', res.status);
-    return mapDto(data);
-  }
+  /* 是否在线模式（后端基址生效且会话未降级） */
+  function isOnline(){ var c=cfg(); return !!(c.apiBase && c.restBase && window.Sess && Sess.mode!=='degraded'); }
 
   /* ============ 多设备会话管理 ============ */
-  /* 拉取当前用户的活跃会话列表（多设备登录记录） */
+  /* 拉取当前用户的活跃会话列表（多设备登录记录）
+   * TODO(txc-backend): 后端暂未提供 /api/sessions 查询路由，接口补齐后本方法即可生效。 */
   function sessions(){
     return rest('sessions', {
       select:'id,user_id,expires_at,revoked,ip,user_agent,created_at,last_used_at',
@@ -397,12 +353,11 @@ window.API = (function () {
       order:'created_at.desc', noCache:true
     });
   }
-  /* 吊销会话：sessionId 省略则吊销该用户全部其他会话（踢出其他设备） */
+  /* 吊销会话：sessionId 省略则吊销该用户全部其他会话（踢出其他设备）
+   * TODO(txc-backend): sessionService 已实现吊销逻辑，但尚未暴露 /api/sessions 路由，暂返回明确错误。 */
   function revokeSession(sessionId){
     if(!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED','请先登录',401);
-    var params = { p_user: Sess.user.id };
-    if(sessionId) params.p_session_id = sessionId;
-    return rpc('revoke_session', params);
+    return Promise.reject(apiError('NOT_IMPLEMENTED','设备管理接口尚未接入后端',0));
   }
   /* 检查当前 session 是否已被吊销（被其他设备踢出），返回 true 表示已被踢出 */
   async function checkSessionRevoked(){
@@ -462,15 +417,28 @@ window.API = (function () {
     return request({ path: '/api/health', auth: false, cache: false, timeout: 5000 });
   }
 
+  function maskIdCardNo(value) {
+    var s = String(value || '');
+    if (!s) return '';
+    if (s.length <= 6) return '****';
+    return s.slice(0, 3) + '****' + s.slice(-4);
+  }
+
   async function me() {
     if (!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED', '请先登录', 401);
     var profiles = await rest('profiles', {
-      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at,nickname,real_name_status,real_name_submit_at,real_name_audit_at,real_name_reject_reason,id_card_type',
+      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at,nickname,real_name_status,real_name_submit_at,real_name_audit_at,real_name_reject_reason,id_card_type,id_card_no',
       filters: { id: 'eq.' + Sess.user.id },
       noCache: true
     });
     var profile = Array.isArray(profiles) ? profiles[0] : profiles;
     if (!profile) throw apiError('NOT_FOUND', '用户不存在', 404);
+
+    /* 证件号只在内存中转为脱敏值，避免完整号码进入 localStorage / DOM */
+    if (profile.idCardNo) {
+      profile.idCardNoMasked = maskIdCardNo(profile.idCardNo);
+      profile.idCardNo = '';
+    }
 
     var wallets = await rest('wallets', {
       select: '*',
@@ -485,9 +453,15 @@ window.API = (function () {
     return profile;
   }
 
+  /* 修改本人资料（专用写入口，服务端按白名单过滤） */
+  async function updateMyProfile(patch) {
+    return request({ path: '/api/users/me/profile', method: 'PATCH', body: patch });
+  }
+
   return {
     request: request,
     rest: rest,
+    updateMyProfile: updateMyProfile,
     restCreate: restCreate,
     restUpdate: restUpdate,
     restDelete: restDelete,
@@ -504,13 +478,11 @@ window.API = (function () {
     adminRealNameReject: adminRealNameReject,
     health: health,
     me: me,
-    rpc: rpc,
     sessions: sessions,
     revokeSession: revokeSession,
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,
-    apiError: apiError,
-    ROUTES: ROUTES
+    apiError: apiError
   };
 })();

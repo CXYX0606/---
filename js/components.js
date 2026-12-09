@@ -49,9 +49,11 @@ window.Components = (function(){
     U.compressAvatar(file, 200, (data)=>{
       U.removeLoading();
       const u=S.Auth.current(); if(!u) return;
-      S.User.update(u.id, {avatar:data});
-      U.toastSuccess('头像已更新');
-      Router.go(location.hash.slice(1)||'/mine/profile');
+      S.User.update(u.id, {avatar:data}).then(function(r){
+        if(!r.ok){ U.toastError(r.msg); return; }
+        U.toastSuccess('头像已更新');
+        Router.go(location.hash.slice(1)||'/mine/profile');
+      });
     });
   }
 

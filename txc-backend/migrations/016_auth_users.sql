@@ -1,4 +1,4 @@
--- 016 auth_users 表（替代 Supabase auth.users 的自建认证表）
+-- 016 auth_users 表（自建认证表，承接原 auth.users 数据）
 -- 幂等：create table if not exists
 
 create table if not exists auth_users (

@@ -50,7 +50,9 @@ window.S = (function(){
       banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
       /* 实名状态：云端有非空值用云端，否则保留本地审核结果（待审核/已驳回不被默认值冲掉） */
       realNameStatus:pick(u.realNameStatus, ex&&ex.realNameStatus, (u.verified ? '已通过' : '未提交')),
-      idCardType:pick(u.idCardType, ex&&ex.idCardType, ''), idCardNo:pick(u.idCardNo, ex&&ex.idCardNo, ''),
+      idCardType:pick(u.idCardType, ex&&ex.idCardType, ''),
+      idCardNoMasked:pick(u.idCardNoMasked, ex&&ex.idCardNoMasked, (u.idCardNo ? U.maskIdCard(u.idCardNo) : '')),
+      idCardNo:'',
       follows:(Array.isArray(u.follows)&&u.follows.length)?u.follows:(ex?ex.follows:[]),
       fans:(Array.isArray(u.fans)&&u.fans.length)?u.fans:(ex?ex.fans:[]),
       balance:u.balance!=null?u.balance:(ex?ex.balance:undefined), frozen:u.frozen!=null?u.frozen:(ex?ex.frozen:0),
@@ -65,7 +67,7 @@ window.S = (function(){
   const Auth = {
     async login(sid, password){
       if(!sid||!password) return {ok:false,msg:'请输入学号和密码'};
-      /* 在线模式：走 Edge Function */
+      /* 在线模式：走后端接口 */
       if(AUTH_ONLINE()){
         try{
           const data = await API.login(sid, password);
@@ -217,7 +219,25 @@ window.S = (function(){
   /* ============ User ============ */
   const User = {
     get(id){ return Store.find('users',id); },
-    update(id, patch){ const u=Store.update('users',id,patch); Store.audit('修改资料','',id); return u; },
+    /* 修改资料：在线走专用接口；离线保持本地写入 */
+    async update(id, patch){
+      const u=Store.find('users',id); if(!u) return {ok:false,msg:'用户不存在'};
+      if(AUTH_ONLINE() && window.Sess && Sess.user && Sess.user.id===id){
+        try{
+          const data=await API.updateMyProfile(patch);
+          const local={};
+          ['name','sid','class','phone','college','bio','avatar','nickname'].forEach(k=>{ if(patch[k]!==undefined) local[k]=patch[k]; });
+          Store.update('users',id,local);
+          Store.audit('修改资料','',id);
+          return {ok:true, ignored:(data&&data.ignored)||[], profile:data&&data.profile};
+        }catch(e){
+          return {ok:false,msg:(e&&e.message)||'保存失败，请稍后重试'};
+        }
+      }
+      const updated=Store.update('users',id,patch);
+      Store.audit('修改资料','',id);
+      return {ok:true,user:updated};
+    },
     verify(id){ const u=Store.update('users',id,{verified:true}); Store.audit('实名认证','用户 '+id,id); return u; },
     wallet(userId){ let w=T('wallets').find(x=>x.userId===userId); if(!w){ w={id:U.uid('w'),userId,balance:0,frozen:0,createdAt:Date.now()}; Store.insert('wallets',w); } if(w.frozen==null) w.frozen=0; return w; },
     follow(from, to){
@@ -251,7 +271,7 @@ window.S = (function(){
         isAdmin:!!u.isAdmin, banned:!!u.banned, createdAt:u.createdAt };
     },
     /* 修改昵称：2-20字符，7天频率限制 */
-    updateNickname(userId, nickname){
+    async updateNickname(userId, nickname){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
       nickname=(nickname||'').trim();
       if(nickname.length<2||nickname.length>20) return {ok:false,msg:'昵称需2-20个字符'};
@@ -261,24 +281,48 @@ window.S = (function(){
         const days=Math.ceil((limitDays*86400000-(Date.now()-u.nicknameUpdatedAt))/86400000);
         return {ok:false,msg:'昵称每'+limitDays+'天可修改一次，还需等待'+days+'天'};
       }
+      if(AUTH_ONLINE() && window.Sess && Sess.user && Sess.user.id===userId){
+        try{ await API.updateMyProfile({nickname}); }
+        catch(e){ return {ok:false,msg:(e&&e.message)||'昵称保存失败'}; }
+      }
       Store.update('users',userId,{nickname,nicknameUpdatedAt:Date.now()});
       Store.audit('修改昵称',nickname,userId);
       return {ok:true};
     },
     /* 提交实名信息：证件类型+证件号，状态→待审核 */
-    submitRealName(userId, info){
+    async submitRealName(userId, info){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
       if(!info || !info.idCardType || !info.idCardNo) return {ok:false,msg:'请填写证件类型和证件号'};
       if(u.realNameStatus==='已通过') return {ok:false,msg:'已通过实名认证，无需重复提交'};
+      /* 在线模式：走后端接口，失败时透出后端 message */
+      if(AUTH_ONLINE()){
+        try{
+          const data = await API.request({
+            path:'/api/users/me/realname', method:'POST',
+            body:{ idCardType:info.idCardType, idCardNo:info.idCardNo }
+          });
+          if(data && data.alreadyPending){
+            /* 幂等：后端已处于待审核，不改提交时间 */
+            Store.update('users',userId,{ realNameStatus:'待审核' });
+            return {ok:true};
+          }
+          const submitAt = data && data.realNameSubmitAt ? new Date(data.realNameSubmitAt).getTime() : Date.now();
+          Store.update('users',userId,{
+            idCardType:info.idCardType, idCardNo:'',
+            idCardNoMasked:(data && data.idCardNoMasked) || U.maskIdCard(info.idCardNo),
+            realNameStatus:'待审核', realNameSubmitAt:submitAt, realNameRejectReason:''
+          });
+          Store.audit('提交实名','用户 '+userId+' 提交实名认证',userId);
+          return {ok:true};
+        }catch(e){
+          return {ok:false,msg:(e&&e.message)||'提交失败，请稍后重试'};
+        }
+      }
       Store.update('users',userId,{
-        idCardType:info.idCardType, idCardNo:info.idCardNo,
+        idCardType:info.idCardType, idCardNo:'',
+        idCardNoMasked:U.maskIdCard(info.idCardNo),
         realNameStatus:'待审核', realNameSubmitAt:Date.now(), realNameRejectReason:''
       });
-      /* 推云端：多设备同步实名状态，fire-and-forget */
-      if(window.API && API.isOnline && API.isOnline()){
-        API.rpc('submit_real_name', { p_user:userId, p_id_card_type:info.idCardType, p_id_card_no:info.idCardNo })
-          .catch(function(e){ console.warn('[submitRealName]云端同步失败',e&&e.message); });
-      }
       Store.audit('提交实名','用户 '+userId+' 提交实名认证',userId);
       return {ok:true};
     }
@@ -841,7 +885,7 @@ window.S = (function(){
       return arr.map(u=>({
         id:u.id, name:u.name, sid:u.sid, class:u.class, college:u.college,
         realNameStatus:u.realNameStatus, idCardType:u.idCardType,
-        idCardNoMasked:U.maskIdCard(u.idCardNo), realNameSubmitAt:u.realNameSubmitAt,
+        idCardNoMasked:u.idCardNoMasked || U.maskIdCard(u.idCardNo), realNameSubmitAt:u.realNameSubmitAt,
         realNameAuditAt:u.realNameAuditAt, realNameAuditor:u.realNameAuditor,
         realNameRejectReason:u.realNameRejectReason
       }));
@@ -851,7 +895,7 @@ window.S = (function(){
       const u=Store.find('users',userId); if(!u) return null;
       Store.audit('查看实名详情','用户 '+userId, operator||null);
       return { id:u.id, name:u.name, sid:u.sid, class:u.class, phone:u.phone, college:u.college,
-        idCardType:u.idCardType, idCardNo:u.idCardNo, realNameStatus:u.realNameStatus,
+        idCardType:u.idCardType, idCardNo:u.idCardNoMasked || U.maskIdCard(u.idCardNo), realNameStatus:u.realNameStatus,
         realNameSubmitAt:u.realNameSubmitAt, realNameAuditAt:u.realNameAuditAt,
         realNameAuditor:u.realNameAuditor, realNameRejectReason:u.realNameRejectReason };
     },
@@ -861,7 +905,7 @@ window.S = (function(){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
       if(u.realNameStatus!=='待审核') return {ok:false,msg:'该用户不在待审核状态'};
       if(!pass && !reason) return {ok:false,msg:'驳回必须填写原因'};
-      /* 在线模式：admin REST 只存在于 txc-backend，CloudBase/Supabase 托管无自建 admin 接口 */
+      /* 在线模式：admin REST 只存在于 txc-backend，CloudBase 托管无自建 admin 接口 */
       const ADMIN_API = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.txcApiBase);
       if(ADMIN_API){
         try{
@@ -888,11 +932,6 @@ window.S = (function(){
         realNameRejectReason: pass?'':(reason||''),
         verified: !!pass
       });
-      /* 推云端：多设备同步审核结果，fire-and-forget */
-      if(window.API && API.isOnline && API.isOnline()){
-        API.rpc('audit_real_name', { p_user:userId, p_pass:pass, p_reason:reason||'', p_operator:operator||null })
-          .catch(function(e){ console.warn('[realNameAudit]云端同步失败',e&&e.message); });
-      }
       Store.audit('实名审核', (pass?'通过':'驳回')+' 用户 '+userId+(pass?'':'，原因：'+reason), operator||null);
       return {ok:true};
     },

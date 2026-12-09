@@ -30,6 +30,18 @@ const ADMIN_WRITE_TABLES = new Set([
   "feature_flags", "credit_config", "credit_rules", "ai_knowledge", "colleges",
 ]);
 
+// profiles 仅保留专用写入口（PATCH /api/users/me/profile）
+function assertProfilesWritable(table: string, action: "create" | "update" | "delete"): void {
+  if (table !== "profiles") return;
+  if (action === "create") {
+    throw new ApiError("METHOD_NOT_ALLOWED", "profiles 已关闭通用创建通道，注册请使用 POST /api/auth/register", 405);
+  }
+  if (action === "update") {
+    throw new ApiError("METHOD_NOT_ALLOWED", "profiles 已关闭通用写通道，请使用 PATCH /api/users/me/profile", 405);
+  }
+  throw new ApiError("METHOD_NOT_ALLOWED", "profiles 已关闭通用删除通道，请使用管理后台的禁用能力", 405);
+}
+
 export interface CrudOptions {
   user: CurrentUser | null;
   filters: Record<string, unknown>;
@@ -66,7 +78,9 @@ export async function crudList(table: string, opts: CrudOptions): Promise<{ data
 
     const data = dataResult.rows.map((row) => {
       const masked = maskFields(row as Record<string, unknown>, {
-        isOwner: (row as Record<string, unknown>).user_id === opts.user?.id || (row as Record<string, unknown>).author_id === opts.user?.id,
+        isOwner: (row as Record<string, unknown>).user_id === opts.user?.id
+          || (row as Record<string, unknown>).author_id === opts.user?.id
+          || (row as Record<string, unknown>).id === opts.user?.id,
         isAdmin: opts.user?.role === "admin",
       });
       return toCamelCase(masked);
@@ -87,7 +101,9 @@ export async function crudGet(table: string, id: string, user: CurrentUser | nul
     if (result.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在", 404);
 
     const masked = maskFields(result.rows[0] as Record<string, unknown>, {
-      isOwner: (result.rows[0] as Record<string, unknown>).user_id === user?.id || (result.rows[0] as Record<string, unknown>).author_id === user?.id,
+      isOwner: (result.rows[0] as Record<string, unknown>).user_id === user?.id
+        || (result.rows[0] as Record<string, unknown>).author_id === user?.id
+        || (result.rows[0] as Record<string, unknown>).id === user?.id,
       isAdmin: user?.role === "admin",
     });
     return toCamelCase(masked);
@@ -97,6 +113,7 @@ export async function crudGet(table: string, id: string, user: CurrentUser | nul
 // POST 创建
 export async function crudCreate(table: string, body: Record<string, unknown>, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
+  assertProfilesWritable(table, "create");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
   if (ADMIN_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可写", 403);
 
@@ -118,6 +135,7 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
 // PATCH 更新
 export async function crudUpdate(table: string, id: string, patch: Record<string, unknown>, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
+  assertProfilesWritable(table, "update");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
 
   const dbPatch = toSnakeCase(patch);
@@ -139,6 +157,7 @@ export async function crudUpdate(table: string, id: string, patch: Record<string
 // DELETE 删除
 export async function crudDelete(table: string, id: string, user: CurrentUser | null): Promise<void> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
+  assertProfilesWritable(table, "delete");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
 
   await withTx(async (client) => {

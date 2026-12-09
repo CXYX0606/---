@@ -45,9 +45,10 @@ export function maskFields(
     masked.sid = maskSid(row.sid as string | null);
   }
 
-  // 身份证号：仅本人/管理员可读
-  if (!options.isOwner && !options.isAdmin) {
+  // 身份证信息：仅本人可读；管理员请走 /api/admin/realname-detail，普通 CRUD 不返回
+  if (!options.isOwner) {
     masked.id_card_no = null;
+    masked.id_card_type = null;
   }
 
   // 闲置商品联系方式：仅交易双方/管理员可读

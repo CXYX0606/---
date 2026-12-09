@@ -130,7 +130,7 @@ window.U = (function(){
   function stars(n){ n=Math.round(n||0); return '<span class="stars">'+'★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(0,5-n)+'</span>'; }
 
   /* 证件号脱敏：前2后4，中间星号 */
-  function maskIdCard(no){ if(!no||no.length<8) return no||''; return no.slice(0,2)+'*'.repeat(Math.max(4,no.length-6))+no.slice(-4); }
+  function maskIdCard(no){ const s=String(no||''); if(!s) return ''; if(s.length<=6) return '****'; return s.slice(0,3)+'****'+s.slice(-4); }
 
   /* 信用等级映射：优秀/良好/待改进，阈值从 Store.creditConfig 读取（向后兼容） */
   function creditLevel(score){

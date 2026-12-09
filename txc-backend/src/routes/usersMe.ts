@@ -1,10 +1,70 @@
 // routes/usersMe.ts —— 本人资料：GET 读取 / PATCH 更新 / POST 实名认证
 
-import { FastifyInstance, FastifyRequest } from "fastify";
+import { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { query } from "../db/pool.js";
 import { requireUser } from "../middlewares/auth.js";
-import { readJson, assertPhone, assertSid, str, ValidationError } from "../utils/validate.js";
+import { readJson, assertPhone, assertSid, assertEnum, str, ValidationError } from "../utils/validate.js";
 import { ok, ApiError } from "../utils/response.js";
+
+// 证件号脱敏：仅用于返回体与审计详情，避免明文回显
+function maskIdCardNo(value: string): string {
+  if (value.length <= 6) return "****";
+  return value.slice(0, 3) + "****" + value.slice(-4);
+}
+
+interface RealNameSubmitResult {
+  realNameStatus: "待审核";
+  alreadyPending: boolean;
+  idCardType?: string;
+  idCardNoMasked?: string;
+  realNameSubmitAt?: Date;
+}
+
+// 实名资料提交（共享逻辑）：只写 real_name_* 列，不直接改 verified
+async function submitRealNameForReview(
+  userId: string,
+  idCardType: string,
+  idCardNo: string,
+): Promise<RealNameSubmitResult> {
+  // 原子更新：只有“未提交/已驳回”且未认证的用户才进入待审核
+  const updated = await query(
+    `UPDATE profiles
+     SET id_card_type = $2, id_card_no = $3,
+         real_name_status = '待审核', real_name_submit_at = now(),
+         real_name_audit_at = NULL, real_name_auditor = NULL, real_name_reject_reason = ''
+     WHERE id = $1 AND verified = false AND real_name_status IN ('未提交', '已驳回')
+     RETURNING real_name_submit_at`,
+    [userId, idCardType, idCardNo],
+  );
+
+  if (updated.rows.length === 0) {
+    const currentResult = await query("SELECT verified, real_name_status FROM profiles WHERE id = $1", [userId]);
+    if (currentResult.rows.length === 0) throw new ApiError("NOT_FOUND", "用户不存在", 404);
+    const current = currentResult.rows[0] as { verified: boolean; real_name_status: string };
+
+    if (current.verified || current.real_name_status === "已通过") {
+      throw new ApiError("INVALID_STATE", "已通过实名认证，无需重复提交", 409);
+    }
+    if (current.real_name_status === "待审核") {
+      // 幂等：重复提交不改状态、不改提交时间、不再写审计
+      return { realNameStatus: "待审核", alreadyPending: true };
+    }
+    throw new ApiError("INVALID_STATE", "当前状态不允许提交实名认证", 409);
+  }
+
+  await query(
+    "INSERT INTO audit_logs (action, detail, operator_id) VALUES ('realname_submit', $1, $2)",
+    [`提交实名认证：${idCardType} ${maskIdCardNo(idCardNo)}`, userId],
+  );
+
+  return {
+    realNameStatus: "待审核",
+    alreadyPending: false,
+    idCardType,
+    idCardNoMasked: maskIdCardNo(idCardNo),
+    realNameSubmitAt: (updated.rows[0] as { real_name_submit_at: Date }).real_name_submit_at,
+  };
+}
 
 async function loadProfile(userId: string): Promise<Record<string, unknown> | null> {
   const profileResult = await query(
@@ -36,6 +96,124 @@ async function loadProfile(userId: string): Promise<Record<string, unknown> | nu
   };
 }
 
+// 本人资料可写字段（入参名）；其余字段一律忽略并在响应中列出
+const PROFILE_WRITABLE_KEYS = new Set(["name", "sid", "class", "phone", "college", "avatar", "bio", "nickname"]);
+const REALNAME_KEYS = new Set(["idCardType", "idCardNo"]);
+
+interface MyProfilePatchResult {
+  profile: Record<string, unknown>;
+  updated: string[];
+  ignored: string[];
+  realNameSubmission?: RealNameSubmitResult;
+}
+
+async function applyMyProfilePatch(userId: string, body: Record<string, unknown>): Promise<MyProfilePatchResult> {
+  const ignored = Object.keys(body).filter((k) => !PROFILE_WRITABLE_KEYS.has(k) && !REALNAME_KEYS.has(k));
+
+  // 实名字段：复用统一状态机；同请求里的资料字段不再落库，统一列入 ignored
+  if (body.idCardType !== undefined || body.idCardNo !== undefined) {
+    const idCardType = assertEnum(body.idCardType, ["身份证", "护照", "学生证"], "证件类型");
+    const idCardNo = str(body.idCardNo, "证件号", 6, 30);
+    const result = await submitRealNameForReview(userId, idCardType, idCardNo);
+    const profile = await loadProfile(userId);
+    const notApplied = Object.keys(body).filter((k) => PROFILE_WRITABLE_KEYS.has(k));
+    return {
+      profile: profile as Record<string, unknown>,
+      updated: [],
+      ignored: [...ignored, ...notApplied],
+      realNameSubmission: result,
+    };
+  }
+
+  const patch: Record<string, unknown> = {};
+  const updated: string[] = [];
+
+  if (body.name !== undefined) {
+    patch.name = str(body.name, "姓名", 1, 20);
+    updated.push("name");
+  }
+  if (body.sid !== undefined) {
+    const sid = assertSid(body.sid);
+    const occupied = await query("SELECT id FROM profiles WHERE sid = $1", [sid]);
+    if (occupied.rows.length > 0 && (occupied.rows[0] as { id: string }).id !== userId) {
+      throw new ApiError("VALIDATION_ERROR", "该学号已被占用", 409, { sid: "已被占用" });
+    }
+    patch.sid = sid;
+    updated.push("sid");
+  }
+  if (body.class !== undefined) {
+    patch.class_name = str(body.class, "班级", 1, 30);
+    updated.push("class");
+  }
+  if (body.phone !== undefined) {
+    const phone = assertPhone(body.phone);
+    const countResult = await query("SELECT count(*)::int as count FROM profiles WHERE phone = $1 AND id <> $2", [phone, userId]);
+    if (countResult.rows[0].count >= 3) {
+      throw new ApiError("PHONE_LIMIT_EXCEEDED", "同一手机号最多绑定 3 个账号", 409);
+    }
+    patch.phone = phone;
+    updated.push("phone");
+  }
+  if (body.college !== undefined) {
+    patch.college_id = String(body.college).slice(0, 32);
+    updated.push("college");
+  }
+  if (body.bio !== undefined) {
+    patch.bio = String(body.bio).slice(0, 200);
+    updated.push("bio");
+  }
+  if (body.avatar !== undefined) {
+    const avatar = String(body.avatar);
+    if (avatar.length > 500000) throw new ValidationError("头像数据过大");
+    patch.avatar_url = avatar;
+    updated.push("avatar");
+  }
+  if (body.nickname !== undefined) {
+    const nickname = String(body.nickname || "").trim();
+    if (nickname.length < 2 || nickname.length > 20 || !nickname.replace(/\s/g, "")) {
+      throw new ValidationError("昵称需2-20个字符");
+    }
+    const currentResult = await query("SELECT nickname, nickname_updated_at FROM profiles WHERE id = $1", [userId]);
+    if (currentResult.rows.length === 0) throw new ApiError("NOT_FOUND", "用户不存在", 404);
+    const current = currentResult.rows[0] as { nickname: string | null; nickname_updated_at: Date | null };
+    if (nickname !== (current.nickname || "")) {
+      const last = current.nickname_updated_at ? new Date(current.nickname_updated_at).getTime() : 0;
+      const waitMs = 7 * 86400000 - (Date.now() - last);
+      if (last && waitMs > 0) {
+        throw new ApiError("NICKNAME_COOLDOWN", `昵称每7天可修改一次，还需等待${Math.ceil(waitMs / 86400000)}天`, 409);
+      }
+      patch.nickname = nickname;
+      patch.nickname_updated_at = new Date();
+      updated.push("nickname");
+    }
+  }
+
+  if (Object.keys(patch).length === 0) {
+    throw new ValidationError("没有需要更新的字段");
+  }
+
+  await query(
+    `UPDATE profiles SET ${Object.entries(patch).map(([k], i) => `${k} = $${i + 2}`).join(", ")} WHERE id = $1`,
+    [userId, ...Object.values(patch)],
+  );
+
+  await query(
+    "INSERT INTO audit_logs (action, detail, operator_id) VALUES ('profile_update', $1, $2)",
+    [`更新资料字段：${updated.join(",")}`, userId],
+  );
+
+  const profile = await loadProfile(userId);
+  return { profile: profile as Record<string, unknown>, updated, ignored };
+}
+
+async function updateMyProfileHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const user = await requireUser(req);
+  if (user.banned) throw new ApiError("ACCOUNT_BANNED", "账号已被禁言", 403);
+  const body = readJson(req.body);
+  const data = await applyMyProfilePatch(user.id, body);
+  return reply.code(200).send(ok(data));
+}
+
 export async function usersMeRoutes(app: FastifyInstance): Promise<void> {
   // GET /api/users/me
   app.get("/api/users/me", async (req, reply) => {
@@ -46,18 +224,50 @@ export async function usersMeRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(200).send(ok(data));
   });
 
-  // PATCH /api/users/me（修改资料，学号不可改）
-  app.patch("/api/users/me", async (req, reply) => {
+  // PATCH /api/users/me/profile（专用资料写入口；/api/users/me 保留同名别名）
+  app.patch("/api/users/me/profile", updateMyProfileHandler);
+  app.patch("/api/users/me", updateMyProfileHandler);
+
+  // POST /api/users/me/realname（提交实名资料，进入待审核）
+  // 入参与前端一致：{ idCardType, idCardNo }
+  app.post("/api/users/me/realname", async (req, reply) => {
     const user = await requireUser(req);
     if (user.banned) throw new ApiError("ACCOUNT_BANNED", "账号已被禁言", 403);
     const body = readJson(req.body);
-    const patch: Record<string, unknown> = {};
 
+    const idCardType = assertEnum(body.idCardType, ["身份证", "护照", "学生证"], "证件类型");
+    const idCardNo = str(body.idCardNo, "证件号", 6, 30);
+
+    const result = await submitRealNameForReview(user.id, idCardType, idCardNo);
+    return reply.code(200).send(ok(result));
+  });
+
+  // POST /api/users/me（资料更新；实名字段转交待审核流程，不再直接置 verified）
+  app.post("/api/users/me", async (req, reply) => {
+    const user = await requireUser(req);
+    if (user.banned) throw new ApiError("ACCOUNT_BANNED", "账号已被禁言", 403);
+    const body = readJson(req.body);
+
+    // 实名字段：复用统一的待审核提交逻辑，禁止本接口直接改 verified / real_name_status
+    if (body.idCardType !== undefined || body.idCardNo !== undefined) {
+      const idCardType = assertEnum(body.idCardType, ["身份证", "护照", "学生证"], "证件类型");
+      const idCardNo = str(body.idCardNo, "证件号", 6, 30);
+      const result = await submitRealNameForReview(user.id, idCardType, idCardNo);
+      return reply.code(200).send(ok(result));
+    }
+
+    // 仅允许更新以下白名单字段；verified、real_name_status、审核相关列一律忽略
+    const patch: Record<string, unknown> = {};
+    if (body.sid !== undefined) {
+      const sid = assertSid(body.sid);
+      const occupied = await query("SELECT id FROM profiles WHERE sid = $1", [sid]);
+      if (occupied.rows.length > 0 && (occupied.rows[0] as { id: string }).id !== user.id) {
+        throw new ApiError("VALIDATION_ERROR", "该学号已被占用", 409, { sid: "已被占用" });
+      }
+      patch.sid = sid;
+    }
     if (body.name !== undefined) patch.name = str(body.name, "姓名", 1, 20);
     if (body.class !== undefined) patch.class_name = str(body.class, "班级", 1, 30);
-    if (body.bio !== undefined) patch.bio = String(body.bio).slice(0, 200);
-    if (body.avatar !== undefined) patch.avatar_url = String(body.avatar).slice(0, 500);
-    if (body.college !== undefined) patch.college_id = String(body.college).slice(0, 32);
     if (body.phone !== undefined) {
       const phone = assertPhone(body.phone);
       const countResult = await query("SELECT count(*)::int as count FROM profiles WHERE phone = $1 AND id <> $2", [phone, user.id]);
@@ -79,42 +289,6 @@ export async function usersMeRoutes(app: FastifyInstance): Promise<void> {
     await query(
       "INSERT INTO audit_logs (action, detail, operator_id) VALUES ('profile_update', $1, $2)",
       [`更新资料字段：${Object.keys(patch).join(",")}`, user.id],
-    );
-
-    const data = await loadProfile(user.id);
-    return reply.code(200).send(ok(data));
-  });
-
-  // POST /api/users/me（实名认证）
-  app.post("/api/users/me", async (req, reply) => {
-    const user = await requireUser(req);
-    if (user.banned) throw new ApiError("ACCOUNT_BANNED", "账号已被禁言", 403);
-    const body = readJson(req.body);
-
-    const currentResult = await query("SELECT sid, name, class_name, phone FROM profiles WHERE id = $1", [user.id]);
-    if (currentResult.rows.length === 0) throw new ApiError("NOT_FOUND", "用户不存在", 404);
-    const current = currentResult.rows[0] as Record<string, unknown>;
-
-    const sid = body.sid ? assertSid(body.sid) : current.sid;
-    const name = body.name ? str(body.name, "姓名", 1, 20) : current.name;
-    const className = body.class ? str(body.class, "班级", 1, 30) : current.class_name;
-    const phone = body.phone ? assertPhone(body.phone) : current.phone;
-
-    if (sid !== current.sid) {
-      const occupied = await query("SELECT id FROM profiles WHERE sid = $1", [sid]);
-      if (occupied.rows.length > 0 && (occupied.rows[0] as { id: string }).id !== user.id) {
-        throw new ApiError("VALIDATION_ERROR", "该学号已被占用", 409, { sid: "已被占用" });
-      }
-    }
-
-    await query(
-      "UPDATE profiles SET sid = $2, name = $3, class_name = $4, phone = $5, verified = true WHERE id = $1",
-      [user.id, sid, name, className, phone],
-    );
-
-    await query(
-      "INSERT INTO audit_logs (action, detail, operator_id) VALUES ('verify', '实名认证通过', $1)",
-      [user.id],
     );
 
     const data = await loadProfile(user.id);

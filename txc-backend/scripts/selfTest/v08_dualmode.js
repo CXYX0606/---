@@ -9,7 +9,7 @@ async function main() {
   if (healthRes.status !== 200) { console.log('✗ V-08 在线模式健康检查失败:', healthRes.status); process.exit(1); }
 
   // 2. 模拟断网：请求超时降级
-  // 前端 config.js 中 txcApiBase 留空时降级到 supabaseUrl，此处验证后端不可达时前端应走离线
+  // 前端 config.js 中 txcApiBase 留空时进入只读降级；此处验证后端不可达时前端应走离线
   // 这里仅验证后端在线态；断网降级属前端逻辑，由 v11_offline 覆盖
   const body = await healthRes.json();
   if (!body.data?.ok) { console.log('✗ V-08 健康检查返回异常'); process.exit(1); }

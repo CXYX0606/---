@@ -26,8 +26,18 @@ const ALLOWED_COLUMNS = new Set<string>([
   "question", "keywords", "answer",
 ]);
 
+// 仅允许出现在 select 中、不允许作为过滤条件的字段（实名字段只读返回）
+const SELECT_ONLY_COLUMNS = new Set<string>([
+  "id_card_type", "id_card_no",
+  "real_name_submit_at", "real_name_audit_at", "real_name_reject_reason", "real_name_auditor",
+]);
+
 function isAllowedColumn(col: string): boolean {
   return ALLOWED_COLUMNS.has(col);
+}
+
+function isAllowedSelectColumn(col: string): boolean {
+  return ALLOWED_COLUMNS.has(col) || SELECT_ONLY_COLUMNS.has(col);
 }
 
 // 解析单个过滤条件
@@ -98,7 +108,7 @@ export function parseQueryParams(params: Record<string, unknown>): ParsedQuery {
     }
 
     if (key === "select") {
-      result.select = value.split(",").map((s) => s.trim()).filter(isAllowedColumn);
+      result.select = value.split(",").map((s) => s.trim()).filter(isAllowedSelectColumn);
       continue;
     }
 
@@ -127,5 +137,5 @@ export function parseQueryParams(params: Record<string, unknown>): ParsedQuery {
 // 构建 SELECT 列子句
 export function buildSelectClause(select: string[] | null): string {
   if (!select || select.length === 0) return "*";
-  return select.filter(isAllowedColumn).join(", ");
+  return select.filter(isAllowedSelectColumn).join(", ");
 }
