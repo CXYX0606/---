@@ -31,6 +31,21 @@ window.S = (function(){
     return { ok:true, user:u };
   }
 
+  /* 云端写入失败：按错误码给出可执行提示，console 保留原始错误对象便于排查 */
+  function toastSyncError(scope, err, action, localDone){
+    console.error('['+scope+'] 云端同步失败', err);
+    const status = err && err.status;
+    const code = err && err.code;
+    let msg;
+    if(status===401 || code==='UNAUTHORIZED') msg='登录已失效，请重新登录后再'+action;
+    else if(status===403 || code==='NOT_VERIFIED') msg='请先完成实名认证';
+    else if(status===429 || code==='RATE_LIMITED') msg='操作太频繁，请稍后重试';
+    else if(status>=500 || code==='DB_UNAVAILABLE') msg='服务异常，请稍后重试';
+    else if(status===0 || code==='NETWORK_ERROR') msg='网络异常，请检查网络后重试';
+    else msg='云端同步失败：'+((err&&err.message)||'未知错误')+'，请稍后重试';
+    if(window.U && U.toast) U.toast((localDone?localDone+'：':'')+msg);
+  }
+
   /* ============ Auth（双模式：API 优先 + localStorage 降级） ============ */
   const AUTH_ONLINE = ()=> !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
   /* 在线登录成功后，把用户 upsert 进 Store 作为缓存，业务方法无需改动 */
@@ -347,14 +362,18 @@ window.S = (function(){
         likes:[], collects:[], commentCount:0, reportCount:0, createdAt:now(), updatedAt:now(),
         noticeMeta: notice ? { eventTime: data.eventTime||now()+3*86400000, location: data.location||'', sponsor: data.college||null, cover: data.cover||'', pinned: !!data.pinned } : null };
       Store.insert('posts',p); Store.audit('发帖'+(p.anonymous?'(匿名)':''),p.title,data.authorId);
-      /* 在线模式：异步推云端（fire-and-forget，不阻塞用户） */
+      /* 在线模式：异步推云端（fire-and-forget，不阻塞用户）
+       * pendingSync 标记本轮云端回包未到，syncFromCloud 会跳过同内容的云端副本，避免插入重复帖 */
       if(window.API && API.isOnline()){
+        p.pendingSync=true; p.pendingAt=now(); Store.save();
         API.restCreate('posts', {
           authorId:data.authorId, title:data.title, content:data.content,
           tags:data.tags||[], collegeId:data.college||null, images:data.images||[],
           anonymous:!!data.anonymous, isNotice:!!data.isNotice, status:'active'
-        }).then(remote=>{ if(remote&&remote.id){ Store.update('posts', p.id, {cloudId:remote.id}); Store.save(); } })
-          .catch(e=>{ console.warn('[Post.create] 云端同步失败', e&&e.message); U.toast('帖子已发布，云端同步稍后重试'); });
+        }).then(remote=>{ const patch={pendingSync:false,pendingAt:0}; if(remote&&remote.id) patch.cloudId=remote.id;
+          Store.update('posts', p.id, patch); Store.save(); })
+          .catch(e=>{ Store.update('posts', p.id, {pendingSync:false, pendingAt:0}); Store.save();
+            toastSyncError('Post.create', e, '发帖', '帖子已发布，但仅保存在本机'); });
       }
       return p;
     },
@@ -420,9 +439,12 @@ window.S = (function(){
       if(window.API && API.isOnline() && p && p.cloudId){
         var cloudParentId=null;
         if(data.parentId){ var pc=Store.find('comments', data.parentId); cloudParentId=(pc && pc.cloudId) || null; }
+        c.pendingSync=true; c.pendingAt=Date.now(); Store.save();
         API.restCreate('comments', { postId:p.cloudId, authorId:data.authorId, content:data.content, parentId:cloudParentId, status:'active' })
-          .then(remote=>{ if(remote&&remote.id){ Store.update('comments', c.id, {cloudId:remote.id}); Store.save(); } })
-          .catch(e=>console.warn('[Comment.create] 云端同步失败', e&&e.message));
+          .then(remote=>{ const patch={pendingSync:false,pendingAt:0}; if(remote&&remote.id) patch.cloudId=remote.id;
+            Store.update('comments', c.id, patch); Store.save(); })
+          .catch(e=>{ Store.update('comments', c.id, {pendingSync:false, pendingAt:0}); Store.save();
+            toastSyncError('Comment.create', e, '评论', '评论已发表，但仅保存在本机'); });
       }
       return c;
     },
@@ -462,7 +484,7 @@ window.S = (function(){
         API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
           price:price, deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单' })
           .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
-          .catch(e=>console.warn('[Comm.create] 云端同步失败', e&&e.message));
+          .catch(e=>toastSyncError('Comm.create', e, '发布', '委托已发布，但仅保存在本机'));
       }
       return {ok:true, comm:c};
     },
@@ -633,7 +655,7 @@ window.S = (function(){
           quality:data.quality, price:Number(data.price), origin:Number(data.origin)||0, location:data.location||'',
           contact:data.contact||'', orderNo:g.orderNo, status:'在售' })
           .then(remote=>{ if(remote&&remote.id){ Store.update('goods', g.id, {cloudId:remote.id}); Store.save(); } })
-          .catch(e=>console.warn('[Goods.create] 云端同步失败', e&&e.message));
+          .catch(e=>toastSyncError('Goods.create', e, '发布', '闲置已发布，但仅保存在本机'));
       }
       return {ok:true, goods:g};
     },

@@ -133,6 +133,32 @@ window.API = (function () {
     return refreshing;
   }
 
+  /* 统一刷新重放：登录态过期先刷新；401 且可刷新时只重放一次。
+   * doRequest 每次调用都会重新构建 headers，确保刷新后的新 token 生效。 */
+  async function withAuthRetry(doRequest, opts) {
+    opts = opts || {};
+    var enabled = opts.enabled !== false;
+    var canRefresh = !!(window.Sess && Sess.refreshToken);
+    if (enabled && canRefresh && Sess.isExpired()) {
+      try { await ensureRefresh(); } catch (e) { /* 交给下面的 401 分支 */ }
+    }
+    var res = await doRequest();
+    if (res.status === 401 && enabled && canRefresh && !opts.retried) {
+      try {
+        await ensureRefresh();
+      } catch (e) {
+        if (opts.clearOnRefreshFail && window.Sess) Sess.clear();
+        /* 刷新因网络失败时保留原始错误，避免把网络问题误报成登录失效 */
+        if (opts.clearOnRefreshFail || (e && (e.status === 401 || e.code === 'UNAUTHORIZED'))) {
+          throw apiError('UNAUTHORIZED', '登录已过期，请重新登录', 401);
+        }
+        throw e;
+      }
+      return withAuthRetry(doRequest, { enabled: enabled, clearOnRefreshFail: opts.clearOnRefreshFail, retried: true });
+    }
+    return res;
+  }
+
   /* ============ 底层请求 ============ */
   async function fetchWithRetry(url, options) {
     var attempt = 0;
@@ -186,13 +212,6 @@ window.API = (function () {
     }
 
     var useAuth = opts.auth !== false && window.Sess && Sess.accessToken;
-    if (useAuth && Sess.isExpired() && Sess.refreshToken) {
-      try { await ensureRefresh(); } catch (e) { /* 交给下面的 401 处理 */ }
-    }
-
-    var headers = { 'Content-Type': 'application/json' };
-    if (useAuth && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
-    if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
 
     // 腾讯云后端：txcApiBase 已含 /api，path 去掉前缀 /api 后拼接
     var base = (c.txcApiBase || '').replace(/\/+$/, '');
@@ -203,22 +222,17 @@ window.API = (function () {
     if (txcQs) url += '?' + txcQs;
     var payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
 
-    var res = await fetchWithRetry(url, {
-      method: opts.method || 'GET',
-      headers: headers,
-      body: payload,
-      timeout: opts.timeout
-    });
-
-    if (res.status === 401 && useAuth && Sess.refreshToken && !opts._retried) {
-      try {
-        await ensureRefresh();
-      } catch (e) {
-        if (window.Sess) Sess.clear();
-        throw apiError('UNAUTHORIZED', '登录已过期，请重新登录', 401);
-      }
-      return request(Object.assign({}, opts, { _retried: true }));
-    }
+    var res = await withAuthRetry(function () {
+      var headers = { 'Content-Type': 'application/json' };
+      if (useAuth && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
+      if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
+      return fetchWithRetry(url, {
+        method: opts.method || 'GET',
+        headers: headers,
+        body: payload,
+        timeout: opts.timeout
+      });
+    }, { enabled: useAuth, clearOnRefreshFail: true });
 
     var body = await res.json().catch(function () { return null; });
 
@@ -318,28 +332,44 @@ window.API = (function () {
     if(key) headers.apikey = key;
     return headers;
   }
-  async function restCreate(table, body){
+  /* 写接口响应统一解包：后端 ok(data) → {data:{...}}；兼容 PostgREST 风格 [{...}] */
+  function unwrapEntity(input){
+    var value = input;
+    if(value && typeof value==='object' && !Array.isArray(value)
+       && Object.prototype.hasOwnProperty.call(value,'data')){
+      value = value.data;
+    }
+    if(Array.isArray(value)) value = value[0];
+    return value===undefined ? value : mapDto(value);
+  }
+  /* 写请求统一入口：每次重建 headers（配合 401 刷新重放），统一解包 data 信封 */
+  async function restWrite(table, method, query, body, errMsg){
     var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
-    var url = c.restBase.replace(/\/+$/,'')+'/'+table;
-    var res = await fetchWithRetry(url, { method:'POST', headers:restHeaders(), body: JSON.stringify(toDbDto(body)) });
+    var url = c.restBase.replace(/\/+$/,'')+'/'+table + (query ? ('?'+toQuery(query)) : '');
+    var res = await withAuthRetry(function(){
+      return fetchWithRetry(url, {
+        method: method,
+        headers: restHeaders(),
+        body: body===undefined ? undefined : JSON.stringify(toDbDto(body))
+      });
+    }, {});
     var data = await res.json().catch(function(){ return null; });
-    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||'创建失败', res.status);
+    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||errMsg, res.status);
     invalidate('rest:'+table);
-    return mapDto(Array.isArray(data)?data[0]:data);
+    return unwrapEntity(data);
+  }
+  async function restCreate(table, body){
+    return restWrite(table, 'POST', null, body, '创建失败');
   }
   async function restUpdate(table, filters, patch){
-    var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
-    var url = c.restBase.replace(/\/+$/,'')+'/'+table+'?'+toQuery(Object.assign({},filters||{}));
-    var res = await fetchWithRetry(url, { method:'PATCH', headers:restHeaders(), body: JSON.stringify(toDbDto(patch)) });
-    var data = await res.json().catch(function(){ return null; });
-    if(!res.ok) throw apiError(data&&data.code?data.code:'HTTP_'+res.status, (data&&(data.message||data.hint))||'更新失败', res.status);
-    invalidate('rest:'+table);
-    return mapDto(Array.isArray(data)?data[0]:data);
+    return restWrite(table, 'PATCH', Object.assign({},filters||{}), patch, '更新失败');
   }
   async function restDelete(table, filters){
     var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
     var url = c.restBase.replace(/\/+$/,'')+'/'+table+'?'+toQuery(Object.assign({},filters||{}));
-    var res = await fetchWithRetry(url, { method:'DELETE', headers:restHeaders() });
+    var res = await withAuthRetry(function(){
+      return fetchWithRetry(url, { method:'DELETE', headers:restHeaders() });
+    }, {});
     if(!res.ok){ var data=await res.json().catch(function(){return null;}); throw apiError(data&&data.code?data.code:'HTTP_'+res.status,(data&&(data.message||data.hint))||'删除失败',res.status); }
     invalidate('rest:'+table);
     return { ok:true };
@@ -469,6 +499,7 @@ window.API = (function () {
     restCreate: restCreate,
     restUpdate: restUpdate,
     restDelete: restDelete,
+    unwrapEntity: unwrapEntity,
     toDbDto: toDbDto,
     isOnline: isOnline,
     login: login,

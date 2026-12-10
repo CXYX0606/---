@@ -534,6 +534,13 @@ window.Store = (function(){
           follows:[], fans:[], createdAt:Date.now() });
       }
     };
+    /* 本机刚写入、云端回包未到时跳过同内容云端记录，避免重复副本（2 分钟窗口防止残留标记卡住） */
+    var hasPendingLocal = function(table, pred){
+      var nowTs = Date.now();
+      return all(table).some(function(x){
+        return !!x.pendingSync && (nowTs-(x.pendingAt||0)) < 120000 && pred(x);
+      });
+    };
     try{
       /* 拉帖子（upsert：云端更新会覆盖本地） */
       const posts = await API.rest('posts', {
@@ -544,6 +551,9 @@ window.Store = (function(){
       if(Array.isArray(posts)){
         posts.forEach(rp=>{
           ensureUser(rp.authorId, rp.collegeId);
+          if(hasPendingLocal('posts', function(x){
+            return x.authorId===rp.authorId && x.title===rp.title && x.content===rp.content;
+          })) return;
           const isNew = !all('posts').find(function(x){ return x.cloudId===rp.id || x.id===rp.id; });
           upsertByCloudId('posts', rp, function(p){
             return {
@@ -614,6 +624,9 @@ window.Store = (function(){
           /* 帖子尚未同步到本地时先跳过，下一轮帖子到位后会自动补齐 */
           const post = all('posts').find(function(p){ return p.cloudId===rc.postId || p.id===rc.postId; });
           if(!post) return;
+          if(hasPendingLocal('comments', function(x){
+            return x.postId===post.id && x.authorId===rc.authorId && x.content===(rc.content||'');
+          })) return;
           const parent = rc.parentId
             ? all('comments').find(function(c){ return c.cloudId===rc.parentId || c.id===rc.parentId; })
             : null;
