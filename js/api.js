@@ -281,6 +281,10 @@ window.API = (function () {
     }
 
     var mapped = mapDto(body);
+    /* 后端统一分页信封 {data:[...], page, pageSize, total}：解包成数组，保持调用方（syncFromCloud 等）按数组使用 */
+    if (mapped && typeof mapped === 'object' && !Array.isArray(mapped) && Array.isArray(mapped.data)) {
+      mapped = mapped.data;
+    }
     if (!opts.noCache) cacheSet(cacheKey, mapped, opts.cacheTtl || 60);
     return mapped;
   }

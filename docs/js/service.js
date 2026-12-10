@@ -361,6 +361,16 @@ window.S = (function(){
     update(id, patch){ patch.updatedAt=Date.now(); return Store.update('posts',id,patch); },
     remove(id, opts){ const p=Store.find('posts',id); if(!p) return false;
       const authorId=p.authorId; const byAdmin=!!(opts&&opts.byAdmin);
+      /* 云端同步删除：作者走通用 DELETE（RLS 仅允许本人），管理员走后台软删除接口；失败仅告警，本地照常移除 */
+      if(p.cloudId && window.API && API.isOnline()){
+        if(byAdmin){
+          API.request({ path:'/api/admin/posts/'+encodeURIComponent(p.cloudId), method:'DELETE' })
+            .catch(e=>console.warn('[Post.remove] 管理员云端删帖失败', e&&e.message));
+        } else {
+          API.restDelete('posts', { id:p.cloudId })
+            .catch(e=>console.warn('[Post.remove] 作者云端删帖失败', e&&e.message));
+        }
+      }
       Store.remove('posts',id); Store.where('comments',c=>c.postId===id).forEach(c=>Store.remove('comments',c.id));
       Store.save(); Store.audit(byAdmin?'管理员删帖':'作者自删帖','',Store.getSession());
       /* 仅管理员删除才扣 POST_DELETED；作者自删、级联清理不扣分（幂等，按帖子id） */
@@ -406,9 +416,11 @@ window.S = (function(){
       Store.insert('comments',c); const p=Store.find('posts',data.postId); if(p){ p.commentCount=(p.commentCount||0)+1; Store.save(); }
       if(data.parentId){ const pc=Store.find('comments',data.parentId); if(pc) notify(pc.authorId,'回复',User.get(data.authorId)?.name+' 回复了你的评论','post',data.postId); }
       else if(p) notify(p.authorId,'评论',User.get(data.authorId)?.name+' 评论了你的帖子《'+p.title+'》','post',data.postId);
-      /* 在线模式：异步推云端 */
+      /* 在线模式：异步推云端（父评论需映射为云端 id，否则后端 UUID 校验失败） */
       if(window.API && API.isOnline() && p && p.cloudId){
-        API.restCreate('comments', { postId:p.cloudId, authorId:data.authorId, content:data.content, parentId:data.parentId||null, status:'active' })
+        var cloudParentId=null;
+        if(data.parentId){ var pc=Store.find('comments', data.parentId); cloudParentId=(pc && pc.cloudId) || null; }
+        API.restCreate('comments', { postId:p.cloudId, authorId:data.authorId, content:data.content, parentId:cloudParentId, status:'active' })
           .then(remote=>{ if(remote&&remote.id){ Store.update('comments', c.id, {cloudId:remote.id}); Store.save(); } })
           .catch(e=>console.warn('[Comment.create] 云端同步失败', e&&e.message));
       }
@@ -875,8 +887,23 @@ window.S = (function(){
       goodsByStatus: (function(){ const m={}; T('goods').forEach(g=>m[g.status]=(m[g.status]||0)+1); return m; })()
     }; },
     logs(){ return T('auditLogs').sort((a,b)=>b.ts-a.ts); },
-    /* 实名认证列表：支持按状态筛选+关键词搜索，证件号脱敏 */
-    realNameList(filter){
+    /* 实名认证列表：优先走 txc-backend /api/admin/realname-list（跨设备可见），失败回退本地缓存；证件号脱敏 */
+    async realNameList(filter){
+      const ADMIN_API = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.txcApiBase) && !!(window.API && API.isOnline && API.isOnline());
+      if(ADMIN_API && window.API && API.adminRealNameList){
+        try{
+          const rows = await API.adminRealNameList({ page:1, pageSize:50, status:(filter&&filter.status)||'', kw:(filter&&filter.kw)||'' });
+          if(Array.isArray(rows)){
+            return rows.filter(u=>u && u.sid!=='admin').map(u=>({
+              id:u.id, name:u.name, sid:u.sid, class:u.class||u.className||'', college:u.college,
+              realNameStatus:u.realNameStatus||'未提交', idCardType:u.idCardType||'',
+              idCardNoMasked:u.idCardNoMasked || U.maskIdCard(u.idCardNo||''), realNameSubmitAt:u.realNameSubmitAt,
+              realNameAuditAt:u.realNameAuditAt, realNameAuditor:u.realNameAuditor,
+              realNameRejectReason:u.realNameRejectReason||''
+            }));
+          }
+        }catch(e){ console.warn('[Admin.realNameList] 云端查询失败，回退本地缓存', e&&e.message); }
+      }
       let arr=T('users').filter(u=>!u.isAdmin);
       if(filter){
         if(filter.status) arr=arr.filter(u=>u.realNameStatus===filter.status);
@@ -890,8 +917,22 @@ window.S = (function(){
         realNameRejectReason:u.realNameRejectReason
       }));
     },
-    /* 实名详情：返回完整信息，写审计日志 */
-    realNameDetail(userId, operator){
+    /* 实名详情：优先走 /api/admin/realname-detail（证件号仅返回脱敏值），失败回退本地缓存，写审计日志 */
+    async realNameDetail(userId, operator){
+      const ADMIN_API = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.txcApiBase) && !!(window.API && API.isOnline && API.isOnline());
+      if(ADMIN_API && window.API && API.adminRealNameDetail){
+        try{
+          const u = await API.adminRealNameDetail(userId);
+          if(u){
+            Store.audit('查看实名详情','用户 '+userId, operator||null);
+            const masked = U.maskIdCard(u.idCardNo||'');
+            return { id:u.id, name:u.name, sid:u.sid, class:u.class||u.className||'', phone:u.phone, college:u.college,
+              idCardType:u.idCardType, idCardNoMasked:masked, idCardNo:masked, realNameStatus:u.realNameStatus||'未提交',
+              realNameSubmitAt:u.realNameSubmitAt, realNameAuditAt:u.realNameAuditAt,
+              realNameAuditor:u.realNameAuditor, realNameRejectReason:u.realNameRejectReason||'' };
+          }
+        }catch(e){ console.warn('[Admin.realNameDetail] 云端查询失败，回退本地缓存', e&&e.message); }
+      }
       const u=Store.find('users',userId); if(!u) return null;
       Store.audit('查看实名详情','用户 '+userId, operator||null);
       return { id:u.id, name:u.name, sid:u.sid, class:u.class, phone:u.phone, college:u.college,

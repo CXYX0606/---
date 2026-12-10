@@ -110,6 +110,30 @@ export async function crudGet(table: string, id: string, user: CurrentUser | nul
   });
 }
 
+// 评论创建后给帖子作者写一条通知（不改动接口响应签名；失败仅记录日志，不影响评论创建）
+async function notifyCommentAuthor(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const postId = typeof row.postId === "string" ? row.postId : "";
+  const authorId = typeof row.authorId === "string" ? row.authorId : user.id;
+  if (!postId) return;
+  try {
+    const postResult = await query<{ author_id: string | null; title: string }>(
+      "SELECT author_id, title FROM posts WHERE id = $1",
+      [postId],
+    );
+    const post = postResult.rows[0];
+    if (!post || !post.author_id) return;
+    // 自己评论自己的帖子不产生通知
+    if (post.author_id === authorId || post.author_id === user.id) return;
+    await query(
+      `INSERT INTO notifications (user_id, type, content, ref_type, ref_id, is_read)
+       VALUES ($1, '评论', $2, 'post', $3, false)`,
+      [post.author_id, `${user.name || "有人"} 评论了你的帖子《${post.title || ""}》`, postId],
+    );
+  } catch (err) {
+    console.warn("[crudCreate] 评论通知写入失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
 // POST 创建
 export async function crudCreate(table: string, body: Record<string, unknown>, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
@@ -119,7 +143,7 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
 
   const dbBody = toSnakeCase(body);
 
-  return withTx(async (client) => {
+  const row = await withTx(async (client) => {
     await setRlsClaims(client, user);
     const columns = Object.keys(dbBody);
     const values = Object.values(dbBody);
@@ -130,6 +154,11 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
     );
     return toCamelCase(result.rows[0] as Record<string, unknown>);
   });
+
+  // 评论落库成功后，通知帖子作者（跨设备通知）
+  if (table === "comments") await notifyCommentAuthor(row, user);
+
+  return row;
 }
 
 // PATCH 更新

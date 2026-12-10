@@ -11,14 +11,14 @@
       cloudbaseUrl: '',
       cloudbaseKey: '',
       // 腾讯云自建后端基址（主路径；带 /api 后缀）
-      txcApiBase: 'http://localhost:8080/api'
+      txcApiBase: 'https://campushub-backend-363011-11-1555753050.sh.run.tcloudbase.com/api'
     },
     prod: {
       // CloudBase 托管 PostgREST 基址（可选；一般留空）
       cloudbaseUrl: '',
       cloudbaseKey: '',
       // 腾讯云自建后端基址（线上域名，带 /api 后缀）
-      txcApiBase: ''
+      txcApiBase: 'https://campushub-backend-363011-11-1555753050.sh.run.tcloudbase.com/api'
     }
   };
 
@@ -44,7 +44,7 @@
    * 演示/答辩当天最稳：不依赖后端是否启动、不出现"服务不可用"降级横幅、登录与发帖全部本地即时完成。
    * 需要切回真实后端联调时保持默认即可；要回到纯本地演示，在加载 config.js 之前设置
    * window.__CAMPUSHUB_OVERRIDE__ = { demo: true }，或把下面的 false 改成 true。 */
-  var demo = override.demo !== undefined ? !!override.demo : true;
+  var demo = override.demo !== undefined ? !!override.demo : false;
   if (demo) {
     cloudbaseUrl = ''; cloudbaseKey = '';
     txcApiBase = '';

@@ -60,13 +60,13 @@ window.Admin = (function(){
   function bindNav(){ document.querySelectorAll('.admin-side .a').forEach(a=>{
     a.onclick=()=>{ cur=a.dataset.p; _auditPage=1; document.querySelectorAll('.admin-side .a').forEach(x=>x.classList.remove('active')); a.classList.add('active'); show(cur); };
   }); }
-  function show(p){ const m=document.getElementById('ad_main'); if(!m) return; m.scrollTop=0;
+  async function show(p){ const m=document.getElementById('ad_main'); if(!m) return; m.scrollTop=0;
     if(p==='dashboard') m.innerHTML=viewDashboard();
     else if(p==='content') m.innerHTML=viewContent();
     else if(p==='user') m.innerHTML=viewUser();
     else if(p==='order') m.innerHTML=viewOrder();
     else if(p==='report') m.innerHTML=viewReport();
-    else if(p==='realname') m.innerHTML=viewRealName();
+    else if(p==='realname') m.innerHTML=await viewRealName();
     else if(p==='credit') m.innerHTML=viewCredit();
     else if(p==='audit') m.innerHTML=viewAudit();
   }
@@ -261,8 +261,10 @@ window.Admin = (function(){
 
   /* ===== 实名认证管理 ===== */
   let _rnKw='', _rnStatus='';
-  function viewRealName(){
-    const list=S.Admin.realNameList({kw:_rnKw, status:_rnStatus});
+  async function viewRealName(){
+    let list=[];
+    try{ list=await S.Admin.realNameList({kw:_rnKw, status:_rnStatus}); }
+    catch(e){ list=[]; }
     const statuses=['','未提交','待审核','已通过','已驳回'];
     return `<h2>实名认证管理</h2>
     <div class="card card-pad"><div class="row gap8">
@@ -278,8 +280,10 @@ window.Admin = (function(){
   }
   function _searchRN(v){ _rnKw=v||''; show('realname'); }
   function _filterRN(s){ _rnStatus=s||''; show('realname'); }
-  function _rnDetail(userId){
-    const u=S.Admin.realNameDetail(userId, me()?me().id:null);
+  async function _rnDetail(userId){
+    let u=null;
+    try{ u=await S.Admin.realNameDetail(userId, me()?me().id:null); }
+    catch(e){ u=null; }
     if(!u){ U.toastError('用户不存在'); return; }
     U.modal({ title:'实名详情 - '+u.name, html:`
       <div class="info-row"><span>姓名</span><b>${U.esc(u.name)}</b></div>

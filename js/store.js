@@ -524,8 +524,8 @@ window.Store = (function(){
   }
 
   async function syncFromCloud(){
-    if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0};
-    var stats = {newPosts:0, newComms:0, newGoods:0};
+    if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0};
+    var stats = {newPosts:0, newComms:0, newGoods:0, newComments:0};
     var ensureUser = function(uid, college){
       if(uid && !find('users', uid)){
         insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
@@ -544,6 +544,7 @@ window.Store = (function(){
       if(Array.isArray(posts)){
         posts.forEach(rp=>{
           ensureUser(rp.authorId, rp.collegeId);
+          const isNew = !all('posts').find(function(x){ return x.cloudId===rp.id || x.id===rp.id; });
           upsertByCloudId('posts', rp, function(p){
             return {
               authorId:p.authorId, title:p.title||'', content:p.content||'',
@@ -553,7 +554,7 @@ window.Store = (function(){
               createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null
             };
           });
-          stats.newPosts++;
+          if(isNew) stats.newPosts++;
         });
       }
       /* 拉委托（upsert） */
@@ -565,6 +566,7 @@ window.Store = (function(){
         comms.forEach(rc=>{
           ensureUser(rc.publisherId);
           if(rc.acceptedBy) ensureUser(rc.acceptedBy);
+          const isNew = !all('commissions').find(function(x){ return x.cloudId===rc.id || x.id===rc.id; });
           upsertByCloudId('commissions', rc, function(c){
             return {
               publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
@@ -574,7 +576,7 @@ window.Store = (function(){
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt
             };
           });
-          stats.newComms++;
+          if(isNew) stats.newComms++;
         });
       }
       /* 拉闲置（upsert） */
@@ -586,6 +588,7 @@ window.Store = (function(){
         goods.forEach(rg=>{
           ensureUser(rg.sellerId);
           if(rg.buyerId) ensureUser(rg.buyerId);
+          const isNew = !all('goods').find(function(x){ return x.cloudId===rg.id || x.id===rg.id; });
           upsertByCloudId('goods', rg, function(g){
             return {
               sellerId:g.sellerId, title:g.title||'', desc:g.desc||'', category:g.category||'',
@@ -596,7 +599,37 @@ window.Store = (function(){
               collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt
             };
           });
-          stats.newGoods++;
+          if(isNew) stats.newGoods++;
+        });
+      }
+      /* 拉评论（upsert：评论跨设备可见；云端 post_id 映射为本地帖子 id） */
+      const comments = await API.rest('comments', {
+        select:'id,post_id,author_id,content,parent_id,like_count,status,created_at',
+        filters:{ status:'eq.active' },
+        order:'created_at.asc', limit:100, noCache:true
+      });
+      if(Array.isArray(comments)){
+        comments.forEach(rc=>{
+          ensureUser(rc.authorId);
+          /* 帖子尚未同步到本地时先跳过，下一轮帖子到位后会自动补齐 */
+          const post = all('posts').find(function(p){ return p.cloudId===rc.postId || p.id===rc.postId; });
+          if(!post) return;
+          const parent = rc.parentId
+            ? all('comments').find(function(c){ return c.cloudId===rc.parentId || c.id===rc.parentId; })
+            : null;
+          const rec = {
+            postId: post.id, authorId: rc.authorId, content: rc.content||'',
+            parentId: parent ? parent.id : null,
+            createdAt: rc.createdAt||rc.ts, updatedAt: rc.updatedAt||rc.createdAt, ts: rc.createdAt||rc.ts
+          };
+          const exist = all('comments').find(function(c){ return c.cloudId===rc.id || c.id===rc.id; });
+          if(exist){
+            /* 只更新云端字段，保留本地维护的 likes */
+            update('comments', exist.id, rec);
+          } else {
+            insert('comments', Object.assign({ id:'cloud_'+rc.id, cloudId:rc.id, likes:[], likeCount:Number(rc.likeCount)||0 }, rec));
+            stats.newComments++;
+          }
         });
       }
       save();
@@ -633,7 +666,7 @@ window.Store = (function(){
       if(Array.isArray(notifs)){
         notifs.forEach(function(rn){
           var exist = all('notifications').find(n=>n.cloudId===rn.id || n.id===rn.id);
-          var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null, refId:rn.refId||null, read:!!rn.isRead, ts:rn.createdAt, cloudId:rn.id };
+          var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null, refId:rn.refId||null, read:!!(rn.isRead||rn.read), ts:rn.createdAt, cloudId:rn.id };
           if(exist) update('notifications', exist.id, rec);
           else insert('notifications', Object.assign({ id:'cloud_'+rn.id }, rec));
         });

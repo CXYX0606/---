@@ -106,7 +106,7 @@
       try{
         if(window.Store && Store.syncFromCloud){
           const stats = await Store.syncFromCloud();
-          if(stats && (stats.newPosts||stats.newComms||stats.newGoods) && window.Router){
+          if(stats && (stats.newPosts||stats.newComms||stats.newGoods||stats.newComments) && window.Router){
             Router.render();
           }
         }
