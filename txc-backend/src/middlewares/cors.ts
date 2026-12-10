@@ -13,6 +13,7 @@ const CORS_ALLOWED_HEADERS = [
   "authorization",
   "apikey",
   "content-type",
+  "prefer",
   "x-client-info",
   "idempotency-key",
   "x-request-id",
