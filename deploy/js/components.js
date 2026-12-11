@@ -7,9 +7,8 @@ window.Components = (function(){
     const right = `<div class="right">${opt.right||''}</div>`;
     return `<div class="navbar">${left}<div class="title">${U.esc(title)}</div>${right}</div>`;
   }
-  // 顶部右侧：搜索 + 通知
-  function promptSearch(){ U.prompt('搜索帖子 / 委托 / 闲置 / 用户', v=>{ if(v&&v.trim()) Router.go('/search/'+encodeURIComponent(v.trim())); }); }
-  function topRight(){ return `<span class="nav-act" onclick="Components.promptSearch()" title="搜索">🔍</span>${bell()}`; }
+  // 顶部右侧：仅通知
+  function topRight(){ return bell(); }
   // 搜索框 + 右侧动作按钮（发帖/发布），同一行并排
   function searchBar(placeholder, actionText, actionJs, fn){
     return `<div class="search-row">
@@ -249,7 +248,7 @@ window.Components = (function(){
     /* AI 入口已集成到 navbar logo，无需独立悬浮按钮 */
   }
 
-  return { navbar, topRight, promptSearch, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,
+  return { navbar, topRight, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,
     searchBox, _onSearch,
     aiFab, toggleAI, maxAI, aiSend, clearAI, closeAI, afterRender,
     avatarUpload, creditBadge, _pickAvatar, _onAvatarPick,
