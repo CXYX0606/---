@@ -276,8 +276,14 @@ window.MinePage = (function(){
     </div>`; }
   function _setNotifType(t){ _notifType=t; Router.go('/notifications'); }
   function _readAll(){ S.Notif.readAll(me().id); U.toastSuccess('已全部已读'); Router.go('/notifications'); }
-  function _openNotif(id,refType,refId){ S.Notif.read(id);
-    if(refType==='post') Router.go('/forum/'+refId); else if(refType==='commission') Router.go('/commission/'+refId);
+  async function _openNotif(id,refType,refId){ S.Notif.read(id);
+    if(refType==='post'){
+      /* refId 可能是云端 UUID：先按本地/cloudId 找，仍没有则拉一次云端，再用本地 id 打开 */
+      let p=S.Post.get(refId);
+      if(!p && window.Store && Store.ensureCloudPost) p=await Store.ensureCloudPost(refId);
+      Router.go('/forum/'+(p?p.id:refId));
+    }
+    else if(refType==='commission') Router.go('/commission/'+refId);
     else if(refType==='goods') Router.go('/goods/'+refId); else if(refType==='user') Router.go('/user/'+refId); else Router.go('/notifications'); }
 
   /* 全局搜索：类型筛选 + 关键词高亮 */

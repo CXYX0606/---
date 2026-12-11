@@ -522,6 +522,44 @@ window.Store = (function(){
         follows:[], fans:[], createdAt:Date.now() });
     }
   }
+  /* 云端帖子 → 本地帖子字段（帖子同步与通知兜底拉取共用） */
+  function mapCloudPost(p){
+    return { authorId:p.authorId, title:p.title||'', content:p.content||'',
+      tags:p.tags||[], college:p.collegeId, images:p.images||[],
+      anonymous:!!p.anonymous, isNotice:!!p.isNotice,
+      commentCount:p.commentCount||0, reportCount:0,
+      createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null };
+  }
+  /* 通知里的 ref_id 可能是云端 UUID，尽量映射成本地 id */
+  var REF_TABLES = { post:'posts', commission:'commissions', goods:'goods', user:'users' };
+  function toLocalRefId(refType, refId){
+    var table = REF_TABLES[refType];
+    if(!table || !refId) return null;
+    var hit = all(table).find(function(x){ return x.cloudId===refId || x.id===refId; });
+    return hit ? hit.id : null;
+  }
+  /* 按云端 id 确保帖子在本地：先查本地 cloudId，缺失则拉一次云端并 upsert。
+   * 通知详情跳转使用，返回本地帖子或 null。 */
+  async function ensureCloudPost(cloudId){
+    if(!cloudId) return null;
+    var local = all('posts').find(function(x){ return x.cloudId===cloudId || x.id===cloudId; });
+    if(local) return local;
+    if(!window.API || !API.isOnline()) return null;
+    try{
+      var rows = await API.rest('posts', {
+        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,comment_count,status,created_at,updated_at',
+        filters:{ id:'eq.'+cloudId }, limit:1, noCache:true
+      });
+      var rp = Array.isArray(rows) ? rows[0] : null;
+      if(!rp || (rp.status && rp.status!=='active')) return null;
+      ensureUser(rp.authorId, rp.collegeId);
+      upsertByCloudId('posts', rp, mapCloudPost);
+      return all('posts').find(function(x){ return x.cloudId===rp.id || x.id===rp.id; }) || null;
+    }catch(e){
+      console.warn('[ensureCloudPost] 拉取失败', e&&e.message);
+      return null;
+    }
+  }
 
   async function syncFromCloud(){
     if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0};
@@ -555,15 +593,7 @@ window.Store = (function(){
             return x.authorId===rp.authorId && x.title===rp.title && x.content===rp.content;
           })) return;
           const isNew = !all('posts').find(function(x){ return x.cloudId===rp.id || x.id===rp.id; });
-          upsertByCloudId('posts', rp, function(p){
-            return {
-              authorId:p.authorId, title:p.title||'', content:p.content||'',
-              tags:p.tags||[], college:p.collegeId, images:p.images||[],
-              anonymous:!!p.anonymous, isNotice:!!p.isNotice,
-              commentCount:p.commentCount||0, reportCount:0,
-              createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null
-            };
-          });
+          upsertByCloudId('posts', rp, mapCloudPost);
           if(isNew) stats.newPosts++;
         });
       }
@@ -679,7 +709,9 @@ window.Store = (function(){
       if(Array.isArray(notifs)){
         notifs.forEach(function(rn){
           var exist = all('notifications').find(n=>n.cloudId===rn.id || n.id===rn.id);
-          var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null, refId:rn.refId||null, read:!!(rn.isRead||rn.read), ts:rn.createdAt, cloudId:rn.id };
+          var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null,
+            refId:toLocalRefId(rn.refType, rn.refId) || rn.refId || null, refCloudId:rn.refId||null,
+            read:!!(rn.isRead||rn.read), ts:rn.createdAt, cloudId:rn.id };
           if(exist) update('notifications', exist.id, rec);
           else insert('notifications', Object.assign({ id:'cloud_'+rn.id }, rec));
         });
@@ -739,13 +771,7 @@ window.Store = (function(){
       });
       if(Array.isArray(myPosts)){
         myPosts.forEach(function(rp){
-          upsertByCloudId('posts', rp, function(p){
-            return { authorId:p.authorId, title:p.title||'', content:p.content||'',
-              tags:p.tags||[], college:p.collegeId, images:p.images||[],
-              anonymous:!!p.anonymous, isNotice:!!p.isNotice,
-              commentCount:p.commentCount||0, reportCount:0,
-              createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null };
-          });
+          upsertByCloudId('posts', rp, mapCloudPost);
         });
         synced.posts = myPosts.length;
       }
@@ -837,7 +863,7 @@ window.Store = (function(){
   }
 
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData,
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData, ensureCloudPost,
     get saveError(){ return saveError; } };
 })();
 Store.load();
