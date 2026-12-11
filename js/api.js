@@ -251,8 +251,9 @@ window.API = (function () {
     consecutiveFailures = 0;
     if (window.Sess && Sess.mode !== 'online' && (cfg().txcApiBase || cfg().restBase)) Sess.patch({ mode: 'online' });
 
-    var data = body && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body;
-    var mapped = mapDto(data);
+    /* envelope=true：保留后端分页信封 {data,page,pageSize,total}，供后台列表使用 */
+    var raw = opts.envelope ? body : (body && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body);
+    var mapped = mapDto(raw);
 
     if ((opts.method || 'GET') === 'GET' && opts.cache !== false) {
       var ttl = opts.cacheTtl || (cfg().cacheTTL ? cfg().cacheTTL.detail : 120);
@@ -449,8 +450,55 @@ window.API = (function () {
   function adminCreditAdjust(userId, delta, reason) {
     return request({ path: '/api/admin/users/' + encodeURIComponent(userId) + '/credit', method: 'PATCH', body: { delta: delta, reason: reason } });
   }
-  function adminHandleReport(id, status, result) {
-    return request({ path: '/api/admin/reports/' + encodeURIComponent(id), method: 'PATCH', body: { status: status, result: result } });
+  function adminHandleReport(id, status, result, penalize) {
+    return request({ path: '/api/admin/reports/' + encodeURIComponent(id), method: 'PATCH', body: { status: status, result: result, penalize: !!penalize } });
+  }
+
+  /* ============ 后台列表与操作（服务端分页：保留 {data,page,pageSize,total} 信封） ============ */
+  function adminList(path, params) {
+    return request({ path: path, method: 'GET', query: params || {}, envelope: true, cache: false });
+  }
+  function adminStats() {
+    return request({ path: '/api/admin/stats', method: 'GET', cache: false });
+  }
+  function adminContent(params) { return adminList('/api/admin/content', params); }
+  function adminComments(params) { return adminList('/api/admin/comments', params); }
+  function adminUsers(params) { return adminList('/api/admin/users', params); }
+  function adminOrders(params) { return adminList('/api/admin/orders', params); }
+  function adminReports(params) { return adminList('/api/admin/reports', params); }
+  function adminAuditLogs(params) { return adminList('/api/admin/audit-logs', params); }
+  function adminDeletePost(id) {
+    return request({ path: '/api/admin/posts/' + encodeURIComponent(id), method: 'DELETE' });
+  }
+  function adminDeleteComment(id) {
+    return request({ path: '/api/admin/comments/' + encodeURIComponent(id), method: 'DELETE' });
+  }
+  function adminOffshelfGoods(id) {
+    return request({ path: '/api/admin/goods/' + encodeURIComponent(id) + '/offshelf', method: 'PATCH', body: {} });
+  }
+  function adminOffshelfCommission(id) {
+    return request({ path: '/api/admin/commissions/' + encodeURIComponent(id) + '/offshelf', method: 'PATCH', body: {} });
+  }
+  function adminBan(userId, banned, reason) {
+    return request({ path: '/api/admin/users/' + encodeURIComponent(userId) + '/ban', method: 'PATCH', body: { banned: !!banned, reason: reason || '' } });
+  }
+
+  /* ============ 后台信用管理 ============ */
+  function adminCreditOverview() {
+    return request({ path: '/api/admin/credit/overview', method: 'GET', cache: false });
+  }
+  function adminCreditLogs(params) { return adminList('/api/admin/credit/logs', params); }
+  function adminCreditRuleCreate(rule) {
+    return request({ path: '/api/admin/credit/rules', method: 'POST', body: rule });
+  }
+  function adminCreditRuleUpdate(code, patch) {
+    return request({ path: '/api/admin/credit/rules/' + encodeURIComponent(code), method: 'PATCH', body: patch });
+  }
+  function adminCreditRuleDelete(code) {
+    return request({ path: '/api/admin/credit/rules/' + encodeURIComponent(code), method: 'DELETE' });
+  }
+  function adminCreditConfigSave(patch) {
+    return request({ path: '/api/admin/credit/config', method: 'PATCH', body: patch });
   }
   /* 信用变动受信入口：后端按规则与证据校验，返回云端最新信用分 */
   function creditApply(payload) {
@@ -529,6 +577,24 @@ window.API = (function () {
     adminRealNameReject: adminRealNameReject,
     adminCreditAdjust: adminCreditAdjust,
     adminHandleReport: adminHandleReport,
+    adminStats: adminStats,
+    adminContent: adminContent,
+    adminComments: adminComments,
+    adminUsers: adminUsers,
+    adminOrders: adminOrders,
+    adminReports: adminReports,
+    adminAuditLogs: adminAuditLogs,
+    adminDeletePost: adminDeletePost,
+    adminDeleteComment: adminDeleteComment,
+    adminOffshelfGoods: adminOffshelfGoods,
+    adminOffshelfCommission: adminOffshelfCommission,
+    adminBan: adminBan,
+    adminCreditOverview: adminCreditOverview,
+    adminCreditLogs: adminCreditLogs,
+    adminCreditRuleCreate: adminCreditRuleCreate,
+    adminCreditRuleUpdate: adminCreditRuleUpdate,
+    adminCreditRuleDelete: adminCreditRuleDelete,
+    adminCreditConfigSave: adminCreditConfigSave,
     creditApply: creditApply,
     health: health,
     publicProfiles: publicProfiles,
