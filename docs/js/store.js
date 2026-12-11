@@ -730,6 +730,8 @@ window.Store = (function(){
         var w = all('wallets').find(x=>x.userId===userId);
         if(w) update('wallets', w.id, { balance:profile.balance||0, frozen:profile.frozen||0 });
         synced.profile = true;
+        /* 审核人是 profiles.id（uuid），拉一次公开资料用于展示姓名 */
+        await loadPublicProfiles([userId, profile.realNameAuditor]);
       }
     }catch(e){ console.warn('[syncUserData] profile 失败', e&&e.message); }
 

@@ -129,8 +129,8 @@ window.U = (function(){
     return `<span class="status ${map[s]||'s-cancel'}">${esc(s)}</span>`; }
   function stars(n){ n=Math.round(n||0); return '<span class="stars">'+'★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(0,5-n)+'</span>'; }
 
-  /* 证件号脱敏：前2后4，中间星号 */
-  function maskIdCard(no){ const s=String(no||''); if(!s) return ''; if(s.length<=6) return '****'; return s.slice(0,3)+'****'+s.slice(-4); }
+  /* 证件号脱敏：保留首位与末位，中间全部星号（如 3***********2） */
+  function maskIdCard(no){ const s=String(no||''); if(!s) return ''; if(s.length<=2) return '*'.repeat(s.length); return s.charAt(0)+'*'.repeat(s.length-2)+s.charAt(s.length-1); }
 
   /* 信用等级映射：优秀/良好/待改进，阈值从 Store.creditConfig 读取（向后兼容） */
   function creditLevel(score){

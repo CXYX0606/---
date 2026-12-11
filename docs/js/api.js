@@ -467,7 +467,7 @@ window.API = (function () {
   async function me() {
     if (!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED', '请先登录', 401);
     var profiles = await rest('profiles', {
-      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at,nickname,real_name_status,real_name_submit_at,real_name_audit_at,real_name_reject_reason,id_card_type,id_card_no',
+      select: 'id,name,sid,class_name,phone,college_id,verified,role,banned,credit,bio,avatar_url,created_at,nickname,real_name_status,real_name_submit_at,real_name_audit_at,real_name_auditor,real_name_reject_reason,id_card_type,id_card_no',
       filters: { id: 'eq.' + Sess.user.id },
       noCache: true
     });

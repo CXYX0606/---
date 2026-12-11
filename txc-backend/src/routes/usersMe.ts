@@ -6,10 +6,10 @@ import { requireUser } from "../middlewares/auth.js";
 import { readJson, assertPhone, assertSid, assertEnum, str, ValidationError } from "../utils/validate.js";
 import { ok, ApiError } from "../utils/response.js";
 
-// 证件号脱敏：仅用于返回体与审计详情，避免明文回显
+// 证件号脱敏：保留首位与末位，中间全部星号（与前端 U.maskIdCard 保持一致）
 function maskIdCardNo(value: string): string {
-  if (value.length <= 6) return "****";
-  return value.slice(0, 3) + "****" + value.slice(-4);
+  if (value.length <= 2) return "*".repeat(value.length);
+  return value.charAt(0) + "*".repeat(value.length - 2) + value.charAt(value.length - 1);
 }
 
 interface RealNameSubmitResult {
@@ -68,7 +68,9 @@ async function submitRealNameForReview(
 
 async function loadProfile(userId: string): Promise<Record<string, unknown> | null> {
   const profileResult = await query(
-    `SELECT id, name, sid, class_name, phone, college_id, verified, role, banned, credit, bio, avatar_url
+    `SELECT id, name, sid, class_name, phone, college_id, verified, role, banned, credit, bio, avatar_url,
+            nickname, real_name_status, real_name_submit_at, real_name_audit_at, real_name_auditor,
+            real_name_reject_reason, id_card_type, id_card_no
      FROM profiles WHERE id = $1`,
     [userId],
   );
@@ -91,6 +93,15 @@ async function loadProfile(userId: string): Promise<Record<string, unknown> | nu
     bio: profile.bio,
     avatar: profile.avatar_url,
     banned: profile.banned,
+    nickname: profile.nickname || "",
+    /* verified 优先作为「已认证」唯一判定；real_name_status 仅展示细分状态 */
+    realNameStatus: profile.verified ? "已通过" : (profile.real_name_status || "未提交"),
+    idCardType: profile.id_card_type || "",
+    idCardNoMasked: profile.id_card_no ? maskIdCardNo(String(profile.id_card_no)) : "",
+    realNameSubmitAt: profile.real_name_submit_at ?? null,
+    realNameAuditAt: profile.real_name_audit_at ?? null,
+    realNameAuditor: profile.real_name_auditor ?? null,
+    realNameRejectReason: profile.verified ? "" : (profile.real_name_reject_reason || ""),
     balance: wallet?.balance ?? 0,
     frozen: wallet?.frozen ?? 0,
   };

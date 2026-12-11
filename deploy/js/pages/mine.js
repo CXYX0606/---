@@ -1,6 +1,9 @@
 /* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 交易流水 / 通知 / 搜索 */
 window.MinePage = (function(){
   const me = ()=>S.Auth.current();
+  /* 实名口径统一：verified 优先作为「已认证」唯一判定，real_name_status 仅展示细分状态 */
+  const isVerified = (u)=> !!(u && (u.verified || u.realNameStatus==='已通过'));
+  const rnStatus = (u)=> isVerified(u) ? '已通过' : ((u && u.realNameStatus) || '未提交');
 
   function mine(){
     const u=me(); if(!u) return AuthPage.login();
@@ -11,7 +14,7 @@ window.MinePage = (function(){
     <div class="page page-flush">
       <div class="profile-head">
         ${Components.avatar(u,64)}
-        <div class="ph-name">${U.esc(u.nickname||u.name)}<span class="ph-badge">${u.realNameStatus==='已通过'?'✓ 已认证':u.realNameStatus}</span></div>
+        <div class="ph-name">${U.esc(u.nickname||u.name)}<span class="ph-badge">${isVerified(u)?'✓ 已认证':rnStatus(u)}</span></div>
         <div class="ph-sub">学号 ${U.esc(u.sid)} · ${U.esc(u.class)}${college?' · '+U.esc(college):''}</div>
         <div class="ph-sub">${Components.creditBadge(u.credit)}${u.isAdmin?' · 管理员':''}</div>
         <div class="ph-stats">
@@ -28,7 +31,7 @@ window.MinePage = (function(){
           <div class="wm-bal">${Components.creditBadge(u.credit)}</div>
         </div>
         <div class="card">
-          <div class="between"><b>实名信息</b>${U.statusTag(u.realNameStatus)}</div>
+          <div class="between"><b>实名信息</b>${U.statusTag(rnStatus(u))}</div>
           <div class="mt8">
             <div class="info-row"><span>姓名</span><b>${U.esc(u.name)}</b></div>
             <div class="info-row"><span>学号</span><b>${U.esc(u.sid)}</b></div>
@@ -38,7 +41,7 @@ window.MinePage = (function(){
             ${(u.idCardNoMasked||u.idCardNo)?`<div class="info-row"><span>证件号</span><b>${U.esc(u.idCardNoMasked || U.maskIdCard(u.idCardNo))}</b></div>`:''}
             ${u.realNameRejectReason?`<div class="info-row"><span>驳回原因</span><b style="color:var(--danger)">${U.esc(u.realNameRejectReason)}</b></div>`:''}
           </div>
-          <button class="btn btn-line btn-sm btn-block mt8" onclick="Router.go('/mine/verify')">${u.realNameStatus==='已通过'?'查看实名信息':'提交/修改实名信息'}</button>
+          <button class="btn btn-line btn-sm btn-block mt8" onclick="Router.go('/mine/verify')">${isVerified(u)?'查看实名信息':'提交/修改实名信息'}</button>
           <p class="muted" style="font-size:11px;margin:6px 0 0">证件号前台脱敏，仅本人与管理员可见完整信息。</p>
         </div>
         <div class="card">
@@ -59,7 +62,7 @@ window.MinePage = (function(){
           <div class="mt8">
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
-            <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${(u.verified||u.realNameStatus==='已通过')?'已认证':'未认证'} ›</span></div>
+            <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${isVerified(u)?'已认证':'未认证'} ›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/devices')"><span>设备管理</span><span class="muted">多端登录 ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="MinePage._reset()"><span>清空演示数据并恢复种子</span><span class="muted">›</span></div>
@@ -137,28 +140,39 @@ window.MinePage = (function(){
 
   /* 实名认证 */
   function verify(){ const u=me();
+    const verified=isVerified(u), status=rnStatus(u);
+    const masked=u.idCardNoMasked || (u.idCardNo?U.maskIdCard(u.idCardNo):'');
+    const canSubmit=!verified && (status==='未提交'||status==='已驳回');
+    const auditorName = u.realNameAuditor ? (((Store.find('users',u.realNameAuditor)||{}).name)||'管理员') : '';
     return `${Components.navbar('实名认证',{back:true})}
     <div class="page"><div class="card card-pad">
-      <div class="between"><b>认证状态</b>${U.statusTag(u.realNameStatus)}</div>
+      <div class="between"><b>认证状态</b>${U.statusTag(status)}</div>
       <div class="field mt8"><label>姓名</label><input value="${U.esc(u.name)}" disabled></div>
       <div class="field"><label>学号</label><input value="${U.esc(u.sid)}" disabled></div>
       <div class="field"><label>班级</label><input value="${U.esc(u.class)}" disabled></div>
       <div class="field"><label>手机号</label><input value="${U.maskPhone(u.phone||'')}" disabled></div>
-      ${u.realNameStatus==='已通过'?`
-        <div class="field"><label>证件类型</label><input value="${U.esc(u.idCardType)}" disabled></div>
-        <div class="field"><label>证件号</label><input value="${U.esc(u.idCardNoMasked || (u.idCardNo?U.maskIdCard(u.idCardNo):''))}" disabled></div>
+      ${verified?`
+        <div class="field"><label>证件类型</label><input value="${U.esc(u.idCardType||'—')}" disabled></div>
+        <div class="field"><label>证件号</label><input value="${U.esc(masked||'备份导入，未留存证件号')}" disabled></div>
+        ${(u.realNameAuditAt||u.realNameAuditor)?`<div class="info-row"><span>审核信息</span><b>${U.esc((u.realNameAuditAt?U.fmtTime(u.realNameAuditAt):'—')+(auditorName?' · '+auditorName:''))}</b></div>`:''}
         <p class="muted">已完成实名认证，证件号脱敏显示。</p>
         <button class="btn btn-block btn-disable">已完成认证</button>
-      `:`
+      `: canSubmit ? `
         <div class="field"><label>证件类型</label><select id="vf_type"><option value="身份证"${u.idCardType==='身份证'?' selected':''}>身份证</option><option value="护照"${u.idCardType==='护照'?' selected':''}>护照</option><option value="学生证"${u.idCardType==='学生证'?' selected':''}>学生证</option></select></div>
         <div class="field"><label>证件号</label><input id="vf_no" value="" placeholder="请输入证件号"></div>
-        ${u.realNameStatus==='已驳回'&&u.realNameRejectReason?`<p style="color:var(--danger)">驳回原因：${U.esc(u.realNameRejectReason)}</p>`:''}
-        ${u.realNameStatus==='待审核'?`<button class="btn btn-block btn-disable">审核中，请等待管理员审核</button>`:`<button class="btn btn-block" onclick="MinePage._submitRealName()">提交实名认证</button>`}
+        ${u.realNameRejectReason?`<p style="color:var(--danger)">驳回原因：${U.esc(u.realNameRejectReason)}</p>`:''}
+        <button class="btn btn-block" onclick="MinePage._submitRealName()">提交实名认证</button>
+      `:`
+        <div class="field"><label>证件类型</label><input value="${U.esc(u.idCardType||'')}" disabled></div>
+        <div class="field"><label>证件号</label><input value="${U.esc(masked)}" disabled></div>
+        <p class="muted">已提交，等待管理员审核${u.realNameSubmitAt?'（'+U.fmtTime(u.realNameSubmitAt)+'）':''}。</p>
+        <button class="btn btn-block btn-disable">审核中，请等待管理员审核</button>
       `}
       <p class="muted mt8">说明：仅用于校园身份校验，证件号仅本人与管理员可见，前台脱敏显示。</p>
     </div></div>`;
   }
   async function _submitRealName(){ const u=me();
+    if(isVerified(u)){ U.toastError('已通过实名认证，无需重复提交'); return; }
     const idCardType=document.getElementById('vf_type').value, idCardNo=document.getElementById('vf_no').value.trim();
     if(!idCardNo){ U.toastError('请输入证件号'); return; }
     const r=await S.User.submitRealName(u.id,{idCardType,idCardNo});
@@ -179,7 +193,7 @@ window.MinePage = (function(){
     <div class="page page-flush">
       <div class="profile-head">${Components.avatar(tu,64)}<b style="font-size:18px;display:block;margin-top:4px">${U.esc(tu.nickname||tu.name)}</b>
       <div style="font-size:12px;opacity:.92">${U.esc(tu.class)}</div>
-      <div style="font-size:12px;opacity:.92">${Components.creditBadge(tu.credit)} · 关注 ${tu.follows.length} · 粉丝 ${tu.fans.length} · ${tu.realNameStatus==='已通过'?'已认证':'未认证'}</div></div>
+      <div style="font-size:12px;opacity:.92">${Components.creditBadge(tu.credit)} · 关注 ${tu.follows.length} · 粉丝 ${tu.fans.length} · ${isVerified(tu)?'已认证':'未认证'}</div></div>
       <div class="page-pad">
         ${isMe?`<div class="card card-pad"><button class="btn btn-sm btn-line" onclick="Router.go('/mine/profile')">编辑我的资料</button></div>`:`<div class="card card-pad"><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${tu.id}')">${followed?(mutual?'互相关注':'已关注'):'关注'}</button> <button class="btn btn-sm btn-line" onclick="U.toast('演示版不提供私信')">私信</button></div>`}
         <div class="card card-pad"><b>发布的帖子（${posts.length}）</b>${posts.length?Components.paged('user_posts_'+tu.id,posts,Components.postItem,4):'<div class="muted">暂无</div>'}</div>

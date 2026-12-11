@@ -14,7 +14,7 @@ window.S = (function(){
     const u = userId?Store.find('users',userId):null;
     if(!u) return { ok:false, msg:'请先登录' };
     if(u.banned) return { ok:false, msg:'账号已被禁言，无法操作' };
-    if(needVerify && u.realNameStatus!=='已通过' && !u.isAdmin){
+    if(needVerify && !u.verified && u.realNameStatus!=='已通过' && !u.isAdmin){
       const msg = u.realNameStatus==='待审核' ? '实名正在管理员审核中，请耐心等待'
         : u.realNameStatus==='已驳回' ? '实名审核不通过'+(u.realNameRejectReason?('：'+u.realNameRejectReason):'，请重新提交')
         : '请提交实名认证';
@@ -54,20 +54,27 @@ window.S = (function(){
     const ex = Store.find('users', u.id);
     /* 云端空值不得覆盖本地已有资料：云端有明确值才采用，否则保留本地，最后才用默认 */
     const pick = (cloud, local, dft)=> (cloud!=null && cloud!=='') ? cloud : (local!=null && local!=='' ? local : dft);
+    const verified = !!(u.verified || (ex&&ex.verified) || u.realNameStatus==='已通过');
+    const rnStatus = verified ? '已通过' : pick(u.realNameStatus, ex&&ex.realNameStatus, '未提交');
     const norm = {
       id:u.id, name:pick(u.name||u.sid, ex&&ex.name, '用户'), sid:pick(u.sid, ex&&ex.sid, ''),
       password:(u.password ?? (ex&&ex.password) ?? ''),
       nickname:pick(u.nickname, ex&&ex.nickname, undefined),
       class:pick(u.class||u.className, ex&&ex.class, ''), phone:pick(u.phone, ex&&ex.phone, ''),
       avatar:pick(u.avatar||u.avatarUrl, ex&&ex.avatar, U.placeholder((u.name||'?').slice(0,1),64,64)),
-      college:pick(u.college||u.collegeId, ex&&ex.college, 'col1'), verified:!!(u.verified || (ex&&ex.verified)),
+      college:pick(u.college||u.collegeId, ex&&ex.college, 'col1'), verified:verified,
       credit:(typeof u.credit==='number'?u.credit:(ex?ex.credit:80)), bio:pick(u.bio, ex&&ex.bio, ''),
       banned:!!u.banned, isAdmin:u.role==='admin'||!!u.isAdmin,
-      /* 实名状态：云端有非空值用云端，否则保留本地审核结果（待审核/已驳回不被默认值冲掉） */
-      realNameStatus:pick(u.realNameStatus, ex&&ex.realNameStatus, (u.verified ? '已通过' : '未提交')),
+      /* 实名状态：verified 优先作为「已通过」唯一判定；real_name_status 仅用于展示细分状态 */
+      realNameStatus:rnStatus,
       idCardType:pick(u.idCardType, ex&&ex.idCardType, ''),
       idCardNoMasked:pick(u.idCardNoMasked, ex&&ex.idCardNoMasked, (u.idCardNo ? U.maskIdCard(u.idCardNo) : '')),
       idCardNo:'',
+      realNameSubmitAt:pick(u.realNameSubmitAt, ex&&ex.realNameSubmitAt, null),
+      realNameAuditAt:pick(u.realNameAuditAt, ex&&ex.realNameAuditAt, null),
+      realNameAuditor:pick(u.realNameAuditor, ex&&ex.realNameAuditor, null),
+      realNameRejectReason:verified ? '' : pick(u.realNameRejectReason, ex&&ex.realNameRejectReason, ''),
+      nicknameUpdatedAt:(u.nicknameUpdatedAt!=null?u.nicknameUpdatedAt:(ex&&ex.nicknameUpdatedAt))||null,
       follows:(Array.isArray(u.follows)&&u.follows.length)?u.follows:(ex?ex.follows:[]),
       fans:(Array.isArray(u.fans)&&u.fans.length)?u.fans:(ex?ex.fans:[]),
       balance:u.balance!=null?u.balance:(ex?ex.balance:undefined), frozen:u.frozen!=null?u.frozen:(ex?ex.frozen:0),
@@ -225,7 +232,9 @@ window.S = (function(){
       if(window.Sess && Sess.user && Sess.user.id) local=Store.find('users', Sess.user.id);
       if(!local){ const id=Store.getSession(); local=id?Store.find('users',id):null; }
       const u = local || (window.Sess && Sess.user) || null;
-      if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80; if(!u.realNameStatus) u.realNameStatus = u.verified ? '已通过' : '未提交'; if(u.realNameStatus==='已通过') u.verified=true; }
+      if(u){ if(!Array.isArray(u.follows)) u.follows=[]; if(!Array.isArray(u.fans)) u.fans=[]; if(typeof u.credit!=='number') u.credit=80;
+        if(u.verified) u.realNameStatus='已通过'; else if(!u.realNameStatus) u.realNameStatus='未提交';
+        if(u.realNameStatus==='已通过') u.verified=true; }
       return u;
     },
     _upsert: upsertUser
@@ -281,7 +290,7 @@ window.S = (function(){
       const u=Store.find('users',id); if(!u) return null;
       return { id:u.id, nickname:u.nickname||u.name, name:u.nickname||u.name, avatar:u.avatar,
         sid:u.sid, class:u.class, college:u.college, bio:u.bio||'',
-        credit:u.credit, verified:u.realNameStatus==='已通过',
+        credit:u.credit, verified:!!(u.verified||u.realNameStatus==='已通过'),
         realNameStatus:u.realNameStatus, follows:u.follows||[], fans:u.fans||[],
         isAdmin:!!u.isAdmin, banned:!!u.banned, createdAt:u.createdAt };
     },
@@ -308,7 +317,7 @@ window.S = (function(){
     async submitRealName(userId, info){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
       if(!info || !info.idCardType || !info.idCardNo) return {ok:false,msg:'请填写证件类型和证件号'};
-      if(u.realNameStatus==='已通过') return {ok:false,msg:'已通过实名认证，无需重复提交'};
+      if(u.verified || u.realNameStatus==='已通过') return {ok:false,msg:'已通过实名认证，无需重复提交'};
       /* 在线模式：走后端接口，失败时透出后端 message */
       if(AUTH_ONLINE()){
         try{
