@@ -16,6 +16,7 @@ import { authRoutes } from "./routes/auth.js";
 import { usersMeRoutes } from "./routes/usersMe.js";
 import { crudRoutes } from "./routes/crud.js";
 import { adminRoutes } from "./routes/admin.js";
+import { creditRoutes } from "./routes/credit.js";
 import { aiRoutes } from "./routes/ai.js";
 import { uploadsRoutes } from "./routes/uploads.js";
 
@@ -84,6 +85,7 @@ async function bootstrap(): Promise<FastifyInstance> {
   await usersMeRoutes(app);
   await crudRoutes(app);
   await adminRoutes(app);
+  await creditRoutes(app);
   await aiRoutes(app);
   await uploadsRoutes(app);
 

@@ -1,12 +1,13 @@
 // services/crudService.ts —— 通用 CRUD 服务（等价 PostgREST）
 // GET（过滤+RLS+脱敏+mapDto）/ POST / PATCH / DELETE，按表白名单分发
 
-import { withTx, TxClient, query } from "../db/pool.js";
-import { parseQueryParams, buildSelectClause, ParsedQuery } from "../db/parser.js";
+import { withTx, query } from "../db/pool.js";
+import { parseQueryParams, buildSelectClause } from "../db/parser.js";
 import { maskFields, toCamelCase, toSnakeCase } from "../db/mask.js";
 import { setRlsClaims } from "../middlewares/rls.js";
 import { CurrentUser } from "../middlewares/jwt.js";
 import { ApiError } from "../utils/response.js";
+import { notifyUser } from "./notifyService.js";
 
 // 允许通过 CRUD 通道访问的表白名单
 export const CRUD_TABLES = new Set([
@@ -110,10 +111,16 @@ export async function crudGet(table: string, id: string, user: CurrentUser | nul
   });
 }
 
-// 评论创建后给帖子作者写一条通知（不改动接口响应签名；失败仅记录日志，不影响评论创建）
-async function notifyCommentAuthor(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
-  const postId = typeof row.postId === "string" ? row.postId : "";
-  const authorId = typeof row.authorId === "string" ? row.authorId : user.id;
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const actorName = (user: CurrentUser): string => user.name || "有人";
+
+/* ---------- 创建类互动通知 ---------- */
+
+// 评论/回复：帖子作者收到「评论」，被回复人收到「回复」
+async function notifyForComment(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const postId = str(row.postId);
+  const authorId = str(row.authorId) || user.id;
+  const parentId = str(row.parentId);
   if (!postId) return;
   try {
     const postResult = await query<{ author_id: string | null; title: string }>(
@@ -121,41 +128,195 @@ async function notifyCommentAuthor(row: Record<string, unknown>, user: CurrentUs
       [postId],
     );
     const post = postResult.rows[0];
-    if (!post || !post.author_id) return;
-    // 自己评论自己的帖子不产生通知
-    if (post.author_id === authorId || post.author_id === user.id) return;
-    await query(
-      `INSERT INTO notifications (user_id, type, content, ref_type, ref_id, is_read)
-       VALUES ($1, '评论', $2, 'post', $3, false)`,
-      [post.author_id, `${user.name || "有人"} 评论了你的帖子《${post.title || ""}》`, postId],
+    if (post?.author_id && post.author_id !== authorId) {
+      await notifyUser(post.author_id, "评论", `${actorName(user)} 评论了你的帖子《${post.title || ""}》`, "post", postId);
+    }
+    if (!parentId) return;
+    const parentResult = await query<{ author_id: string | null }>(
+      "SELECT author_id FROM comments WHERE id = $1",
+      [parentId],
     );
+    const parentAuthor = parentResult.rows[0]?.author_id;
+    if (parentAuthor && parentAuthor !== authorId && parentAuthor !== post?.author_id) {
+      await notifyUser(parentAuthor, "回复", `${actorName(user)} 回复了你的评论`, "post", postId);
+    }
   } catch (err) {
-    console.warn("[crudCreate] 评论通知写入失败", err instanceof Error ? err.message : String(err));
+    console.warn("[notify] 评论通知失败", err instanceof Error ? err.message : String(err));
   }
 }
 
-// 点赞创建后给帖子作者写一条通知（仅 likes 表；收藏走 collections，不在此触发）
-async function notifyLikeAuthor(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
-  const targetType = typeof row.targetType === "string" ? row.targetType : "";
-  const targetId = typeof row.targetId === "string" ? row.targetId : "";
-  if (targetType !== "post" || !targetId) return;
-  const likerId = typeof row.userId === "string" ? row.userId : user.id;
+// 点赞：帖子作者 / 评论作者
+async function notifyForLike(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const targetType = str(row.targetType);
+  const targetId = str(row.targetId);
+  const likerId = str(row.userId) || user.id;
+  if (!targetId) return;
   try {
-    const postResult = await query<{ author_id: string | null; title: string }>(
-      "SELECT author_id, title FROM posts WHERE id = $1",
-      [targetId],
-    );
-    const post = postResult.rows[0];
-    if (!post || !post.author_id) return;
-    // 自己赞自己的帖子不产生通知
-    if (post.author_id === likerId || post.author_id === user.id) return;
-    await query(
-      `INSERT INTO notifications (user_id, type, content, ref_type, ref_id, is_read)
-       VALUES ($1, '点赞', $2, 'post', $3, false)`,
-      [post.author_id, `${user.name || "有人"} 赞了你的帖子《${post.title || ""}》`, targetId],
-    );
+    if (targetType === "post") {
+      const r = await query<{ author_id: string | null; title: string }>(
+        "SELECT author_id, title FROM posts WHERE id = $1",
+        [targetId],
+      );
+      const post = r.rows[0];
+      if (post?.author_id && post.author_id !== likerId) {
+        await notifyUser(post.author_id, "点赞", `${actorName(user)} 赞了你的帖子《${post.title || ""}》`, "post", targetId);
+      }
+      return;
+    }
+    if (targetType === "comment") {
+      const r = await query<{ author_id: string | null; post_id: string }>(
+        "SELECT author_id, post_id FROM comments WHERE id = $1",
+        [targetId],
+      );
+      const c = r.rows[0];
+      if (c?.author_id && c.author_id !== likerId) {
+        await notifyUser(c.author_id, "点赞", `${actorName(user)} 赞了你的评论`, "post", c.post_id);
+      }
+    }
   } catch (err) {
-    console.warn("[crudCreate] 点赞通知写入失败", err instanceof Error ? err.message : String(err));
+    console.warn("[notify] 点赞通知失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
+// 收藏：帖子/委托/闲置作者（沿用「点赞」类型归入互动分类）
+async function notifyForCollection(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const targetType = str(row.targetType);
+  const targetId = str(row.targetId);
+  const collectorId = str(row.userId) || user.id;
+  if (!targetId) return;
+  try {
+    let ownerId: string | null = null;
+    let title = "";
+    let label = "";
+    if (targetType === "post") {
+      const r = await query<{ author_id: string | null; title: string }>("SELECT author_id, title FROM posts WHERE id = $1", [targetId]);
+      ownerId = r.rows[0]?.author_id ?? null; title = r.rows[0]?.title || ""; label = "帖子";
+    } else if (targetType === "commission") {
+      const r = await query<{ publisher_id: string | null; title: string }>("SELECT publisher_id, title FROM commissions WHERE id = $1", [targetId]);
+      ownerId = r.rows[0]?.publisher_id ?? null; title = r.rows[0]?.title || ""; label = "委托";
+    } else if (targetType === "goods") {
+      const r = await query<{ seller_id: string | null; title: string }>("SELECT seller_id, title FROM goods WHERE id = $1", [targetId]);
+      ownerId = r.rows[0]?.seller_id ?? null; title = r.rows[0]?.title || ""; label = "闲置";
+    }
+    if (ownerId && ownerId !== collectorId) {
+      await notifyUser(ownerId, "点赞", `${actorName(user)} 收藏了你的${label}《${title}》`, targetType as "post" | "commission" | "goods", targetId);
+    }
+  } catch (err) {
+    console.warn("[notify] 收藏通知失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function notifyForFollow(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const fromId = str(row.followerId) || user.id;
+  const toId = str(row.followeeId);
+  if (!toId || toId === fromId) return;
+  try {
+    await notifyUser(toId, "关注", `${actorName(user)} 关注了你`, "user", fromId);
+  } catch (err) {
+    console.warn("[notify] 关注通知失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function notifyForBid(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const commissionId = str(row.commissionId);
+  if (!commissionId) return;
+  try {
+    const r = await query<{ publisher_id: string | null; title: string }>(
+      "SELECT publisher_id, title FROM commissions WHERE id = $1",
+      [commissionId],
+    );
+    const c = r.rows[0];
+    if (c?.publisher_id && c.publisher_id !== user.id) {
+      await notifyUser(c.publisher_id, "接单申请", `${actorName(user)} 申请接单《${c.title || ""}》`, "commission", commissionId);
+    }
+  } catch (err) {
+    console.warn("[notify] 接单申请通知失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function notifyForWant(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const goodsId = str(row.goodsId);
+  if (!goodsId) return;
+  try {
+    const r = await query<{ seller_id: string | null; title: string }>(
+      "SELECT seller_id, title FROM goods WHERE id = $1",
+      [goodsId],
+    );
+    const g = r.rows[0];
+    if (g?.seller_id && g.seller_id !== user.id) {
+      await notifyUser(g.seller_id, "闲置预订", `${actorName(user)} 咨询/预订了你的《${g.title || ""}》`, "goods", goodsId);
+    }
+  } catch (err) {
+    console.warn("[notify] 闲置咨询通知失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
+/* ---------- 更新类状态通知 ---------- */
+
+async function notifyOnUpdate(
+  table: string,
+  prev: Record<string, unknown>,
+  row: Record<string, unknown>,
+  user: CurrentUser,
+): Promise<void> {
+  try {
+    if (table === "commissions") {
+      if (str(prev.status) !== str(row.status)) {
+        const title = str(row.title);
+        const publisher = str(row.publisherId);
+        const acceptedBy = str(row.acceptedBy);
+        if (publisher && publisher !== user.id) {
+          await notifyUser(publisher, "订单状态", `委托《${title}》状态变为 ${str(row.status)}`, "commission", str(row.id));
+        }
+        if (acceptedBy && acceptedBy !== user.id) {
+          await notifyUser(acceptedBy, "订单状态", `委托《${title}》状态变为 ${str(row.status)}`, "commission", str(row.id));
+        }
+      }
+      const newAccepted = str(row.acceptedBy);
+      if (newAccepted && newAccepted !== str(prev.acceptedBy) && newAccepted !== user.id) {
+        await notifyUser(newAccepted, "接单", `你已被选定接单《${str(row.title)}》`, "commission", str(row.id));
+      }
+      return;
+    }
+    if (table === "bids" && str(prev.status) !== "选中" && str(row.status) === "选中") {
+      const bidder = str(row.userId);
+      if (bidder && bidder !== user.id) {
+        const r = await query<{ title: string }>("SELECT title FROM commissions WHERE id = $1", [str(row.commissionId)]);
+        await notifyUser(bidder, "接单", `你的接单申请已被选中《${r.rows[0]?.title || ""}》`, "commission", str(row.commissionId));
+      }
+      return;
+    }
+    if (table === "goods" && str(prev.status) !== str(row.status)) {
+      const status = str(row.status);
+      const title = str(row.title);
+      const goodsId = str(row.id);
+      const seller = str(row.sellerId);
+      const buyer = str(row.buyerId);
+      if (status === "已售出" && seller && seller !== user.id) {
+        await notifyUser(seller, "闲置售出", `${actorName(user)} 购买了你的《${title}》`, "goods", goodsId);
+      }
+      if (status === "已预订" && buyer && buyer !== user.id) {
+        await notifyUser(buyer, "闲置预订", `${actorName(user)} 接受了你对《${title}》的预订`, "goods", goodsId);
+      }
+      return;
+    }
+    if (table === "wants" && str(prev.status) !== str(row.status)) {
+      const wanter = str(row.userId);
+      const status = str(row.status);
+      if (wanter && wanter !== user.id && (status === "已接受" || status === "已拒绝")) {
+        const r = await query<{ title: string }>("SELECT title FROM goods WHERE id = $1", [str(row.goodsId)]);
+        await notifyUser(wanter, "闲置预订", `你对《${r.rows[0]?.title || ""}》的预订${status}`, "goods", str(row.goodsId));
+      }
+      return;
+    }
+    if (table === "reports" && str(prev.status) !== str(row.status) && str(row.status) === "已处理") {
+      const reporter = str(row.reporterId);
+      if (reporter && reporter !== user.id) {
+        await notifyUser(reporter, "系统", `你的举报已处理：${str(row.result) || "已处理"}`, null, null);
+      }
+    }
+  } catch (err) {
+    console.warn("[notify] 状态通知失败", err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -180,9 +341,12 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
     return toCamelCase(result.rows[0] as Record<string, unknown>);
   });
 
-  // 评论/点赞落库成功后，通知帖子作者（跨设备通知；失败不影响接口响应）
-  if (table === "comments") await notifyCommentAuthor(row, user);
-  if (table === "likes") await notifyLikeAuthor(row, user);
+  if (table === "comments") await notifyForComment(row, user);
+  if (table === "likes") await notifyForLike(row, user);
+  if (table === "collections") await notifyForCollection(row, user);
+  if (table === "follows") await notifyForFollow(row, user);
+  if (table === "bids") await notifyForBid(row, user);
+  if (table === "wants") await notifyForWant(row, user);
 
   return row;
 }
@@ -195,18 +359,25 @@ export async function crudUpdate(table: string, id: string, patch: Record<string
 
   const dbPatch = toSnakeCase(patch);
 
-  return withTx(async (client) => {
+  const result = await withTx(async (client) => {
     await setRlsClaims(client, user);
+    const prevResult = await client.query(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+    if (prevResult.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
+    const prev = toCamelCase(prevResult.rows[0] as Record<string, unknown>);
+
     const columns = Object.keys(dbPatch);
     const values = Object.values(dbPatch);
     const setClause = columns.map((col, i) => `${col} = $${i + 2}`).join(", ");
-    const result = await client.query(
+    const updated = await client.query(
       `UPDATE ${table} SET ${setClause} WHERE id = $1 RETURNING *`,
       [id, ...values],
     );
-    if (result.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
-    return toCamelCase(result.rows[0] as Record<string, unknown>);
+    if (updated.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
+    return { prev, row: toCamelCase(updated.rows[0] as Record<string, unknown>) };
   });
+
+  await notifyOnUpdate(table, result.prev, result.row, user);
+  return result.row;
 }
 
 // DELETE 删除

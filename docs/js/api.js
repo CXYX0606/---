@@ -446,6 +446,16 @@ window.API = (function () {
   function adminRealNameReject(userId, reason) {
     return request({ path: '/api/admin/realname-reject', method: 'POST', body: { userId: userId, reason: reason } });
   }
+  function adminCreditAdjust(userId, delta, reason) {
+    return request({ path: '/api/admin/users/' + encodeURIComponent(userId) + '/credit', method: 'PATCH', body: { delta: delta, reason: reason } });
+  }
+  function adminHandleReport(id, status, result) {
+    return request({ path: '/api/admin/reports/' + encodeURIComponent(id), method: 'PATCH', body: { status: status, result: result } });
+  }
+  /* 信用变动受信入口：后端按规则与证据校验，返回云端最新信用分 */
+  function creditApply(payload) {
+    return request({ path: '/api/credit/apply', method: 'POST', body: payload });
+  }
 
   function health() {
     return request({ path: '/api/health', auth: false, cache: false, timeout: 5000 });
@@ -517,6 +527,9 @@ window.API = (function () {
     adminRealNameDetail: adminRealNameDetail,
     adminRealNameApprove: adminRealNameApprove,
     adminRealNameReject: adminRealNameReject,
+    adminCreditAdjust: adminCreditAdjust,
+    adminHandleReport: adminHandleReport,
+    creditApply: creditApply,
     health: health,
     publicProfiles: publicProfiles,
     me: me,

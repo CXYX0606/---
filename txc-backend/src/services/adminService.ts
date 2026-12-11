@@ -3,6 +3,7 @@
 
 import { query } from "../db/pool.js";
 import { applyCredit } from "./creditService.js";
+import { notifyUser } from "./notifyService.js";
 import { ApiError } from "../utils/response.js";
 
 // 看板统计
@@ -61,6 +62,7 @@ export async function setUserBanned(userId: string, banned: boolean, reason = ""
     "INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id) VALUES ('ban_user', $2, $3, 'user', $4)",
     [userId, banned ? `禁言：${reason}` : "解禁", operatorId, userId],
   );
+  await notifyUser(userId, "系统", banned ? `你的账号已被禁言${reason ? "：" + reason : ""}` : "你的账号已解除禁言", null, null);
 }
 
 // 管理员调整信用分
@@ -80,6 +82,7 @@ export async function adjustCredit(userId: string, delta: number, reason: string
     "INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id) VALUES ('credit_adjust', $2, $3, 'user', $4)",
     [userId, `信用调整 ${delta}：${reason}`, operatorId, userId],
   );
+  await notifyUser(userId, "系统", `信用分调整 ${delta > 0 ? "+" : ""}${delta}${reason ? "：" + reason : ""}`, null, null);
 }
 
 // 订单列表
@@ -110,14 +113,19 @@ export async function getReports(page = 1, pageSize = 20): Promise<{ data: Recor
 
 // 处理举报
 export async function handleReport(reportId: string, status: "待处理" | "已处理", result: string, operatorId: string): Promise<void> {
-  await query(
-    "UPDATE reports SET status = $2, result = $3, handled_by = $4, handled_at = now() WHERE id = $1",
+  const updated = await query<{ reporter_id: string | null; target_type: string | null; target_id: string | null }>(
+    `UPDATE reports SET status = $2, result = $3, handled_by = $4, handled_at = now()
+     WHERE id = $1 RETURNING reporter_id, target_type, target_id`,
     [reportId, status, result, operatorId],
   );
   await query(
     "INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id) VALUES ('handle_report', $2, $3, 'report', $4)",
     [reportId, `处理举报：${result}`, operatorId, reportId],
   );
+  const reporter = updated.rows[0]?.reporter_id;
+  if (reporter && status === "已处理") {
+    await notifyUser(reporter, "系统", `你的举报已处理：${result || "已处理"}`, null, null);
+  }
 }
 
 // 审计日志查询
@@ -189,6 +197,7 @@ export async function approveRealName(userId: string, operatorId: string): Promi
     "INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id) VALUES ('realname_approve', $1, $2, 'user', $3)",
     [`通过实名认证`, operatorId, userId],
   );
+  await notifyUser(userId, "系统", "实名认证已通过", "user", userId);
 }
 
 // 驳回实名认证
@@ -211,4 +220,5 @@ export async function rejectRealName(userId: string, reason: string, operatorId:
     "INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id) VALUES ('realname_reject', $1, $2, 'user', $3)",
     [`驳回实名认证：${reason.trim()}`, operatorId, userId],
   );
+  await notifyUser(userId, "系统", `实名认证被驳回：${reason.trim()}`, "user", userId);
 }

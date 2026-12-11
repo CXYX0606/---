@@ -99,7 +99,7 @@ window.Store = (function(){
     {code:'NO_VIOLATION_30D', name:'连续 30 天无违规自动恢复',       delta:+5,  enabled:true, scene:'申诉', desc:'30 天内无任何扣分记录，自动恢复 +5'}
   ]; }
   function seedConfig(){ return {
-    initial:100, min:0, max:100,
+    initial:80, min:0, max:100,
     excellent:85, good:60,            // 等级阈值：≥85 优秀，≥60 良好，否则待改进
     lowThreshold:40,                  // 低于此分禁止发布/接单
     warnThreshold:60,                 // 低于此分进入预警名单
@@ -708,6 +708,33 @@ window.Store = (function(){
           }
         });
       }
+      /* 闲置咨询（wants）与接单申请（bids）跨设备同步：卖家/发布人也能看到对方设备发起的互动 */
+      try{
+        const wants = await API.rest('wants', {select:'id,goods_id,user_id,note,status,created_at', limit:200, noCache:true});
+        if(Array.isArray(wants)){
+          wants.forEach(rw=>{
+            const g=all('goods').find(x=>x.cloudId===rw.goodsId||x.id===rw.goodsId); if(!g) return;
+            ensureUser(rw.userId);
+            const rec={goodsId:g.id,userId:rw.userId,note:rw.note||'',status:rw.status||'待处理',ts:rw.createdAt,cloudId:rw.id};
+            const ex=all('goodsWants').find(w=>w.cloudId===rw.id||w.id===rw.id
+              ||(!w.cloudId && w.goodsId===g.id && w.userId===rw.userId && w.note===(rw.note||'')));
+            if(ex) update('goodsWants',ex.id,rec); else insert('goodsWants',Object.assign({id:'cloud_'+rw.id},rec));
+          });
+        }
+      }catch(e){ console.warn('[syncFromCloud] wants 失败', e&&e.message); }
+      try{
+        const bids = await API.rest('bids', {select:'id,commission_id,user_id,quote,note,status,created_at', limit:200, noCache:true});
+        if(Array.isArray(bids)){
+          bids.forEach(rb=>{
+            const c=all('commissions').find(x=>x.cloudId===rb.commissionId||x.id===rb.commissionId); if(!c) return;
+            ensureUser(rb.userId);
+            const rec={commissionId:c.id,userId:rb.userId,quote:Number(rb.quote)||0,note:rb.note||'',status:rb.status||'待选',ts:rb.createdAt,cloudId:rb.id};
+            const ex=all('bids').find(b=>b.cloudId===rb.id||b.id===rb.id
+              ||(!b.cloudId && b.commissionId===c.id && b.userId===rb.userId));
+            if(ex) update('bids',ex.id,rec); else insert('bids',Object.assign({id:'cloud_'+rb.id},rec));
+          });
+        }
+      }catch(e){ console.warn('[syncFromCloud] bids 失败', e&&e.message); }
       await loadPublicProfiles(missingAuthors);
       save();
       return stats;
@@ -744,10 +771,13 @@ window.Store = (function(){
       });
       if(Array.isArray(notifs)){
         notifs.forEach(function(rn){
-          var exist = all('notifications').find(n=>n.cloudId===rn.id || n.id===rn.id);
+          var cts = rn.createdAt ? new Date(rn.createdAt).getTime() : Date.now();
+          /* 本机先写了一条同内容通知时，用云端记录补齐 cloudId，避免同一条通知出现两份 */
+          var exist = all('notifications').find(n=>n.cloudId===rn.id || n.id===rn.id
+            || (!n.cloudId && n.userId===rn.userId && n.type===rn.type && n.content===(rn.content||'') && Math.abs((n.ts||0)-cts)<180000));
           var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null,
             refId:toLocalRefId(rn.refType, rn.refId) || rn.refId || null, refCloudId:rn.refId||null,
-            read:!!(rn.isRead||rn.read), ts:rn.createdAt, cloudId:rn.id };
+            read:!!(rn.isRead||rn.read), ts:cts, cloudId:rn.id };
           if(exist) update('notifications', exist.id, rec);
           else insert('notifications', Object.assign({ id:'cloud_'+rn.id }, rec));
         });

@@ -424,24 +424,40 @@ window.S = (function(){
     collect(postId, userId){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
       const p=Store.find('posts',postId); if(!p) return {ok:false};
-      if(p.collects.includes(userId)){ p.collects=p.collects.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId); if(rec) Store.remove('collections',rec.id);
-        if(window.API&&API.isOnline()&&p.cloudId) API.restDelete('collections',{post_id:'eq.'+p.cloudId,user_id:'eq.'+userId}).catch(e=>console.warn('[collect]取消云端失败',e&&e.message));
+      if(p.collects.includes(userId)){
+        p.collects=p.collects.filter(x=>x!==userId);
+        const rec=Store.all('collections').find(c=>c.targetType==='post'&&c.targetId===postId&&c.userId===userId);
+        if(rec) Store.remove('collections',rec.id);
+        if(window.API&&API.isOnline()&&p.cloudId){
+          if(rec&&rec.cloudId) API.restDelete('collections',{id:'eq.'+rec.cloudId}).catch(e=>console.warn('[collect]取消云端失败',e&&e.message));
+          else API.restDelete('collections',{user_id:'eq.'+userId,target_type:'eq.post',target_id:'eq.'+p.cloudId}).catch(e=>console.warn('[collect]取消云端失败',e&&e.message));
+        }
       }
-      else { p.collects.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()});
-        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('collections',{postId:p.cloudId,userId}).catch(e=>console.warn('[collect]云端失败',e&&e.message));
+      else {
+        p.collects.push(userId);
+        const rec=Store.insert('collections',{id:U.uid('col'),userId,targetType:'post',targetId:postId,ts:Date.now()});
+        if(window.API&&API.isOnline()&&p.cloudId){
+          API.restCreate('collections',{userId,targetType:'post',targetId:p.cloudId})
+            .then(remote=>{ if(remote&&remote.id&&rec){ Store.update('collections',rec.id,{cloudId:remote.id}); Store.save(); } })
+            .catch(e=>console.warn('[collect]云端失败',e&&e.message));
+        }
       }
       Store.save(); return {ok:true};
     },
     report(postId, userId, reason){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
+      const rec=Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'post',targetId:postId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
       const p=Store.find('posts',postId); if(p){ p.reportCount=(p.reportCount||0)+1; Store.save(); }
+      if(window.API&&API.isOnline()&&p&&p.cloudId){
+        API.restCreate('reports',{reporterId:userId,targetType:'post',targetId:p.cloudId,reason,status:'待处理'})
+          .then(remote=>{ if(remote&&remote.id&&rec){ Store.update('reports',rec.id,{cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[report]云端失败',e&&e.message));
+      }
       return {ok:true};
     }
   };
 
-  /* ============ Comment ============ */
-  const Comment = {
+  /* ============ Comment ============ */  const Comment = {
     list(postId){ return T('comments').filter(c=>c.postId===postId).sort((a,b)=>(a.createdAt||a.ts)-(b.createdAt||b.ts)); },
     create(data){
       const cw=canWrite(data.authorId,true); if(!cw.ok) return cw;
@@ -510,8 +526,13 @@ window.S = (function(){
       const q=Number(quote);
       if(!isFinite(q) || !(q>0) || q>c.price*3) return {ok:false,msg:'报价需为大于 0 且不超过发布价 3 倍的数字'};
       if(T('bids').some(b=>b.commissionId===commId&&b.userId===userId)) return {ok:false,msg:'你已提交过接单申请'};
-      Store.insert('bids',{id:U.uid('b'),commissionId:commId,userId,quote:q,note:note||'',ts:Date.now(),status:'待选'});
+      const b=Store.insert('bids',{id:U.uid('b'),commissionId:commId,userId,quote:q,note:note||'',ts:Date.now(),status:'待选'});
       notify(c.publisherId,'接单申请',User.get(userId)?.name+' 申请接单《'+c.title+'》','commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId){
+        API.restCreate('bids',{commissionId:c.cloudId,userId,quote:q,note:note||'',status:'待选'})
+          .then(remote=>{ if(remote&&remote.id){ const rec=Store.all('bids').find(x=>x.id===b.id); if(rec) Store.update('bids',rec.id,{cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[bid]云端失败',e&&e.message));
+      }
       return {ok:true};
     },
     bids(commId){ return T('bids').filter(b=>b.commissionId===commId); },
@@ -532,6 +553,10 @@ window.S = (function(){
       Store.update('bids',bidId,{status:'选中'});
       Store.where('bids',x=>x.commissionId===commId && x.id!==bidId).forEach(o=>Store.update('bids',o.id,{status:'未选中'}));
       Store.save(); notify(b.userId,'接单',User.get(c.publisherId)?.name+' 选定了你接单《'+c.title+'》','commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId){
+        API.restUpdate('commissions',{id:'eq.'+c.cloudId},{status:'已接单',acceptedBy:b.userId,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[acceptBid]委托云端失败',e&&e.message));
+        if(b.cloudId) API.restUpdate('bids',{id:'eq.'+b.cloudId},{status:'选中'}).catch(e=>console.warn('[acceptBid]申请云端失败',e&&e.message));
+      }
       return {ok:true};
     },
     changeStatus(commId, status, cancelInfo, actorId){
@@ -550,7 +575,7 @@ window.S = (function(){
       if(status==='已完成'){
         this._settle(c);
         /* 按时完成订单：接单方信用 +2（ORDER_DONE，幂等） */
-        if(c.acceptedBy && window.S && S.Credit) S.Credit.apply(c.acceptedBy, 'ORDER_DONE', c.id, '委托订单按时完成：'+c.title, 'system');
+        if(c.acceptedBy && window.S && S.Credit) S.Credit.apply(c.acceptedBy, 'ORDER_DONE', c.cloudId||c.id, '委托订单按时完成：'+c.title, 'system');
       }
       if(status==='已取消'){
         this._refund(c);
@@ -588,8 +613,23 @@ window.S = (function(){
     },
     collect(commId, userId){ const c=Store.find('commissions',commId); if(!c) return {ok:false};
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      if(c.collectors.includes(userId)){ c.collectors=c.collectors.filter(x=>x!==userId); const rec=Store.all('collections').find(x=>x.targetType==='commission'&&x.targetId===commId&&x.userId===userId); if(rec) Store.remove('collections',rec.id); }
-      else { c.collectors.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'commission',targetId:commId,ts:Date.now()}); }
+      if(c.collectors.includes(userId)){
+        c.collectors=c.collectors.filter(x=>x!==userId);
+        const rec=Store.all('collections').find(x=>x.targetType==='commission'&&x.targetId===commId&&x.userId===userId); if(rec) Store.remove('collections',rec.id);
+        if(window.API&&API.isOnline()&&c.cloudId){
+          if(rec&&rec.cloudId) API.restDelete('collections',{id:'eq.'+rec.cloudId}).catch(e=>console.warn('[ccollect]云端失败',e&&e.message));
+          else API.restDelete('collections',{user_id:'eq.'+userId,target_type:'eq.commission',target_id:'eq.'+c.cloudId}).catch(e=>console.warn('[ccollect]云端失败',e&&e.message));
+        }
+      }
+      else {
+        c.collectors.push(userId);
+        const rec=Store.insert('collections',{id:U.uid('col'),userId,targetType:'commission',targetId:commId,ts:Date.now()});
+        if(window.API&&API.isOnline()&&c.cloudId){
+          API.restCreate('collections',{userId,targetType:'commission',targetId:c.cloudId})
+            .then(remote=>{ if(remote&&remote.id&&rec){ Store.update('collections',rec.id,{cloudId:remote.id}); Store.save(); } })
+            .catch(e=>console.warn('[ccollect]云端失败',e&&e.message));
+        }
+      }
       c.collectCount=c.collectors.length; Store.save(); return {ok:true};
     },
     messages(commId){ return T('messages').filter(m=>m.commId===commId).sort((a,b)=>a.ts-b.ts); },
@@ -680,8 +720,23 @@ window.S = (function(){
     onshelf(id){ const g=Store.find('goods',id); if(!g||g.status!=='已下架') return null; return Store.update('goods',id,{status:'在售',updatedAt:Date.now()}); },
     collect(goodsId, userId){ const g=Store.find('goods',goodsId); if(!g) return {ok:false};
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      if(g.collectors.includes(userId)){ g.collectors=g.collectors.filter(x=>x!==userId); const rec=Store.all('collections').find(c=>c.targetType==='goods'&&c.targetId===goodsId&&c.userId===userId); if(rec) Store.remove('collections',rec.id); }
-      else { g.collectors.push(userId); Store.insert('collections',{id:U.uid('col'),userId,targetType:'goods',targetId:goodsId,ts:Date.now()}); }
+      if(g.collectors.includes(userId)){
+        g.collectors=g.collectors.filter(x=>x!==userId);
+        const rec=Store.all('collections').find(c=>c.targetType==='goods'&&c.targetId===goodsId&&c.userId===userId); if(rec) Store.remove('collections',rec.id);
+        if(window.API&&API.isOnline()&&g.cloudId){
+          if(rec&&rec.cloudId) API.restDelete('collections',{id:'eq.'+rec.cloudId}).catch(e=>console.warn('[gcollect]云端失败',e&&e.message));
+          else API.restDelete('collections',{user_id:'eq.'+userId,target_type:'eq.goods',target_id:'eq.'+g.cloudId}).catch(e=>console.warn('[gcollect]云端失败',e&&e.message));
+        }
+      }
+      else {
+        g.collectors.push(userId);
+        const rec=Store.insert('collections',{id:U.uid('col'),userId,targetType:'goods',targetId:goodsId,ts:Date.now()});
+        if(window.API&&API.isOnline()&&g.cloudId){
+          API.restCreate('collections',{userId,targetType:'goods',targetId:g.cloudId})
+            .then(remote=>{ if(remote&&remote.id&&rec){ Store.update('collections',rec.id,{cloudId:remote.id}); Store.save(); } })
+            .catch(e=>console.warn('[gcollect]云端失败',e&&e.message));
+        }
+      }
       g.collectCount=g.collectors.length; Store.save(); return {ok:true};
     },
     want(goodsId, userId, note){
@@ -690,8 +745,13 @@ window.S = (function(){
       if(g.sellerId===userId) return {ok:false,msg:'不能想要自己的物品'};
       if(g.status!=='在售') return {ok:false,msg:'该物品当前不可预订'};
       if(T('goodsWants').some(w=>w.goodsId===goodsId&&w.userId===userId&&w.status==='待处理')) return {ok:false,msg:'你已发送过想要'};
-      Store.insert('goodsWants',{id:U.uid('gw'),goodsId,userId,note:note||'',ts:Date.now(),status:'待处理'});
+      const rec=Store.insert('goodsWants',{id:U.uid('gw'),goodsId,userId,note:note||'',ts:Date.now(),status:'待处理'});
       notify(g.sellerId,'闲置预订',User.get(userId)?.name+' 想要你的《'+g.title+'》','goods',goodsId);
+      if(window.API&&API.isOnline()&&g.cloudId){
+        API.restCreate('wants',{goodsId:g.cloudId,userId,note:note||'',status:'待处理'})
+          .then(remote=>{ if(remote&&remote.id&&rec){ Store.update('goodsWants',rec.id,{cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[want]云端失败',e&&e.message));
+      }
       return {ok:true};
     },
     wants(sellerId){ return T('goodsWants').filter(w=>{ const g=Store.find('goods',w.goodsId); return g&&g.sellerId===sellerId; }); },
@@ -704,13 +764,19 @@ window.S = (function(){
       g.status='已预订'; g.buyerId=w.userId; g.updatedAt=Date.now(); Store.save();
       Store.where('goodsWants',x=>x.goodsId===w.goodsId && x.id!==wantId && x.status==='待处理').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
       notify(w.userId,'闲置预订',User.get(g.sellerId)?.name+' 接受了你对《'+g.title+'》的预订','goods',g.id);
+      if(window.API&&API.isOnline()){
+        if(w.cloudId) API.restUpdate('wants',{id:'eq.'+w.cloudId},{status:'已接受'}).catch(e=>console.warn('[acceptWant]云端失败',e&&e.message));
+        if(g.cloudId) API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已预订',buyerId:w.userId,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[acceptWant]物品云端失败',e&&e.message));
+      }
       return {ok:true};
     },
     rejectWant(wantId, actorId){
       const w=Store.find('goodsWants',wantId); if(!w) return {ok:false,msg:'预订记录不存在'};
       const g=Store.find('goods',w.goodsId); const actor=actorId||Store.getSession();
       if(!g||g.sellerId!==actor) return {ok:false,msg:'只有卖家可以拒绝预订'};
-      Store.update('goodsWants',wantId,{status:'已拒绝'}); return {ok:true}; },
+      Store.update('goodsWants',wantId,{status:'已拒绝'});
+      if(window.API&&API.isOnline()&&w.cloudId) API.restUpdate('wants',{id:'eq.'+w.cloudId},{status:'已拒绝'}).catch(e=>console.warn('[rejectWant]云端失败',e&&e.message));
+      return {ok:true}; },
     pay(goodsId, userId){
       const cw=canWrite(userId,true); if(!cw.ok) return cw;
       const g=Store.find('goods',goodsId); if(!g) return {ok:false,msg:'物品不存在'};
@@ -729,13 +795,24 @@ window.S = (function(){
       // 拒绝其他待处理想要
       Store.where('goodsWants',x=>x.goodsId===goodsId&&x.status==='待处理').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
       notify(g.sellerId,'闲置售出',User.get(userId)?.name+' 购买了你的《'+g.title+'》','goods',goodsId);
+      if(window.API&&API.isOnline()&&g.cloudId){
+        API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已售出',buyerId:userId,soldAt:new Date().toISOString(),updatedAt:new Date().toISOString()})
+          .catch(e=>console.warn('[pay]云端失败',e&&e.message));
+      }
       Store.audit('闲置交易',g.title,userId);
       return {ok:true};
     },
     remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
       Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },
     report(goodsId, userId, reason){ const cw=canWrite(userId,false); if(!cw.ok) return cw;
-      Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); return {ok:true}; }
+      const rec=Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
+      const g=Store.find('goods',goodsId);
+      if(window.API&&API.isOnline()&&g&&g.cloudId){
+        API.restCreate('reports',{reporterId:userId,targetType:'goods',targetId:g.cloudId,reason,status:'待处理'})
+          .then(remote=>{ if(remote&&remote.id&&rec){ Store.update('reports',rec.id,{cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[greport]云端失败',e&&e.message));
+      }
+      return {ok:true}; }
   };
 
   /* ============ Notification ============ */
@@ -781,13 +858,17 @@ window.S = (function(){
           r.penalized=true; Store.save();
         }
       }
+      if(r.cloudId && window.API && API.isOnline() && API.adminHandleReport){
+        API.adminHandleReport(r.cloudId,'已处理',reason||status)
+          .catch(e=>console.warn('[Report.audit]云端处理失败',e&&e.message));
+      }
       return {ok:true};
     }
   };
 
   /* ============ Credit（信用分） ============ */
   const Credit = {
-    config(){ return { rules:Store.all('creditRules'), config:Store.creditConfig || {initial:100,min:0,max:100,excellent:85,good:60,lowThreshold:40,warnThreshold:60,recoverStreak:3,noReviewDays:7} }; },
+    config(){ return { rules:Store.all('creditRules'), config:Store.creditConfig || {initial:80,min:0,max:100,excellent:85,good:60,lowThreshold:40,warnThreshold:60,recoverStreak:3,noReviewDays:7} }; },
     /* 通用加/扣分（幂等：ruleCode+refId+userId 唯一）；delta>0 加分，delta<0 扣分 */
     apply(userId, ruleCode, refId, reason, operator){
       const u=Store.find('users',userId); if(!u) return {ok:false,msg:'用户不存在'};
@@ -803,6 +884,17 @@ window.S = (function(){
       Store.update('users',userId,{credit:after});
       Store.insert('creditLogs',{ id:U.uid('cl'), userId, delta:realDelta, before, after, ruleCode, refId:refId||null, reason:reason||'', operator:operator||'system', ts:Date.now(), idempotentKey });
       Store.audit(delta<0?'信用扣分':'信用加分','用户 '+userId+' '+ruleCode+' '+realDelta+'（'+before+'→'+after+'）', operator||'system');
+      /* 以云端为准：写入受信接口，回包覆盖本地分数 */
+      if(window.API&&API.isOnline()&&API.creditApply){
+        const cloudRef=/^[0-9a-fA-F-]{36}$/.test(String(refId||''))?refId:null;
+        const payload={userId, ruleCode, idempotentKey, refId:cloudRef, reason:reason||''};
+        /* 评价/订单先异步上云，信用请求可能早到：403 时延迟 2 秒重试一次 */
+        API.creditApply(payload).catch(e=>{
+          if(e&&e.status===403) return new Promise(r=>setTimeout(r,2000)).then(()=>API.creditApply(payload));
+          throw e;
+        }).then(r=>{ if(r&&typeof r.credit==='number'){ Store.update('users',userId,{credit:r.credit}); Store.save(); } })
+          .catch(e=>console.warn('[Credit.apply]云端失败',e&&e.message));
+      }
       return {ok:true,before,after,delta:realDelta};
     },
     /* 扣分（向后兼容：等价于 apply） */
@@ -823,6 +915,12 @@ window.S = (function(){
       Store.update('users',userId,{credit:after});
       Store.insert('creditLogs',{ id:U.uid('cl'), userId, delta:realDelta, before, after, ruleCode:'MANUAL', refId:null, reason:reason||'管理员手动调整', operator:operator||'system', ts:Date.now(), idempotentKey:'MANUAL_'+Date.now()+'_'+userId });
       Store.audit('信用调整','用户 '+userId+' '+realDelta+'（'+before+'→'+after+'）原因：'+(reason||''), operator||'system');
+      const meId=Store.getSession(); const meU=meId?Store.find('users',meId):null;
+      if(meU&&meU.isAdmin&&window.API&&API.isOnline()&&API.adminCreditAdjust){
+        API.adminCreditAdjust(userId, Number(delta)||0, reason||'管理员手动调整')
+          .then(()=>API.me()).then(p=>{ if(p&&typeof p.credit==='number'){ Store.update('users',userId,{credit:p.credit}); Store.save(); } })
+          .catch(e=>console.warn('[Credit.adjust]云端失败',e&&e.message));
+      }
       return {ok:true,before,after,delta:realDelta};
     },
     /* 直接设置信用分（管理员），走流水，等价于一次性 adjust */
@@ -836,6 +934,12 @@ window.S = (function(){
       Store.update('users',userId,{credit:after});
       Store.insert('creditLogs',{ id:U.uid('cl'), userId, delta:realDelta, before, after, ruleCode:'MANUAL_SET', refId:null, reason:reason||'管理员设置信用分', operator:operator||'system', ts:Date.now(), idempotentKey:'MANUAL_SET_'+Date.now()+'_'+userId });
       Store.audit('设置信用分','用户 '+userId+' '+realDelta+'（'+before+'→'+after+'）原因：'+(reason||''), operator||'system');
+      const meId=Store.getSession(); const meU=meId?Store.find('users',meId):null;
+      if(meU&&meU.isAdmin&&window.API&&API.isOnline()&&API.adminCreditAdjust&&realDelta!==0){
+        API.adminCreditAdjust(userId, realDelta, reason||'管理员设置信用分')
+          .then(()=>API.me()).then(p=>{ if(p&&typeof p.credit==='number'){ Store.update('users',userId,{credit:p.credit}); Store.save(); } })
+          .catch(e=>console.warn('[Credit.set]云端失败',e&&e.message));
+      }
       return {ok:true,before,after,delta:realDelta};
     },
     /* 规则 CRUD */
