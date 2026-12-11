@@ -458,6 +458,12 @@ window.API = (function () {
     return s.slice(0, 3) + '****' + s.slice(-4);
   }
 
+  /* 公开作者资料（昵称/头像）：无需登录，供跨设备同步帖子/评论作者展示 */
+  async function publicProfiles(ids) {
+    if (!ids || !ids.length) return [];
+    return request({ path: '/api/users/public', query: { ids: ids.join(',') }, auth: false, cache: false });
+  }
+
   async function me() {
     if (!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED', '请先登录', 401);
     var profiles = await rest('profiles', {
@@ -512,6 +518,7 @@ window.API = (function () {
     adminRealNameApprove: adminRealNameApprove,
     adminRealNameReject: adminRealNameReject,
     health: health,
+    publicProfiles: publicProfiles,
     me: me,
     sessions: sessions,
     revokeSession: revokeSession,

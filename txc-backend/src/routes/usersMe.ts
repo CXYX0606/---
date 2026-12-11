@@ -215,6 +215,25 @@ async function updateMyProfileHandler(req: FastifyRequest, reply: FastifyReply):
 }
 
 export async function usersMeRoutes(app: FastifyInstance): Promise<void> {
+  // GET /api/users/public?ids=uuid1,uuid2 —— 仅暴露公开资料（昵称/头像），供跨设备展示作者
+  app.get("/api/users/public", async (req, reply) => {
+    const raw = String((req.query as { ids?: string }).ids ?? "");
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids = raw.split(",").map((s) => s.trim()).filter((s) => uuidRe.test(s)).slice(0, 100);
+    if (ids.length === 0) return reply.code(200).send(ok([]));
+
+    const result = await query<{ id: string; name: string; nickname: string | null; avatar_url: string | null }>(
+      "SELECT id, name, nickname, avatar_url FROM profiles WHERE id = ANY($1::uuid[])",
+      [ids],
+    );
+    return reply.code(200).send(ok(result.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      nickname: r.nickname || "",
+      avatarUrl: r.avatar_url,
+    }))));
+  });
+
   // GET /api/users/me
   app.get("/api/users/me", async (req, reply) => {
     const user = await requireUser(req);

@@ -134,6 +134,31 @@ async function notifyCommentAuthor(row: Record<string, unknown>, user: CurrentUs
   }
 }
 
+// 点赞创建后给帖子作者写一条通知（仅 likes 表；收藏走 collections，不在此触发）
+async function notifyLikeAuthor(row: Record<string, unknown>, user: CurrentUser): Promise<void> {
+  const targetType = typeof row.targetType === "string" ? row.targetType : "";
+  const targetId = typeof row.targetId === "string" ? row.targetId : "";
+  if (targetType !== "post" || !targetId) return;
+  const likerId = typeof row.userId === "string" ? row.userId : user.id;
+  try {
+    const postResult = await query<{ author_id: string | null; title: string }>(
+      "SELECT author_id, title FROM posts WHERE id = $1",
+      [targetId],
+    );
+    const post = postResult.rows[0];
+    if (!post || !post.author_id) return;
+    // 自己赞自己的帖子不产生通知
+    if (post.author_id === likerId || post.author_id === user.id) return;
+    await query(
+      `INSERT INTO notifications (user_id, type, content, ref_type, ref_id, is_read)
+       VALUES ($1, '点赞', $2, 'post', $3, false)`,
+      [post.author_id, `${user.name || "有人"} 赞了你的帖子《${post.title || ""}》`, targetId],
+    );
+  } catch (err) {
+    console.warn("[crudCreate] 点赞通知写入失败", err instanceof Error ? err.message : String(err));
+  }
+}
+
 // POST 创建
 export async function crudCreate(table: string, body: Record<string, unknown>, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
@@ -155,8 +180,9 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
     return toCamelCase(result.rows[0] as Record<string, unknown>);
   });
 
-  // 评论落库成功后，通知帖子作者（跨设备通知）
+  // 评论/点赞落库成功后，通知帖子作者（跨设备通知；失败不影响接口响应）
   if (table === "comments") await notifyCommentAuthor(row, user);
+  if (table === "likes") await notifyLikeAuthor(row, user);
 
   return row;
 }

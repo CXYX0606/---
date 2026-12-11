@@ -398,12 +398,17 @@ window.S = (function(){
     like(postId, userId){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
       const p=Store.find('posts',postId); if(!p) return {ok:false};
-      if(p.likes.includes(userId)){ p.likes=p.likes.filter(x=>x!==userId); const rec=Store.all('likes').find(l=>l.targetType==='post'&&l.targetId===postId&&l.userId===userId); if(rec) Store.remove('likes',rec.id);
-        if(window.API&&API.isOnline()&&p.cloudId) API.restDelete('likes',{post_id:'eq.'+p.cloudId,user_id:'eq.'+userId}).catch(e=>console.warn('[like]取消云端失败',e&&e.message));
+      const rec=Store.all('likes').find(l=>l.targetType==='post'&&l.targetId===postId&&l.userId===userId);
+      if(p.likes.includes(userId)){ p.likes=p.likes.filter(x=>x!==userId); if(rec) Store.remove('likes',rec.id);
+        if(window.API&&API.isOnline()&&rec&&rec.cloudId) API.restDelete('likes',{id:rec.cloudId}).catch(e=>console.warn('[like]取消云端失败',e&&e.message));
       }
-      else { p.likes.push(userId); Store.insert('likes',{id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()});
+      else { p.likes.push(userId);
+        const like={id:U.uid('l'),targetType:'post',targetId:postId,userId,ts:Date.now()};
+        Store.insert('likes',like);
         notify(p.authorId,'点赞',User.get(userId)?.name+' 赞了你的帖子《'+p.title+'》','post',postId);
-        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{postId:p.cloudId,userId}).catch(e=>console.warn('[like]云端失败',e&&e.message));
+        if(window.API&&API.isOnline()&&p.cloudId) API.restCreate('likes',{userId,targetType:'post',targetId:p.cloudId})
+          .then(remote=>{ if(remote&&remote.id){ Store.update('likes',like.id,{cloudId:remote.id}); Store.save(); } })
+          .catch(e=>console.warn('[like]云端失败',e&&e.message));
       }
       Store.save(); return {ok:true};
     },

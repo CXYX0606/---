@@ -516,11 +516,37 @@ window.Store = (function(){
   }
   function ensureUser(uid, college){
     if(uid && !find('users', uid)){
-      insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
+      insert('users',{ id:uid, name:'云端用户', nickname:'云端用户', sid:'-', class:'', phone:'',
         avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
         verified:false, credit:80, bio:'', banned:false, isAdmin:false,
-        follows:[], fans:[], createdAt:Date.now() });
+        follows:[], fans:[], createdAt:Date.now(), profileLoaded:false });
     }
+  }
+  /* 公开作者资料：批量拉取昵称/头像，替换 ensureUser 生成的「云端用户」占位 */
+  async function loadPublicProfiles(ids){
+    if(!window.API || !API.isOnline() || !API.publicProfiles) return;
+    var uniq = [];
+    (ids||[]).forEach(function(id){ if(id && uniq.indexOf(id)<0) uniq.push(id); });
+    if(!uniq.length) return;
+    try{
+      var rows = await API.publicProfiles(uniq);
+      var changed = false;
+      (Array.isArray(rows)?rows:[]).forEach(function(p){
+        if(!p || !p.id) return;
+        var u = find('users', p.id);
+        var patch = { profileLoaded:true };
+        if(p.nickname) patch.nickname = p.nickname;
+        if(p.name){ patch.name = p.name; if(!p.nickname && (!u || !u.nickname || u.nickname==='云端用户')) patch.nickname = p.name; }
+        if(p.avatarUrl) patch.avatar = p.avatarUrl;
+        if(u) update('users', p.id, patch);
+        else insert('users', { id:p.id, name:p.name||'云端用户', nickname:patch.nickname||p.name||'云端用户',
+          sid:'-', class:'', phone:'', avatar:p.avatarUrl||(window.U?U.placeholder('云',64,64):''),
+          college:'col1', verified:false, credit:80, bio:'', banned:false, isAdmin:false,
+          follows:[], fans:[], createdAt:Date.now(), profileLoaded:true });
+        changed = true;
+      });
+      if(changed) save();
+    }catch(e){ console.warn('[publicProfiles] 拉取失败', e&&e.message); }
   }
   /* 云端帖子 → 本地帖子字段（帖子同步与通知兜底拉取共用） */
   function mapCloudPost(p){
@@ -554,6 +580,7 @@ window.Store = (function(){
       if(!rp || (rp.status && rp.status!=='active')) return null;
       ensureUser(rp.authorId, rp.collegeId);
       upsertByCloudId('posts', rp, mapCloudPost);
+      await loadPublicProfiles([rp.authorId]);
       return all('posts').find(function(x){ return x.cloudId===rp.id || x.id===rp.id; }) || null;
     }catch(e){
       console.warn('[ensureCloudPost] 拉取失败', e&&e.message);
@@ -564,12 +591,18 @@ window.Store = (function(){
   async function syncFromCloud(){
     if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0};
     var stats = {newPosts:0, newComms:0, newGoods:0, newComments:0};
+    var missingAuthors = [];
     var ensureUser = function(uid, college){
-      if(uid && !find('users', uid)){
-        insert('users',{ id:uid, name:'云端用户', sid:'-', class:'', phone:'',
+      if(!uid) return;
+      var exist = find('users', uid);
+      if(!exist){
+        insert('users',{ id:uid, name:'云端用户', nickname:'云端用户', sid:'-', class:'', phone:'',
           avatar:window.U?U.placeholder('云',64,64):'', college:college||'col1',
           verified:false, credit:80, bio:'', banned:false, isAdmin:false,
-          follows:[], fans:[], createdAt:Date.now() });
+          follows:[], fans:[], createdAt:Date.now(), profileLoaded:false });
+        missingAuthors.push(uid);
+      } else if(!exist.profileLoaded && exist.name==='云端用户'){
+        missingAuthors.push(uid);
       }
     };
     /* 本机刚写入、云端回包未到时跳过同内容云端记录，避免重复副本（2 分钟窗口防止残留标记卡住） */
@@ -675,6 +708,7 @@ window.Store = (function(){
           }
         });
       }
+      await loadPublicProfiles(missingAuthors);
       save();
       return stats;
     }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); return stats; }
