@@ -507,7 +507,7 @@ window.API = (function () {
 
   /* ============ AI 助手（后端代理 DeepSeek 大模型，密钥仅存服务端） ============ */
   function aiChat(payload) {
-    return request({ path: '/api/ai/chat', method: 'POST', body: payload || {}, cache: false, timeout: 40000 });
+    return request({ path: '/api/ai/chat', method: 'POST', body: payload || {}, cache: false, timeout: 65000 });
   }
   function aiStatus() {
     return request({ path: '/api/ai/status', method: 'GET', cache: false, timeout: 8000 });

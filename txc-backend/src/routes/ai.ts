@@ -68,6 +68,27 @@ function pickAnswer(data: unknown): string | null {
   return null;
 }
 
+// 上游 HTTP 状态 → 可读错误（余额不足单独成码，便于前端给出明确提示）
+function upstreamError(status: number): ApiError {
+  if (status === 402) {
+    return new ApiError("AI_BALANCE_INSUFFICIENT", "DeepSeek 账户余额不足，请到开放平台充值", 402);
+  }
+  if (status === 401 || status === 403) {
+    return new ApiError("AI_UPSTREAM_ERROR", "DeepSeek 鉴权失败，请检查服务端 DEEPSEEK_API_KEY 配置", 502);
+  }
+  if (status === 429) {
+    return new ApiError("AI_UPSTREAM_ERROR", "DeepSeek 请求过于频繁（触发限流），请稍后再试", 429);
+  }
+  if (status >= 500) {
+    return new ApiError("AI_UPSTREAM_ERROR", `DeepSeek 服务暂时不可用（HTTP ${status}），请稍后再试`, 502);
+  }
+  return new ApiError(
+    "AI_UPSTREAM_ERROR",
+    `DeepSeek 拒绝了本次请求（HTTP ${status}），请检查模型名或请求参数`,
+    502,
+  );
+}
+
 async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; model: string }> {
   const { deepseek } = loadConfig();
   if (!deepseek.apiKey) {
@@ -78,9 +99,11 @@ async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; m
     );
   }
 
+  const endpoint = chatEndpoint(deepseek.apiBase);
+  const startedAt = Date.now();
   let resp: Response;
   try {
-    resp = await fetch(chatEndpoint(deepseek.apiBase), {
+    resp = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -96,18 +119,27 @@ async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; m
       signal: AbortSignal.timeout(deepseek.timeoutMs),
     });
   } catch (err) {
+    const elapsed = Date.now() - startedAt;
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new ApiError("AI_UPSTREAM_ERROR", "AI 助手响应超时，请稍后再试", 504);
+      console.error(`[ai] DeepSeek 请求超时 elapsed=${elapsed}ms budget=${deepseek.timeoutMs}ms`);
+      throw new ApiError(
+        "AI_UPSTREAM_ERROR",
+        `AI 助手响应超时（已等待 ${Math.round(deepseek.timeoutMs / 1000)} 秒），请稍后重试或把问题描述得更简短`,
+        504,
+      );
     }
-    throw new ApiError("AI_UPSTREAM_ERROR", "AI 助手服务暂时不可用（无法连接 DeepSeek）", 502);
+    // 连接阶段失败：请求未送达 DeepSeek（DNS/网络/连接池问题）
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.error(`[ai] DeepSeek 连接失败 elapsed=${elapsed}ms ${reason}`);
+    throw new ApiError("AI_UPSTREAM_ERROR", "AI 助手暂时连不上 DeepSeek（网络异常），请稍后再试", 502);
   }
 
   const raw = await resp.text();
+  const elapsed = Date.now() - startedAt;
   if (!resp.ok) {
     // 上游错误详情只写服务端日志，避免密钥/内网信息回传浏览器
-    console.error(`[ai] DeepSeek 调用失败 HTTP ${resp.status}: ${raw.slice(0, 300)}`);
-    const hint = resp.status === 401 || resp.status === 403 ? "鉴权失败，请检查 DEEPSEEK_API_KEY" : "请稍后再试";
-    throw new ApiError("AI_UPSTREAM_ERROR", `DeepSeek 调用失败（HTTP ${resp.status}），${hint}`, 502);
+    console.error(`[ai] DeepSeek 调用失败 HTTP ${resp.status} elapsed=${elapsed}ms: ${raw.slice(0, 300)}`);
+    throw upstreamError(resp.status);
   }
 
   let parsed: unknown = null;
@@ -118,7 +150,7 @@ async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; m
   }
   const answer = pickAnswer(parsed);
   if (!answer) {
-    console.error(`[ai] DeepSeek 返回结构无法解析: ${raw.slice(0, 300)}`);
+    console.error(`[ai] DeepSeek 返回结构无法解析 elapsed=${elapsed}ms: ${raw.slice(0, 300)}`);
     throw new ApiError("AI_UPSTREAM_ERROR", "DeepSeek 返回内容为空，请稍后再试", 502);
   }
   return { answer, model: deepseek.model };

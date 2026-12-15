@@ -88,7 +88,8 @@ export function loadConfig(): AppConfig {
       apiBase: optional("DEEPSEEK_API_BASE", "https://api.deepseek.com"),
       apiKey: optional("DEEPSEEK_API_KEY", ""),
       model: optional("DEEPSEEK_MODEL", "deepseek-chat"),
-      timeoutMs: int("DEEPSEEK_TIMEOUT_MS", 30000),
+      // 一次性返回模式：长回答可能耗时较久，默认 60s；下限 5s，避免误配成极小值
+      timeoutMs: Math.max(5000, int("DEEPSEEK_TIMEOUT_MS", 60000)),
     },
   };
 

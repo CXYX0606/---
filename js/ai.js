@@ -149,6 +149,20 @@ window.AI = (function(){
 
   function describeNeed(n){ const p=[]; if(n.category)p.push('分类:'+n.category); if(n.budget!=null)p.push('预算¥'+n.budget); if(n.location)p.push('地点:'+n.location); return p.join('，')||'综合'; }
 
+  /* 把后端/网络错误翻译成能指明原因的提示，避免“AI 调用失败”这类无信息兜底 */
+  function aiErrorText(e){
+    const code = e && e.code;
+    const msg = (e && e.message) || '';
+    const status = e && e.status;
+    if(code === 'AI_NOT_CONFIGURED') return 'AI 助手暂未配置（服务端还没有配置 DeepSeek 密钥）';
+    if(code === 'AI_BALANCE_INSUFFICIENT' || status === 402) return 'DeepSeek 账户余额不足，请到开放平台充值';
+    if(code === 'UNAUTHORIZED') return '登录状态已失效，请重新登录后再使用 AI 助手';
+    if(status === 504 || /超时/.test(msg)) return 'AI 助手响应超时，请稍后重试或把问题描述得更简短';
+    if(code === 'NETWORK_ERROR') return 'AI 助手连接失败：'+(msg||'网络异常')+'，请检查网络后重试';
+    if(msg) return 'AI 调用失败：'+msg;
+    return 'AI 调用失败（未知原因），请稍后再试';
+  }
+
   /* 异步主对话入口：快捷指令/委托筛选走本地，普通问答走后端 DeepSeek 代理，失败降级本地知识库 */
   async function chatAsync(text, userId, history){
     const t = text.trim();
@@ -168,13 +182,9 @@ window.AI = (function(){
       if(answer) return { text: answer };
       return { text:'AI 助手暂时没有返回内容，先用本地知识库回答：\n\n'+local.text, cards:local.cards, action:local.action };
     }catch(e){
-      if(e && e.code === 'AI_NOT_CONFIGURED'){
-        return { text:'AI 助手暂未配置（服务端还没有配置 DeepSeek 密钥），我先用校园知识库为你解答～\n\n'+local.text, cards:local.cards, action:local.action };
-      }
-      if(e && e.code === 'UNAUTHORIZED'){
-        return { text:'登录状态已失效，请重新登录后再使用 AI 助手。' };
-      }
-      return { text:'AI 助手暂时连不上（'+((e&&e.message)||'网络异常')+'），先用本地知识库回答：\n\n'+local.text, cards:local.cards, action:local.action };
+      const reason = aiErrorText(e);
+      if(e && e.code === 'UNAUTHORIZED') return { text:reason };
+      return { text:reason+'，先用校园知识库回答：\n\n'+local.text, cards:local.cards, action:local.action };
     }
   }
 

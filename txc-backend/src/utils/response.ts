@@ -24,6 +24,7 @@ export type ErrorCode =
   | "DB_UNAVAILABLE"
   | "AI_NOT_CONFIGURED"
   | "AI_UPSTREAM_ERROR"
+  | "AI_BALANCE_INSUFFICIENT"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {
@@ -76,5 +77,6 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   DB_UNAVAILABLE: 503,
   AI_NOT_CONFIGURED: 503,
   AI_UPSTREAM_ERROR: 502,
+  AI_BALANCE_INSUFFICIENT: 402,
   INTERNAL_ERROR: 500,
 };
