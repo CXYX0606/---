@@ -22,6 +22,8 @@ export type ErrorCode =
   | "PAYLOAD_TOO_LARGE"
   | "UNSUPPORTED_MEDIA_TYPE"
   | "DB_UNAVAILABLE"
+  | "AI_NOT_CONFIGURED"
+  | "AI_UPSTREAM_ERROR"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {
@@ -72,5 +74,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   DB_UNAVAILABLE: 503,
+  AI_NOT_CONFIGURED: 503,
+  AI_UPSTREAM_ERROR: 502,
   INTERNAL_ERROR: 500,
 };

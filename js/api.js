@@ -505,6 +505,14 @@ window.API = (function () {
     return request({ path: '/api/credit/apply', method: 'POST', body: payload });
   }
 
+  /* ============ AI 助手（后端代理盘古大模型，密钥仅存服务端） ============ */
+  function aiChat(payload) {
+    return request({ path: '/api/ai/chat', method: 'POST', body: payload || {}, cache: false, timeout: 40000 });
+  }
+  function aiStatus() {
+    return request({ path: '/api/ai/status', method: 'GET', cache: false, timeout: 8000 });
+  }
+
   function health() {
     return request({ path: '/api/health', auth: false, cache: false, timeout: 5000 });
   }
@@ -596,6 +604,8 @@ window.API = (function () {
     adminCreditRuleDelete: adminCreditRuleDelete,
     adminCreditConfigSave: adminCreditConfigSave,
     creditApply: creditApply,
+    aiChat: aiChat,
+    aiStatus: aiStatus,
     health: health,
     publicProfiles: publicProfiles,
     me: me,
