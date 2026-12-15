@@ -1,6 +1,6 @@
-/* ai.js —— AI 助手：后端盘古大模型代理 + 知识库答疑 + 规则引擎 + 委托筛选 + 快捷指令
- * 安全约定：盘古的地址/密钥只存在于 txc-backend 的服务端环境变量
- * （PANGU_API_URL / PANGU_API_KEY / PANGU_MODEL），前端不保存任何密钥；
+/* ai.js —— AI 助手：后端 DeepSeek 大模型代理 + 知识库答疑 + 规则引擎 + 委托筛选 + 快捷指令
+ * 安全约定：DeepSeek 的 base/密钥只存在于 txc-backend 的服务端环境变量
+ * （DEEPSEEK_API_BASE / DEEPSEEK_API_KEY / DEEPSEEK_MODEL / DEEPSEEK_TIMEOUT_MS），前端不保存任何密钥；
  * 浏览器统一调用自家后端 POST /api/ai/chat（见 js/api.js 的 aiChat）。
  * 后端未配置时返回 AI_NOT_CONFIGURED，这里给出「AI 助手暂未配置」提示并降级本地知识库，不白屏。
  */
@@ -9,7 +9,7 @@ window.AI = (function(){
     historyLimit: 10,
     maxQuestionLength: 2000
   };
-  // null=尚未查询后端；true/false=后端是否已配置盘古
+  // null=尚未查询后端；true/false=后端是否已配置 DeepSeek
   let _configured = null;
   function isConfigured(){ return _configured === true; }
   async function checkStatus(){
@@ -23,7 +23,7 @@ window.AI = (function(){
     return _configured;
   }
 
-  /* 调用自家后端，由后端代理盘古大模型；history 只带最近若干轮对话 */
+  /* 调用自家后端，由后端代理 DeepSeek 大模型；history 只带最近若干轮对话 */
   async function remoteChat(text, history){
     if(!window.API || !API.aiChat) throw { code:'NOT_IMPLEMENTED', message:'后端接口未接入' };
     const msgs = (history||[])
@@ -149,7 +149,7 @@ window.AI = (function(){
 
   function describeNeed(n){ const p=[]; if(n.category)p.push('分类:'+n.category); if(n.budget!=null)p.push('预算¥'+n.budget); if(n.location)p.push('地点:'+n.location); return p.join('，')||'综合'; }
 
-  /* 异步主对话入口：快捷指令/委托筛选走本地，普通问答走后端盘古代理，失败降级本地知识库 */
+  /* 异步主对话入口：快捷指令/委托筛选走本地，普通问答走后端 DeepSeek 代理，失败降级本地知识库 */
   async function chatAsync(text, userId, history){
     const t = text.trim();
     // 快捷指令、反向推荐仍走本地（保留 cards/action 功能）
@@ -160,7 +160,7 @@ window.AI = (function(){
       const local = chat(text, userId);
       if(local.cards && local.cards.length) return local;
     }
-    // 普通对话 → 自家后端（由后端代理盘古大模型）
+    // 普通对话 → 自家后端（由后端代理 DeepSeek 大模型）
     const local = chat(text, userId);
     try{
       const r = await remoteChat(t, history);
@@ -169,7 +169,7 @@ window.AI = (function(){
       return { text:'AI 助手暂时没有返回内容，先用本地知识库回答：\n\n'+local.text, cards:local.cards, action:local.action };
     }catch(e){
       if(e && e.code === 'AI_NOT_CONFIGURED'){
-        return { text:'AI 助手暂未配置（服务端还没有配置盘古大模型密钥），我先用校园知识库为你解答～\n\n'+local.text, cards:local.cards, action:local.action };
+        return { text:'AI 助手暂未配置（服务端还没有配置 DeepSeek 密钥），我先用校园知识库为你解答～\n\n'+local.text, cards:local.cards, action:local.action };
       }
       if(e && e.code === 'UNAUTHORIZED'){
         return { text:'登录状态已失效，请重新登录后再使用 AI 助手。' };

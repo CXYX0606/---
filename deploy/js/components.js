@@ -124,7 +124,7 @@ window.Components = (function(){
     if(!aiSession.length){ aiSession.push({role:'bot',text:'你好！我是校园帮 AI 助手，可以问我校园问题，或用一句话描述需求帮你筛选委托。试试上方快捷问题～'}); saveAiSession(u.id,aiSession); }
     const panel=document.createElement('div'); panel.id='ai-panel'; if(aiMax) panel.classList.add('max');
     panel.innerHTML=`<div class="ai-head">
-        <b>AI 助手 <span class="muted" id="ai-model-tag" style="font-size:11px">${AI.isConfigured()?'盘古大模型':'校园知识库'}</span></b>
+        <b>AI 助手 <span class="muted" id="ai-model-tag" style="font-size:11px">${AI.isConfigured()?'DeepSeek':'校园知识库'}</span></b>
         <span class="ai-head-btns">
           <span onclick="Components.clearAI()" title="清空会话" style="cursor:pointer">清空</span>
           <span onclick="Components.maxAI()" style="cursor:pointer">${aiMax?'缩小':'放大'}</span>
@@ -140,7 +140,7 @@ window.Components = (function(){
     // 异步查询后端模型状态，更新标题标签（未配置时显示「校园知识库」）
     AI.checkStatus().then(function(c){
       const tag=document.getElementById('ai-model-tag');
-      if(tag) tag.textContent = c?'盘古大模型':'校园知识库';
+      if(tag) tag.textContent = c?'DeepSeek':'校园知识库';
     });
   }
   function renderAIBubbles(body){

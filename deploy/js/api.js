@@ -505,7 +505,7 @@ window.API = (function () {
     return request({ path: '/api/credit/apply', method: 'POST', body: payload });
   }
 
-  /* ============ AI 助手（后端代理盘古大模型，密钥仅存服务端） ============ */
+  /* ============ AI 助手（后端代理 DeepSeek 大模型，密钥仅存服务端） ============ */
   function aiChat(payload) {
     return request({ path: '/api/ai/chat', method: 'POST', body: payload || {}, cache: false, timeout: 40000 });
   }

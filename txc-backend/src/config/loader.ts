@@ -24,9 +24,9 @@ export interface AppConfig {
     region: string;
   };
   grayRatio: number;
-  // 华为云盘古大模型（可选；仅服务端可见，缺失时 AI 接口返回 AI_NOT_CONFIGURED）
-  pangu: {
-    apiUrl: string;
+  // DeepSeek 大模型（可选；仅服务端可见，缺失 Key 时 AI 接口返回 AI_NOT_CONFIGURED）
+  deepseek: {
+    apiBase: string;
     apiKey: string;
     model: string;
     timeoutMs: number;
@@ -84,11 +84,11 @@ export function loadConfig(): AppConfig {
       region: optional("COS_REGION", "ap-guangzhou"),
     },
     grayRatio: Math.min(100, Math.max(0, int("GRAY_RATIO", 0))),
-    pangu: {
-      apiUrl: optional("PANGU_API_URL", ""),
-      apiKey: optional("PANGU_API_KEY", ""),
-      model: optional("PANGU_MODEL", "pangu"),
-      timeoutMs: int("PANGU_TIMEOUT_MS", 30000),
+    deepseek: {
+      apiBase: optional("DEEPSEEK_API_BASE", "https://api.deepseek.com"),
+      apiKey: optional("DEEPSEEK_API_KEY", ""),
+      model: optional("DEEPSEEK_MODEL", "deepseek-chat"),
+      timeoutMs: int("DEEPSEEK_TIMEOUT_MS", 30000),
     },
   };
 

@@ -1,7 +1,8 @@
-// routes/ai.ts —— AI 助手对话路由（盘古大模型服务端代理）
-// 1) 浏览器只调用本服务，盘古地址/密钥仅来自服务端环境变量（PANGU_API_URL / PANGU_API_KEY / PANGU_MODEL）；
+// routes/ai.ts —— AI 助手对话路由（DeepSeek 大模型服务端代理）
+// 1) 浏览器只调用本服务，DeepSeek 的接入信息仅来自服务端环境变量
+//    （DEEPSEEK_API_BASE / DEEPSEEK_API_KEY / DEEPSEEK_MODEL / DEEPSEEK_TIMEOUT_MS）；
 // 2) 先查 ai_knowledge 关键词命中，命中直接返回；
-// 3) 未配置盘古时返回 AI_NOT_CONFIGURED（503），前端据此给出「AI 助手暂未配置」的友好提示并降级本地知识库。
+// 3) 未配置 Key 时返回 AI_NOT_CONFIGURED（503），前端据此给出「AI 助手暂未配置」的友好提示并降级本地知识库。
 
 import { FastifyInstance } from "fastify";
 import { requireUser } from "../middlewares/auth.js";
@@ -20,6 +21,14 @@ const MAX_HISTORY = 10;
 const SYSTEM_PROMPT =
   "你是校园帮 AI 助手，帮助大学生解决校园生活中的问题，包括学习答疑、委托推荐、闲置交易等。请用简洁友好的中文回答。";
 
+// DeepSeek 为 OpenAI 兼容接口：base 可填 https://api.deepseek.com、.../v1 或完整 /chat/completions 地址
+function chatEndpoint(base: string): string {
+  const trimmed = base.trim().replace(/\/+$/, "");
+  if (/\/chat\/completions$/.test(trimmed)) return trimmed;
+  if (/\/v1$/.test(trimmed)) return `${trimmed}/chat/completions`;
+  return `${trimmed}/v1/chat/completions`;
+}
+
 // 前端历史消息：只接受 user/assistant，限制条数与长度，防止把 system 提示词透传进来
 function normalizeHistory(raw: unknown): ChatMessage[] {
   if (!Array.isArray(raw)) return [];
@@ -35,7 +44,7 @@ function normalizeHistory(raw: unknown): ChatMessage[] {
   return messages.slice(-MAX_HISTORY);
 }
 
-// 兼容 OpenAI 风格与盘古 MaaS 的多种返回结构
+// 兼容 OpenAI 风格（DeepSeek）及其他常见返回结构
 function pickAnswer(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const body = data as Record<string, unknown>;
@@ -59,46 +68,46 @@ function pickAnswer(data: unknown): string | null {
   return null;
 }
 
-async function askPangu(messages: ChatMessage[]): Promise<{ answer: string; model: string }> {
-  const { pangu } = loadConfig();
-  if (!pangu.apiUrl || !pangu.apiKey) {
+async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; model: string }> {
+  const { deepseek } = loadConfig();
+  if (!deepseek.apiKey) {
     throw new ApiError(
       "AI_NOT_CONFIGURED",
-      "AI 助手暂未配置：服务端缺少 PANGU_API_URL / PANGU_API_KEY 环境变量，请在云托管控制台配置后重启服务",
+      "AI 助手暂未配置：服务端缺少 DEEPSEEK_API_KEY 环境变量，请在云托管控制台配置后重启服务",
       503,
     );
   }
 
   let resp: Response;
   try {
-    resp = await fetch(pangu.apiUrl, {
+    resp = await fetch(chatEndpoint(deepseek.apiBase), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${pangu.apiKey}`,
+        Authorization: `Bearer ${deepseek.apiKey}`,
       },
       body: JSON.stringify({
-        model: pangu.model,
+        model: deepseek.model,
         messages,
         max_tokens: 1024,
         temperature: 0.7,
         stream: false,
       }),
-      signal: AbortSignal.timeout(pangu.timeoutMs),
+      signal: AbortSignal.timeout(deepseek.timeoutMs),
     });
   } catch (err) {
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
       throw new ApiError("AI_UPSTREAM_ERROR", "AI 助手响应超时，请稍后再试", 504);
     }
-    throw new ApiError("AI_UPSTREAM_ERROR", "AI 助手服务暂时不可用（无法连接盘古大模型）", 502);
+    throw new ApiError("AI_UPSTREAM_ERROR", "AI 助手服务暂时不可用（无法连接 DeepSeek）", 502);
   }
 
   const raw = await resp.text();
   if (!resp.ok) {
     // 上游错误详情只写服务端日志，避免密钥/内网信息回传浏览器
-    console.error(`[ai] 盘古调用失败 HTTP ${resp.status}: ${raw.slice(0, 300)}`);
-    const hint = resp.status === 401 || resp.status === 403 ? "鉴权失败，请检查 PANGU_API_KEY" : "请稍后再试";
-    throw new ApiError("AI_UPSTREAM_ERROR", `盘古大模型调用失败（HTTP ${resp.status}），${hint}`, 502);
+    console.error(`[ai] DeepSeek 调用失败 HTTP ${resp.status}: ${raw.slice(0, 300)}`);
+    const hint = resp.status === 401 || resp.status === 403 ? "鉴权失败，请检查 DEEPSEEK_API_KEY" : "请稍后再试";
+    throw new ApiError("AI_UPSTREAM_ERROR", `DeepSeek 调用失败（HTTP ${resp.status}），${hint}`, 502);
   }
 
   let parsed: unknown = null;
@@ -109,19 +118,19 @@ async function askPangu(messages: ChatMessage[]): Promise<{ answer: string; mode
   }
   const answer = pickAnswer(parsed);
   if (!answer) {
-    console.error(`[ai] 盘古返回结构无法解析: ${raw.slice(0, 300)}`);
-    throw new ApiError("AI_UPSTREAM_ERROR", "盘古大模型返回内容为空，请稍后再试", 502);
+    console.error(`[ai] DeepSeek 返回结构无法解析: ${raw.slice(0, 300)}`);
+    throw new ApiError("AI_UPSTREAM_ERROR", "DeepSeek 返回内容为空，请稍后再试", 502);
   }
-  return { answer, model: pangu.model };
+  return { answer, model: deepseek.model };
 }
 
 export async function aiRoutes(app: FastifyInstance): Promise<void> {
-  // 模型接入状态（前端用于显示「盘古大模型 / 校园知识库」）
+  // 模型接入状态（前端用于显示「DeepSeek / 校园知识库」）
   app.get("/api/ai/status", async (req, reply) => {
     await requireUser(req);
-    const { pangu } = loadConfig();
-    const configured = !!(pangu.apiUrl && pangu.apiKey);
-    return reply.code(200).send(ok({ configured, model: configured ? pangu.model : "" }));
+    const { deepseek } = loadConfig();
+    const configured = !!(deepseek.apiBase && deepseek.apiKey);
+    return reply.code(200).send(ok({ configured, model: configured ? deepseek.model : "" }));
   });
 
   app.post("/api/ai/chat", async (req, reply) => {
@@ -145,14 +154,14 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
-    // 2. 代理调用盘古大模型（未配置时抛 AI_NOT_CONFIGURED）
+    // 2. 代理调用 DeepSeek（未配置 Key 时抛 AI_NOT_CONFIGURED）
     const history = normalizeHistory(body.history);
     const messages: ChatMessage[] = [
       { role: "system", content: SYSTEM_PROMPT },
       ...history,
       { role: "user", content: question },
     ];
-    const { answer, model } = await askPangu(messages);
-    return reply.code(200).send(ok({ answer, source: "pangu", model }));
+    const { answer, model } = await askDeepSeek(messages);
+    return reply.code(200).send(ok({ answer, source: "deepseek", model }));
   });
 }
