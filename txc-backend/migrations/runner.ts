@@ -1,5 +1,5 @@
 // migrations/runner.ts —— 迁移脚本运行器
-// 按序执行 016→001→002→...→015，每脚本检查 migration_runs 幂等跳过，失败中止
+// 按序执行 016→001→002→...→015→017→018，每脚本检查 migration_runs 幂等跳过，失败中止
 
 import { readFileSync, readdirSync } from "fs";
 import { join, dirname } from "path";
@@ -29,6 +29,7 @@ const ORDER = [
   "014_grant_service_role.sql",
   "015_rls_write_policies.sql",
   "017_campus_area_schedule.sql",
+  "018_schedule_pdf_weeks.sql",
 ];
 
 interface RunResult {

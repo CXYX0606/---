@@ -6,6 +6,7 @@ import { toCamelCase } from "../db/mask.js";
 import { ApiError } from "../utils/response.js";
 import { assertIntRange, optStr, ValidationError } from "../utils/validate.js";
 import { areaDistance, isCampusArea, matchCampusArea } from "../config/campusAreas.js";
+import { parsePdfTimetable } from "./pdfTimetableParser.js";
 
 export interface ScheduleSettings {
   semesterStart: string | null;
@@ -23,10 +24,11 @@ export interface CourseInput {
   locationDetail: string;
   startWeek: number;
   endWeek: number;
+  weeks: string;
 }
 
 interface ParsedCourse extends CourseInput {
-  source: "manual" | "csv" | "ics";
+  source: "manual" | "csv" | "ics" | "pdf";
 }
 
 export interface ScheduleDecision {
@@ -34,6 +36,14 @@ export interface ScheduleDecision {
   status: string;
   message: string;
   course: Record<string, unknown> | null;
+}
+
+export interface ScheduleNowClass {
+  status: "in_class" | "break";
+  message: string;
+  course: Record<string, unknown> | null;
+  serverTime: string;
+  weekday: number;
 }
 
 interface RecommendationItem {
@@ -86,6 +96,7 @@ function courseDto(row: Record<string, unknown>): Record<string, unknown> {
   dto.endTime = String(dto.endTime ?? "").slice(0, 5);
   dto.locationArea = String(dto.locationArea ?? "");
   dto.locationDetail = String(dto.locationDetail ?? "");
+  dto.weeks = String(dto.weeks ?? "");
   dto.source = String(dto.source ?? "manual");
   return dto;
 }
@@ -101,7 +112,7 @@ export async function getSettings(userId: string): Promise<ScheduleSettings> {
 export async function listCourses(userId: string): Promise<Record<string, unknown>[]> {
   const result = await query<Record<string, unknown>>(
     `SELECT id, name, weekday, start_time, end_time, location_area, location_detail,
-            start_week, end_week, source, created_at
+            start_week, end_week, weeks, source, created_at
      FROM schedule_courses
      WHERE user_id = $1
      ORDER BY weekday ASC, start_time ASC, created_at ASC`,
@@ -110,18 +121,18 @@ export async function listCourses(userId: string): Promise<Record<string, unknow
   return result.rows.map(courseDto);
 }
 
-export function computeCurrentWeek(semesterStart: string | null): number | null {
+export function computeCurrentWeek(semesterStart: string | null, nowDate?: Date): number | null {
   if (!semesterStart) return null;
   const start = Date.parse(`${semesterStart}T00:00:00+08:00`);
   if (!Number.isFinite(start)) return null;
-  const now = shanghaiNow();
+  const now = shanghaiNow(nowDate);
   const today = Date.parse(`${now.date}T00:00:00+08:00`);
   if (!Number.isFinite(today)) return null;
   const days = Math.floor((today - start) / 86400000);
   return Math.max(1, Math.min(30, Math.floor(days / 7) + 1));
 }
 
-function shanghaiNow(): { date: string; minutes: number; weekday: number } {
+function shanghaiNow(date = new Date()): { date: string; time: string; minutes: number; weekday: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -130,7 +141,7 @@ function shanghaiNow(): { date: string; minutes: number; weekday: number } {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(new Date());
+  }).formatToParts(date);
   const map: Record<string, string> = {};
   parts.forEach((part) => {
     if (part.type !== "literal") map[part.type] = part.value;
@@ -143,6 +154,7 @@ function shanghaiNow(): { date: string; minutes: number; weekday: number } {
   const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   return {
     date: `${map.year}-${map.month}-${map.day}`,
+    time: `${map.hour}:${map.minute}`,
     minutes: hour * 60 + minute,
     weekday: dow === 0 ? 7 : dow,
   };
@@ -177,7 +189,8 @@ function buildCourseInput(input: Record<string, unknown>): CourseInput {
   const startWeek = assertIntRange(input.startWeek ?? 1, 1, 30, "起始周");
   const endWeek = assertIntRange(input.endWeek ?? 16, 1, 30, "结束周");
   if (endWeek < startWeek) throw new ValidationError("结束周不能早于起始周");
-  return { name, weekday, startTime, endTime, locationArea, locationDetail, startWeek, endWeek };
+  const weeks = optStr(input.weeks, 120, "周次");
+  return { name, weekday, startTime, endTime, locationArea, locationDetail, startWeek, endWeek, weeks };
 }
 
 export async function saveSettings(userId: string, patch: Record<string, unknown>): Promise<ScheduleSettings> {
@@ -237,8 +250,8 @@ export async function createCourse(userId: string, input: Record<string, unknown
   const course = buildCourseInput(input);
   const result = await query<Record<string, unknown>>(
     `INSERT INTO schedule_courses
-       (user_id, name, weekday, start_time, end_time, location_area, location_detail, start_week, end_week, source)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'manual')
+       (user_id, name, weekday, start_time, end_time, location_area, location_detail, start_week, end_week, weeks, source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'manual')
      RETURNING *`,
     [
       userId,
@@ -250,6 +263,7 @@ export async function createCourse(userId: string, input: Record<string, unknown
       course.locationDetail,
       course.startWeek,
       course.endWeek,
+      course.weeks,
     ],
   );
   return courseDto(result.rows[0]);
@@ -361,6 +375,7 @@ function parseCsv(content: string): ParsedCourse[] {
       locationDetail: locationText.slice(0, 60),
       startWeek: parseWeeks(startWeekText, range[0]),
       endWeek: parseWeeks(endWeekText, range[1]),
+      weeks: "",
       source: "csv",
     });
   });
@@ -410,6 +425,7 @@ function parseIcs(content: string): ParsedCourse[] {
       locationDetail: location.slice(0, 60),
       startWeek: 1,
       endWeek: 16,
+      weeks: "",
       source: "ics",
     });
   }
@@ -420,19 +436,55 @@ export async function importCourses(
   userId: string,
   format: string,
   content: string,
-): Promise<{ imported: number; skipped: number; courses: Record<string, unknown>[] }> {
-  if (format !== "csv" && format !== "ics") throw new ApiError("VALIDATION_ERROR", "仅支持 CSV / ICS 文件", 400);
-  if (!content || content.length > 2 * 1024 * 1024) throw new ApiError("VALIDATION_ERROR", "文件为空或超过 2MB", 400);
+): Promise<{ imported: number; skipped: number; warning: string; courses: Record<string, unknown>[] }> {
+  if (format !== "csv" && format !== "ics" && format !== "pdf") {
+    throw new ApiError("VALIDATION_ERROR", "仅支持 CSV / ICS / PDF 文件", 400);
+  }
 
-  const parsed = format === "ics" ? parseIcs(content) : parseCsv(content);
-  if (!parsed.length) throw new ApiError("VALIDATION_ERROR", "未解析到有效课程，请检查文件格式", 400);
+  let parsed: ParsedCourse[] = [];
+  let warning = "";
+
+  if (format === "pdf") {
+    const maxBase64 = 8 * 1024 * 1024;
+    const maxBytes = 5 * 1024 * 1024;
+    if (!content) throw new ApiError("VALIDATION_ERROR", "PDF 文件为空", 400);
+    if (content.length > maxBase64) throw new ApiError("VALIDATION_ERROR", "PDF 超过 5MB，请压缩后重试", 400);
+    const buffer = Buffer.from(content, "base64");
+    if (buffer.length > maxBytes) throw new ApiError("VALIDATION_ERROR", "PDF 超过 5MB，请压缩后重试", 400);
+    if (buffer.length < 8 || !buffer.subarray(0, Math.min(buffer.length, 1024)).toString("latin1").includes("%PDF-")) {
+      throw new ApiError("VALIDATION_ERROR", "文件不是有效的 PDF", 400);
+    }
+    try {
+      const result = parsePdfTimetable(buffer);
+      parsed = result.courses.map((course) => ({ ...course, source: "pdf" as const }));
+      warning = result.warnings.join("；");
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "无法读取 PDF";
+      throw new ApiError("VALIDATION_ERROR", `PDF 解析失败：${reason}。请改用手动录入`, 400);
+    }
+  } else {
+    if (!content || content.length > 2 * 1024 * 1024) {
+      throw new ApiError("VALIDATION_ERROR", "文件为空或超过 2MB", 400);
+    }
+    parsed = format === "ics" ? parseIcs(content) : parseCsv(content);
+  }
+
+  if (!parsed.length) {
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      format === "pdf"
+        ? "未从 PDF 识别到课程，可能是扫描件或版式不支持。请改用手动录入"
+        : "未解析到有效课程，请检查文件格式",
+      400,
+    );
+  }
 
   const valid: ParsedCourse[] = [];
   let skipped = 0;
   for (const row of parsed) {
     try {
       const course = buildCourseInput(row as unknown as Record<string, unknown>);
-      valid.push({ ...course, source: row.source });
+      valid.push({ ...course, weeks: course.weeks || row.weeks || "", source: row.source });
     } catch (err) {
       skipped += 1;
     }
@@ -445,8 +497,8 @@ export async function importCourses(
     for (const course of valid) {
       await client.query(
         `INSERT INTO schedule_courses
-           (user_id, name, weekday, start_time, end_time, location_area, location_detail, start_week, end_week, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+           (user_id, name, weekday, start_time, end_time, location_area, location_detail, start_week, end_week, weeks, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           userId,
           course.name,
@@ -457,13 +509,14 @@ export async function importCourses(
           course.locationDetail,
           course.startWeek,
           course.endWeek,
+          course.weeks,
           course.source,
         ],
       );
     }
   });
 
-  return { imported: valid.length, skipped, courses: await listCourses(userId) };
+  return { imported: valid.length, skipped, warning, courses: await listCourses(userId) };
 }
 
 /* ============ 顺路推荐 ============ */
@@ -471,6 +524,7 @@ export async function importCourses(
 interface RecommendationResult {
   decision: ScheduleDecision;
   recommendations: RecommendationItem[];
+  nowClass: ScheduleNowClass;
 }
 
 function commissionItem(row: Record<string, unknown>, reason: string, targetArea: string): RecommendationItem {
@@ -494,24 +548,95 @@ function commissionItem(row: Record<string, unknown>, reason: string, targetArea
   };
 }
 
+export function isCourseActiveInWeek(course: Record<string, unknown>, week: number | null): boolean {
+  if (week === null) return true;
+  const weeksText = String(course.weeks ?? "").trim();
+  if (weeksText) {
+    for (const part of weeksText.split(",")) {
+      const match = /^(\d{1,2})(?:-(\d{1,2}))?$/.exec(part.trim());
+      if (!match) continue;
+      const start = Number(match[1]);
+      const end = match[2] ? Number(match[2]) : start;
+      if (week >= start && week <= end) return true;
+    }
+    return false;
+  }
+  return Number(course.startWeek) <= week && week <= Number(course.endWeek);
+}
+
+export function buildNowClass(
+  todayCourses: Record<string, unknown>[],
+  now: { date: string; time: string; minutes: number; weekday: number },
+): ScheduleNowClass {
+  const serverTime = `${now.date} ${now.time}`;
+  const inClass = todayCourses.find((course) => {
+    const start = timeToMinutes(String(course.startTime));
+    const end = timeToMinutes(String(course.endTime));
+    return now.minutes >= start && now.minutes < end;
+  });
+  if (inClass) {
+    const location = String(inClass.locationDetail || inClass.locationArea || "");
+    const suffix = location ? ` · ${location}` : "";
+    return {
+      status: "in_class",
+      message: `上课中：${String(inClass.name)} ${String(inClass.startTime)}-${String(inClass.endTime)}${suffix}`,
+      course: inClass,
+      serverTime,
+      weekday: now.weekday,
+    };
+  }
+  const next = todayCourses
+    .filter((course) => timeToMinutes(String(course.startTime)) > now.minutes)
+    .sort((a, b) => timeToMinutes(String(a.startTime)) - timeToMinutes(String(b.startTime)))[0];
+  let message = "休息中";
+  if (next) {
+    message += ` · 下一节 ${String(next.name)} ${String(next.startTime)}-${String(next.endTime)}`;
+  } else if (todayCourses.length) {
+    message += " · 今日课程已结束";
+  } else {
+    message += " · 今天没有课";
+  }
+  return { status: "break", message, course: null, serverTime, weekday: now.weekday };
+}
+
+export function evaluateAutoWindow(
+  todayCourses: Record<string, unknown>[],
+  now: { minutes: number },
+): { status: "before_end" | "in_class" | "free"; course: Record<string, unknown> | null } {
+  const soon = todayCourses.find((course) => {
+    const start = timeToMinutes(String(course.startTime));
+    const end = timeToMinutes(String(course.endTime));
+    return now.minutes >= start && now.minutes >= end - 10 && now.minutes < end;
+  });
+  if (soon) return { status: "before_end", course: soon };
+  const inClass = todayCourses.find((course) => {
+    const start = timeToMinutes(String(course.startTime));
+    const end = timeToMinutes(String(course.endTime));
+    return now.minutes >= start && now.minutes < end;
+  });
+  return inClass ? { status: "in_class", course: inClass } : { status: "free", course: null };
+}
+
 async function buildRecommendations(
   userId: string,
   settings: ScheduleSettings,
   courses: Record<string, unknown>[],
+  nowDate?: Date,
 ): Promise<RecommendationResult> {
-  const now = shanghaiNow();
-  const week = computeCurrentWeek(settings.semesterStart);
+  const now = shanghaiNow(nowDate);
+  const week = computeCurrentWeek(settings.semesterStart, nowDate);
   const todayCourses = courses.filter((course) => {
     if (Number(course.weekday) !== now.weekday) return false;
-    if (week === null) return true;
-    return Number(course.startWeek) <= week && week <= Number(course.endWeek);
+    return isCourseActiveInWeek(course, week);
   });
+  const nowClass = buildNowClass(todayCourses, now);
 
   const mode = settings.acceptMode;
   if (mode === "dnd") {
     return {
       decision: { mode, status: "dnd", message: "今天别打扰：已暂停课表推荐与提醒", course: null },
       recommendations: [],
+      nowClass,
     };
   }
 
@@ -524,12 +649,9 @@ async function buildRecommendations(
     reason = targetArea ? "我现在有空 · 按常用区域排序" : "我现在有空";
     decision = { mode, status: "available", message: "我现在有空：为你推荐当前可接的委托", course: null };
   } else {
-    const inClass = todayCourses.find((course) => {
-      const start = timeToMinutes(String(course.startTime));
-      const end = timeToMinutes(String(course.endTime));
-      return now.minutes >= start && now.minutes < end;
-    });
-    if (inClass) {
+    const autoWindow = evaluateAutoWindow(todayCourses, now);
+    if (autoWindow.status === "in_class") {
+      const inClass = autoWindow.course as Record<string, unknown>;
       return {
         decision: {
           mode,
@@ -538,13 +660,10 @@ async function buildRecommendations(
           course: inClass,
         },
         recommendations: [],
+        nowClass,
       };
     }
-    const soon = todayCourses.find((course) => {
-      const end = timeToMinutes(String(course.endTime));
-      return now.minutes >= end - 10 && now.minutes < end;
-    });
-    if (!soon) {
+    if (autoWindow.status === "free") {
       return {
         decision: {
           mode,
@@ -555,8 +674,10 @@ async function buildRecommendations(
           course: null,
         },
         recommendations: [],
+        nowClass,
       };
     }
+    const soon = autoWindow.course as Record<string, unknown>;
     const courseArea = String(soon.locationArea ?? "");
     if (!courseArea) {
       return {
@@ -567,6 +688,7 @@ async function buildRecommendations(
           course: soon,
         },
         recommendations: [],
+        nowClass,
       };
     }
     targetArea = courseArea;
@@ -614,24 +736,25 @@ async function buildRecommendations(
     }
   }
 
-  return { decision, recommendations: items };
+  return { decision, recommendations: items, nowClass };
 }
 
 // courses 里没有 user_id，通知接收人由调用方显式传入
-export async function getRecommendations(userId: string): Promise<RecommendationResult> {
+export async function getRecommendations(userId: string, nowDate?: Date): Promise<RecommendationResult> {
   const settings = await getSettings(userId);
   const courses = await listCourses(userId);
-  return buildRecommendations(userId, settings, courses);
+  return buildRecommendations(userId, settings, courses, nowDate);
 }
 
-export async function getScheduleBundle(userId: string): Promise<Record<string, unknown>> {
+export async function getScheduleBundle(userId: string, nowDate?: Date): Promise<Record<string, unknown>> {
   const settings = await getSettings(userId);
   const courses = await listCourses(userId);
-  const result = await buildRecommendations(userId, settings, courses);
+  const result = await buildRecommendations(userId, settings, courses, nowDate);
   return {
     settings,
     courses,
-    currentWeek: computeCurrentWeek(settings.semesterStart),
+    currentWeek: computeCurrentWeek(settings.semesterStart, nowDate),
+    nowClass: result.nowClass,
     decision: result.decision,
     recommendations: result.recommendations,
   };

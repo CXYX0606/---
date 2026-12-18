@@ -11,8 +11,16 @@ window.Campus = (function(){
     { id:'gate', name:'校门口', areas:[{code:'GATE-MAIN',name:'正门'},{code:'GATE-SOUTH',name:'南门'},{code:'GATE-NORTH',name:'北门'},{code:'GATE-EAST',name:'东门'}] }
   ];
   var DEFAULT_ADJACENT = [['dorm','canteen'],['dorm','sports'],['dorm','gate'],['teach','canteen'],['teach','gate'],['canteen','sports']];
+  var DEFAULT_PERIOD_TIMES = [
+    {period:1,start:'08:00',end:'08:45'},{period:2,start:'08:55',end:'09:40'},
+    {period:3,start:'10:00',end:'10:45'},{period:4,start:'10:55',end:'11:40'},
+    {period:5,start:'14:00',end:'14:45'},{period:6,start:'14:55',end:'15:40'},
+    {period:7,start:'16:00',end:'16:45'},{period:8,start:'16:55',end:'17:40'},
+    {period:9,start:'19:00',end:'19:45'},{period:10,start:'19:55',end:'20:40'},
+    {period:11,start:'20:50',end:'21:35'},{period:12,start:'21:45',end:'22:30'}
+  ];
 
-  var cfg = { groups:DEFAULT_GROUPS, adjacentGroupPairs:DEFAULT_ADJACENT, version:'1.0' };
+  var cfg = { groups:DEFAULT_GROUPS, adjacentGroupPairs:DEFAULT_ADJACENT, periodTimes:DEFAULT_PERIOD_TIMES, version:'1.0' };
   var areaGroup = {}, areaNameMap = {}, groupNameMap = {}, adjacentSet = {};
 
   function rebuild(){
@@ -28,7 +36,7 @@ window.Campus = (function(){
   rebuild();
 
   var state = {
-    settings:null, courses:[], currentWeek:null, decision:null, recommendations:[],
+    settings:null, courses:[], currentWeek:null, nowClass:null, decision:null, recommendations:[],
     loaded:false, loading:null, areasLoaded:false
   };
 
@@ -93,6 +101,7 @@ window.Campus = (function(){
     cfg = {
       groups: remote.groups,
       adjacentGroupPairs: Array.isArray(remote.adjacentGroupPairs) ? remote.adjacentGroupPairs : DEFAULT_ADJACENT,
+      periodTimes: Array.isArray(remote.periodTimes) && remote.periodTimes.length ? remote.periodTimes : DEFAULT_PERIOD_TIMES,
       version: remote.version || '1.0'
     };
     rebuild();
@@ -110,6 +119,7 @@ window.Campus = (function(){
     if(data.settings) state.settings = data.settings;
     if(Array.isArray(data.courses)) state.courses = data.courses;
     if(data.currentWeek !== undefined) state.currentWeek = data.currentWeek;
+    if(data.nowClass !== undefined) state.nowClass = data.nowClass;
     if(data.decision !== undefined) state.decision = data.decision;
     if(Array.isArray(data.recommendations)) state.recommendations = data.recommendations;
     state.loaded = true;
@@ -140,6 +150,7 @@ window.Campus = (function(){
   function refreshRecommendations(){
     if(!online() || !API.campusRecommendations) return Promise.resolve(state);
     return API.campusRecommendations().then(function(data){
+      if(data && data.nowClass !== undefined) state.nowClass = data.nowClass;
       if(data && data.decision !== undefined) state.decision = data.decision;
       if(data && Array.isArray(data.recommendations)) state.recommendations = data.recommendations;
       return state;
@@ -154,6 +165,13 @@ window.Campus = (function(){
   }
   function currentWeek(){
     return state.currentWeek == null ? null : Number(state.currentWeek);
+  }
+  function nowClass(){ return state.nowClass || null; }
+  function periodTimes(){
+    return (cfg.periodTimes && cfg.periodTimes.length) ? cfg.periodTimes : DEFAULT_PERIOD_TIMES;
+  }
+  function periodTimesText(){
+    return periodTimes().map(function(p){ return p.period+' '+p.start+'-'+p.end; }).join(' · ');
   }
   function settings(){ return state.settings || { semesterStart:null, acceptMode:'auto', homeArea:'', timetableImageUrl:'' }; }
 
@@ -199,7 +217,8 @@ window.Campus = (function(){
     refreshAreas:refreshAreas, applyAreas:applyAreas,
     ensureSchedule:ensureSchedule, saveSettings:saveSettings, refreshRecommendations:refreshRecommendations,
     applyBundle:applyBundle, state:state, settings:settings, homeArea:homeArea, acceptMode:acceptMode,
-    currentWeek:currentWeek, recommendations:function(){ return state.recommendations||[]; },
+    currentWeek:currentWeek, nowClass:nowClass, periodTimes:periodTimes, periodTimesText:periodTimesText,
+    recommendations:function(){ return state.recommendations||[]; },
     decision:function(){ return state.decision||null; },
     fmtCountdown:fmtCountdown, ensureCountdown:ensureCountdown, tickCountdowns:tickCountdowns
   };

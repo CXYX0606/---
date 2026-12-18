@@ -1,13 +1,14 @@
-/* pages/schedule.js —— 我的课表：开学周 / 接单状态 / 文件导入 / 手动录入 / 课表图片 / 顺路推荐 */
+/* pages/schedule.js —— 我的课表：开学周 / 当前上课状态 / 接单状态 / CSV/ICS/PDF 导入 / 手动录入 / 课表图片 / 顺路推荐 */
 window.SchedulePage = (function(){
   const me = ()=>S.Auth.current();
   const DAYS = ['周一','周二','周三','周四','周五','周六','周日'];
   const MODE_TEXT = { auto:'自动（跟随课表）', available:'我现在有空', dnd:'今天别打扰' };
-  let _loading = false, _error = '';
+  let _loading = false, _error = '', _nowTimer = null;
 
   function schedule(){
     const u = me(); if(!u) return AuthPage.login();
     if(!Campus.state.loaded && !_loading && !_error) _load();
+    if(Campus.state.loaded) _scheduleTick();
     return `${Components.navbar('我的课表',{back:'/mine'})}
       <div class="page">
         ${_error?`<div class="notice-bar">${U.esc(_error)} <a onclick="SchedulePage._retry()">重试</a></div>`:''}
@@ -25,6 +26,8 @@ window.SchedulePage = (function(){
         <div class="muted mt8">接单状态：${U.esc(MODE_TEXT[mode]||mode)}</div>
         ${dec&&dec.message?`<div class="muted" style="margin-top:4px">系统判断：${U.esc(dec.message)}</div>`:''}
       </div>
+
+      <div class="card card-pad" id="sched_now">${_nowHtml()}</div>
 
       <div class="card card-pad">
         <b>接单状态（三选一）</b>
@@ -60,13 +63,14 @@ window.SchedulePage = (function(){
       </div>
 
       <div class="card card-pad">
-        <b>文件导入（CSV / ICS）</b>
-        <p class="muted mt8" style="font-size:11px">CSV 表头：课程名称,星期,开始时间,结束时间,上课地点,起始周,结束周；ICS 读取 SUMMARY / DTSTART / DTEND / LOCATION。导入会替换同格式上一次导入的课程，手动录入不受影响。</p>
-        <input type="file" accept=".csv,.ics,text/csv,text/calendar" onchange="SchedulePage._importFile(this)" style="margin-top:8px">
+        <b>文件导入（CSV / ICS / PDF）</b>
+        <p class="muted mt8" style="font-size:11px">CSV 表头：课程名称,星期,开始时间,结束时间,上课地点,起始周,结束周；ICS 读取 SUMMARY / DTSTART / DTEND / LOCATION；PDF 支持含可复制文字的课表（扫描件请手动录入）。导入会替换同格式上一次导入的课程，手动录入不受影响。</p>
+        <p class="muted" style="font-size:11px">PDF 节次换算默认表：${U.esc(Campus.periodTimesText())}。如学校作息不同，可调整后端 periodTimes 配置。</p>
+        <input type="file" accept=".csv,.ics,.pdf,text/csv,text/calendar,application/pdf" onchange="SchedulePage._importFile(this)" style="margin-top:8px">
         <div id="sc_import_msg" class="muted" style="font-size:11px;margin-top:6px"></div>
       </div>
 
-      <div class="card card-pad">
+      <div class="card card-pad" id="sc_manual">
         <b>手动录入课程</b>
         <div class="field mt8"><label>课程名称</label><input id="sc_name" placeholder="如 高等数学"></div>
         <div class="field"><label>星期</label><select id="sc_weekday">${DAYS.map((d,i)=>`<option value="${i+1}">${d}</option>`).join('')}</select></div>
@@ -91,11 +95,33 @@ window.SchedulePage = (function(){
           return `<div class="sched-day"><div class="sched-day-title">${d}</div>${list.map(c=>`
             <div class="row between sched-course">
               <div class="grow"><b>${U.esc(c.name)}</b>
-                <div class="muted">${U.esc(String(c.startTime||'').slice(0,5))}-${U.esc(String(c.endTime||'').slice(0,5))} · ${U.esc(Campus.shortArea(c.locationArea))}${c.locationDetail?' '+U.esc(c.locationDetail):''} · 第 ${c.startWeek}-${c.endWeek} 周</div></div>
+                <div class="muted">${U.esc(String(c.startTime||'').slice(0,5))}-${U.esc(String(c.endTime||'').slice(0,5))} · ${U.esc(Campus.shortArea(c.locationArea))}${c.locationDetail?' '+U.esc(c.locationDetail):''} · ${c.weeks?('第 '+U.esc(c.weeks)+' 周'):('第 '+c.startWeek+'-'+c.endWeek+' 周')}</div></div>
               <button class="btn btn-sm btn-line" onclick="SchedulePage._delCourse('${U.esc(c.id)}')">删除</button>
             </div>`).join('')}</div>`;
-        }).join(''):'<div class="muted mt8">还没有课程，可手动录入或导入 CSV/ICS。</div>'}
+        }).join(''):'<div class="muted mt8">还没有课程，可手动录入或导入 CSV / ICS / PDF。</div>'}
       </div>`;
+  }
+
+  function _nowHtml(){
+    const n = Campus.nowClass();
+    if(!n) return '<div class="muted">上课状态加载中…</div>';
+    const inClass = n.status === 'in_class';
+    return `<div class="between"><b>当前是否在上课</b><span class="tag ${inClass?'tag-red':''}">${inClass?'上课中':'休息中'}</span></div>
+      <div class="mt8">${U.esc(n.message||'')}</div>
+      <div class="muted mt8" style="font-size:11px">服务器时间 ${U.esc(n.serverTime||'')} · Asia/Shanghai</div>`;
+  }
+
+  function _scheduleTick(){
+    if(_nowTimer) clearTimeout(_nowTimer);
+    _nowTimer = setTimeout(async function(){
+      if(!document.getElementById('sched_now')){ _nowTimer=null; return; }
+      try{
+        await Campus.ensureSchedule(true);
+        const el=document.getElementById('sched_now');
+        if(el) el.innerHTML=_nowHtml();
+      }catch(e){ /* 网络波动时保留上一次状态 */ }
+      _scheduleTick();
+    }, 30000);
   }
 
   async function _load(force){
@@ -159,25 +185,52 @@ window.SchedulePage = (function(){
     const file=input.files&&input.files[0];
     if(!file) return;
     const ext=(file.name.split('.').pop()||'').toLowerCase();
-    if(ext!=='csv'&&ext!=='ics'){ U.toastError('仅支持 CSV / ICS 文件'); input.value=''; return; }
     const msg=document.getElementById('sc_import_msg');
+    if(ext!=='csv'&&ext!=='ics'&&ext!=='pdf'){
+      if(msg) msg.textContent='仅支持 CSV / ICS / PDF 文件';
+      U.toastError('仅支持 CSV / ICS / PDF 文件');
+      input.value='';
+      return;
+    }
+    const maxSize = ext==='pdf' ? 5*1024*1024 : 2*1024*1024;
+    if(file.size>maxSize){
+      const text=(ext==='pdf'?'PDF 超过 5MB，请压缩后重试':'文件超过 2MB，请精简后重试');
+      if(msg) msg.innerHTML='<span style="color:var(--danger)">'+U.esc(text)+'</span> <a onclick="SchedulePage._scrollManual()">改用手动录入</a>';
+      U.toastError(text);
+      input.value='';
+      return;
+    }
     if(msg) msg.textContent='正在导入…';
     const reader=new FileReader();
     reader.onload=async function(){
       try{
-        const data=await API.campusImportSchedule(ext, String(reader.result||''));
-        U.toastSuccess('已导入 '+data.imported+' 门课程'+(data.skipped?('，跳过 '+data.skipped+' 行'):''));
-        if(msg) msg.textContent='导入完成：'+data.imported+' 门'+(data.skipped?('，跳过 '+data.skipped+' 行'):'');
+        let content=String(reader.result||'');
+        if(ext==='pdf') content=content.replace(/^data:[^;]+;base64,/,'');
+        const data=await API.campusImportSchedule(ext, content);
+        const warning=data.warning?('；'+data.warning):'';
+        const summary='导入完成：'+data.imported+' 门课程'+(data.skipped?('，跳过 '+data.skipped+' 条'):'')+warning;
+        if(msg) msg.textContent=summary;
+        U.toastSuccess('已导入 '+data.imported+' 门课程');
         Campus.applyBundle(data);
         Router.render();
       }catch(e){
-        if(msg) msg.textContent='';
-        U.toastError((e&&e.message)||'导入失败，请检查文件格式');
+        const text=(e&&e.message)||'导入失败，请检查文件格式或改用手动录入';
+        if(msg) msg.innerHTML='<span style="color:var(--danger)">'+U.esc(text)+'</span> <a onclick="SchedulePage._scrollManual()">改用手动录入</a>';
+        U.toastError(text);
       }
     };
-    reader.onerror=function(){ U.toastError('文件读取失败'); };
-    reader.readAsText(file,'utf-8');
+    reader.onerror=function(){
+      if(msg) msg.textContent='文件读取失败，请重新选择或改用手动录入';
+      U.toastError('文件读取失败');
+    };
+    if(ext==='pdf') reader.readAsDataURL(file);
+    else reader.readAsText(file,'utf-8');
     input.value='';
+  }
+
+  function _scrollManual(){
+    const el=document.getElementById('sc_manual');
+    if(el) el.scrollIntoView({behavior:'smooth',block:'start'});
   }
 
   function _uploadImage(){
@@ -198,5 +251,5 @@ window.SchedulePage = (function(){
     });
   }
 
-  return { schedule, _load, _retry, _saveBase, _setMode, _addCourse, _delCourse, _importFile, _uploadImage, _removeImage };
+  return { schedule, _load, _retry, _saveBase, _setMode, _addCourse, _delCourse, _importFile, _scrollManual, _uploadImage, _removeImage };
 })();

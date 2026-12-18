@@ -2,6 +2,8 @@
 // 区域编码保持稳定：前端展示与数据库存储都使用 code，中文名仅用于展示。
 // 距离规则：同区域=0，同大区/相邻大区=1，跨区域=2；相邻关系可直接改 ADJACENT_GROUP_PAIRS。
 
+import { PERIOD_TIMES } from "./periodTimes.js";
+
 export interface CampusArea {
   code: string;
   name: string;
@@ -139,4 +141,5 @@ export const CAMPUS_AREA_CONFIG = {
   groups: CAMPUS_AREA_GROUPS,
   adjacentGroupPairs: ADJACENT_GROUP_PAIRS,
   distanceRule: { same: 0, adjacent: 1, cross: 2 },
+  periodTimes: PERIOD_TIMES,
 };
