@@ -8,6 +8,14 @@ import { readJson } from "../utils/validate.js";
 import { ok, page, ApiError } from "../utils/response.js";
 
 export async function crudRoutes(app: FastifyInstance): Promise<void> {
+  // 前端 api.js 的 restUpdate/restDelete 传 PostgREST 风格过滤（id=eq.<uuid>），
+  // 这里统一剥掉操作符前缀，否则 id 会带着 "eq." 参与 uuid 比较并直接 500。
+  function idFromFilters(filters: Record<string, unknown>, body?: Record<string, unknown>): string | undefined {
+    const raw = filters.id ?? (body ? body.id : undefined);
+    if (typeof raw !== "string" || raw === "") return undefined;
+    return raw.startsWith("eq.") ? raw.slice(3) : raw;
+  }
+
   // GET /api/{table} 列表查询
   app.get("/api/:table", async (req, reply) => {
     const { table } = req.params as { table: string };
@@ -53,7 +61,7 @@ export async function crudRoutes(app: FastifyInstance): Promise<void> {
     const body = readJson(req.body);
     const filters = req.query as Record<string, unknown>;
     // 简化：按 id 更新（前端 api.js 的 restUpdate 传 filters 含 id）
-    const id = (filters.id as string) ?? (body.id as string);
+    const id = idFromFilters(filters, body);
     if (!id) throw new ApiError("VALIDATION_ERROR", "缺少 id", 400);
     const data = await crudUpdate(table, id, body, user);
     return reply.code(200).send(ok(data));
@@ -66,7 +74,7 @@ export async function crudRoutes(app: FastifyInstance): Promise<void> {
 
     const user = await resolveCurrentUser(req);
     const filters = req.query as Record<string, unknown>;
-    const id = filters.id as string;
+    const id = idFromFilters(filters);
     if (!id) throw new ApiError("VALIDATION_ERROR", "缺少 id", 400);
     await crudDelete(table, id, user);
     return reply.code(200).send(ok({ ok: true }));

@@ -19,6 +19,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { creditRoutes } from "./routes/credit.js";
 import { aiRoutes } from "./routes/ai.js";
 import { uploadsRoutes } from "./routes/uploads.js";
+import { goodsReservationRoutes } from "./routes/goodsReservation.js";
 
 // 统一错误处理
 function errorHandler(err: unknown, req: FastifyRequest, reply: FastifyReply): void {
@@ -88,6 +89,7 @@ async function bootstrap(): Promise<FastifyInstance> {
   await creditRoutes(app);
   await aiRoutes(app);
   await uploadsRoutes(app);
+  await goodsReservationRoutes(app);
 
   // 错误处理
   app.setErrorHandler(errorHandler);

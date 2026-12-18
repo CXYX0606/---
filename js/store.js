@@ -632,7 +632,7 @@ window.Store = (function(){
       }
       /* 拉委托（upsert） */
       const comms = await API.rest('commissions', {
-        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,created_at,updated_at',
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,images,created_at,updated_at',
         order:'created_at.desc', limit:100, noCache:true
       });
       if(Array.isArray(comms)){
@@ -641,13 +641,16 @@ window.Store = (function(){
           if(rc.acceptedBy) ensureUser(rc.acceptedBy);
           const isNew = !all('commissions').find(function(x){ return x.cloudId===rc.id || x.id===rc.id; });
           upsertByCloudId('commissions', rc, function(c){
-            return {
+            const mapped = {
               publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
               price:Number(c.price)||0, deadline:c.deadline||0, location:c.location||'', bargainable:false,
               status:c.status||'待接单', acceptedBy:c.acceptedBy||null, orderNo:c.orderNo||'', frozen:false, frozenAmount:0,
               timeline:[{status:c.status||'待接单',ts:c.createdAt||Date.now()}],
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt
             };
+            /* 云端有图才覆盖本机图，避免旧数据（images 为空）冲掉本机刚上传的图片 */
+            if(Array.isArray(c.images) && c.images.length) mapped.images = c.images;
+            return mapped;
           });
           if(isNew) stats.newComms++;
         });
@@ -846,7 +849,7 @@ window.Store = (function(){
     /* 6. my commissions（发布人或接单人=该用户） */
     try{
       var myComms = await API.rest('commissions', {
-        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,created_at,updated_at',
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,images,created_at,updated_at',
         filters:{ or:'(publisher_id.eq.'+userId+',accepted_by.eq.'+userId+')' },
         order:'created_at.desc', limit:200, noCache:true
       });
@@ -854,11 +857,13 @@ window.Store = (function(){
         myComms.forEach(function(rc){
           ensureUser(rc.publisherId); if(rc.acceptedBy) ensureUser(rc.acceptedBy);
           upsertByCloudId('commissions', rc, function(c){
-            return { publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
+            var mapped = { publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
               price:Number(c.price)||0, deadline:c.deadline||0, location:c.location||'', bargainable:false,
               status:c.status||'待接单', acceptedBy:c.acceptedBy||null, orderNo:c.orderNo||'', frozen:false, frozenAmount:0,
               timeline:[{status:c.status||'待接单',ts:c.createdAt||Date.now()}],
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt };
+            if(Array.isArray(c.images) && c.images.length) mapped.images = c.images;
+            return mapped;
           });
         });
         synced.commissions = myComms.length;

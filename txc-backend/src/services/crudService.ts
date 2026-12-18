@@ -8,6 +8,7 @@ import { setRlsClaims } from "../middlewares/rls.js";
 import { CurrentUser } from "../middlewares/jwt.js";
 import { ApiError } from "../utils/response.js";
 import { notifyUser } from "./notifyService.js";
+import { releaseExpiredReservations } from "./reservationService.js";
 
 // 允许通过 CRUD 通道访问的表白名单
 export const CRUD_TABLES = new Set([
@@ -56,6 +57,9 @@ export async function crudList(table: string, opts: CrudOptions): Promise<{ data
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   if (AUTH_REQUIRED_TABLES.has(table) && !opts.user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
 
+  // 闲置列表：先结算超时未支付的预订，保证任何设备读到的都是最新的可售状态
+  if (table === "goods") await releaseExpiredReservations();
+
   const parsed = parseQueryParams(opts.filters);
 
   return withTx(async (client) => {
@@ -95,6 +99,8 @@ export async function crudList(table: string, opts: CrudOptions): Promise<{ data
 export async function crudGet(table: string, id: string, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   if (AUTH_REQUIRED_TABLES.has(table) && !user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
+
+  if (table === "goods") await releaseExpiredReservations();
 
   return withTx(async (client) => {
     await setRlsClaims(client, user);

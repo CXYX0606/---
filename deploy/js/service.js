@@ -512,7 +512,8 @@ window.S = (function(){
       /* 在线模式：异步推云端 */
       if(window.API && API.isOnline()){
         API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
-          price:price, deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单' })
+          price:price, deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单',
+          images:c.images||[] })
           .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
           .catch(e=>toastSyncError('Comm.create', e, '发布', '委托已发布，但仅保存在本机'));
       }
@@ -565,7 +566,7 @@ window.S = (function(){
       const isPub = actor && c.publisherId===actor;
       const isAcc = actor && c.acceptedBy===actor;
       if(!isPub && !isAcc) return {ok:false,msg:'无权操作该订单'};
-      const FLOW = { '已接单':['进行中','已取消'], '进行中':['待验收','已取消'], '待验收':['已完成','已取消'] };
+      const FLOW = { '待接单':['已取消'], '已接单':['进行中','已取消'], '进行中':['待验收','已取消'], '待验收':['已完成','已取消'] };
       const ALLOW = FLOW[c.status] || [];
       if(!ALLOW.includes(status)) return {ok:false,msg:'当前状态不能变更为「'+status+'」'};
       if(status==='已完成' && !isPub) return {ok:false,msg:'只有发布人可以确认完成'};
@@ -776,6 +777,20 @@ window.S = (function(){
       if(!g||g.sellerId!==actor) return {ok:false,msg:'只有卖家可以拒绝预订'};
       Store.update('goodsWants',wantId,{status:'已拒绝'});
       if(window.API&&API.isOnline()&&w.cloudId) API.restUpdate('wants',{id:'eq.'+w.cloudId},{status:'已拒绝'}).catch(e=>console.warn('[rejectWant]云端失败',e&&e.message));
+      return {ok:true}; },
+    /* 取消预订：卖家或买家都可操作，物品回到「在售」；在线模式由后端统一落库，保证多端一致 */
+    cancelReservation(goodsId, actorId){
+      const g=Store.find('goods',goodsId); if(!g) return {ok:false,msg:'物品不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(g.sellerId!==actor && g.buyerId!==actor) return {ok:false,msg:'只有卖家或买家可以取消预订'};
+      if(g.status!=='已预订') return {ok:false,msg:'该物品当前没有可取消的预订'};
+      g.status='在售'; g.buyerId=null; g.updatedAt=Date.now();
+      Store.where('goodsWants',x=>x.goodsId===goodsId && x.status==='已接受').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
+      Store.save();
+      if(window.API&&API.isOnline()&&g.cloudId){
+        API.cancelGoodsReservation(g.cloudId).catch(e=>toastSyncError('Goods.cancelReservation', e, '取消预订', '已在本机取消，但云端尚未同步'));
+      }
       return {ok:true}; },
     pay(goodsId, userId){
       const cw=canWrite(userId,true); if(!cw.ok) return cw;

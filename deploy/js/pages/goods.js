@@ -109,6 +109,7 @@ window.GoodsPage = (function(){
         <h3 style="margin:6px 0">${U.esc(g.title)}</h3>
         <div class="row between"><span style="color:var(--danger);font-size:20px;font-weight:600">${U.money(g.price)}</span>${g.origin?`<span class="muted" style="text-decoration:line-through">原价 ${U.money(g.origin)}</span>`:''}</div>
         <div class="mt8"><span class="tag tag-gray">${U.esc(g.quality)}</span><span class="tag tag-gray">${U.esc(g.category)}</span>${g.bargainable?'<span class="tag">可小刀</span>':''}${U.statusTag(g.status)}</div>
+        ${g.status==='已预订'?'<div class="muted mt8">预订保留 24 小时，超时未支付将自动释放并重新上架。</div>':''}
         <div class="muted mt8">交易地点：${U.esc(g.location)} · 订单号 ${U.esc(g.orderNo||g.id)}</div>
         <div style="margin:10px 0;white-space:pre-wrap">${U.esc(g.desc)}</div>
       </div>
@@ -119,6 +120,7 @@ window.GoodsPage = (function(){
       ${isSeller?sellerBtns(g):''}
       ${u&&!isSeller&&g.status==='在售'?`<button class="btn btn-block mb8" onclick="GoodsPage._want('${g.id}')">我想要（预订）</button>`:''}
       ${canPay?`<button class="btn btn-block btn-line mb8" onclick="GoodsPage._pay('${g.id}')">模拟支付 ${U.money(g.price)}</button>`:''}
+      ${u&&!isSeller&&g.status==='已预订'&&g.buyerId===uid?`<button class="btn btn-block btn-line mb8" onclick="GoodsPage._cancelReserve('${g.id}')">取消预订</button>`:''}
       ${!u&&g.status!=='已售出'&&g.status!=='已下架'?`<button class="btn btn-block btn-line mb8" onclick="Router.go('/login')">登录后预订 / 购买</button>`:''}
       <div class="row between">
         <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="GoodsPage._collect('${g.id}')">${collected?'已收藏':'收藏'} ${g.collectCount||0}</button>
@@ -133,6 +135,7 @@ window.GoodsPage = (function(){
     if(g.status==='在售'||g.status==='已下架') s+=`<button class="btn btn-sm" onclick="GoodsPage._edit('${g.id}')">编辑价格</button>`;
     if(g.status==='在售') s+=`<button class="btn btn-sm btn-line" onclick="GoodsPage._off('${g.id}')">下架</button>`;
     if(g.status==='已下架') s+=`<button class="btn btn-sm" onclick="GoodsPage._on('${g.id}')">重新上架</button>`;
+    if(g.status==='已预订') s+=`<button class="btn btn-sm btn-line" onclick="GoodsPage._cancelReserve('${g.id}')">取消预订</button>`;
     s+=`</div></div>`; return s;
   }
   function _want(id){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('给卖家留言',v=>{ const r=S.Goods.want(id,me().id,v||''); if(r.ok){ U.toastSuccess('已发送预订申请，等待卖家确认'); Router.go('/goods/'+id); } else U.toastError(r.msg); }); }
@@ -169,6 +172,11 @@ window.GoodsPage = (function(){
       buttons:[{text:'取消',cls:'btn-line'},{text:'保存',handler:()=>{ const p=Number(document.getElementById('ed_price').value); if(!(p>0)){ U.toast('价格需大于0'); return false; } S.Goods.update(id,{price:p, origin:Number(document.getElementById('ed_origin').value)||0}); U.toastSuccess('已保存'); Router.go('/goods/'+id); }}] }); }
   function _acceptWant(wid){ U.confirm('确认接受该预订？其他想要将自动拒绝',()=>{ const r=S.Goods.acceptWant(wid,me()?me().id:null); if(r.ok){ U.toastSuccess('已接受预订'); } else U.toastError(r.msg||'操作失败'); Router.go('/goods/'+Store.find('goodsWants',wid).goodsId); }); }
   function _rejectWant(wid){ const w=Store.find('goodsWants',wid); const r=S.Goods.rejectWant(wid,me()?me().id:null); if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; } U.toastSuccess('已拒绝'); if(w) Router.go('/goods/'+w.goodsId); }
+  function _cancelReserve(gid){ U.confirm('确认取消该预订？物品将重新上架',()=>{
+    const r=S.Goods.cancelReservation(gid, me()?me().id:null);
+    if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+    U.toastSuccess('已取消预订'); Router.go('/goods/'+gid);
+  }); }
 
   /* 地图定位占位：地图 SDK 需后端配置 key，当前手动输入楼栋级地址兜底 */
   function _pickLoc(){
@@ -188,5 +196,5 @@ window.GoodsPage = (function(){
     });
   }
 
-  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _pickLoc, _applyPrice, _clearPrice };
+  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _pickLoc, _applyPrice, _clearPrice };
 })();

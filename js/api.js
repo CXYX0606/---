@@ -333,6 +333,13 @@ window.API = (function () {
     if(key) headers.apikey = key;
     return headers;
   }
+  /* 后端 PATCH/DELETE 只按 id 定位单条记录，且会把 id 直接当 uuid 比较：
+   * 这里剥掉 PostgREST 风格的 "eq." 前缀，避免后端 500（本地调用统一写 {id:'eq.'+cloudId}）。 */
+  function writeFilters(filters){
+    var out = Object.assign({}, filters||{});
+    if(typeof out.id==='string'){ out.id = out.id.replace(/^eq\./, ''); }
+    return out;
+  }
   /* 写接口响应统一解包：后端 ok(data) → {data:{...}}；兼容 PostgREST 风格 [{...}] */
   function unwrapEntity(input){
     var value = input;
@@ -346,7 +353,8 @@ window.API = (function () {
   /* 写请求统一入口：每次重建 headers（配合 401 刷新重放），统一解包 data 信封 */
   async function restWrite(table, method, query, body, errMsg){
     var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
-    var url = c.restBase.replace(/\/+$/,'')+'/'+table + (query ? ('?'+toQuery(query)) : '');
+    var q = writeFilters(query);
+    var url = c.restBase.replace(/\/+$/,'')+'/'+table + (Object.keys(q).length ? ('?'+toQuery(q)) : '');
     var res = await withAuthRetry(function(){
       return fetchWithRetry(url, {
         method: method,
@@ -367,7 +375,7 @@ window.API = (function () {
   }
   async function restDelete(table, filters){
     var c=cfg(); if(!c.restBase) throw apiError('DEGRADED','未配置后端',0);
-    var url = c.restBase.replace(/\/+$/,'')+'/'+table+'?'+toQuery(Object.assign({},filters||{}));
+    var url = c.restBase.replace(/\/+$/,'')+'/'+table+'?'+toQuery(writeFilters(filters));
     var res = await withAuthRetry(function(){
       return fetchWithRetry(url, { method:'DELETE', headers:restHeaders() });
     }, {});
@@ -378,22 +386,7 @@ window.API = (function () {
   /* 是否在线模式（后端基址生效且会话未降级） */
   function isOnline(){ var c=cfg(); return !!(c.apiBase && c.restBase && window.Sess && Sess.mode!=='degraded'); }
 
-  /* ============ 多设备会话管理 ============ */
-  /* 拉取当前用户的活跃会话列表（多设备登录记录）
-   * TODO(txc-backend): 后端暂未提供 /api/sessions 查询路由，接口补齐后本方法即可生效。 */
-  function sessions(){
-    return rest('sessions', {
-      select:'id,user_id,expires_at,revoked,ip,user_agent,created_at,last_used_at',
-      filters:{ revoked:'eq.false' },
-      order:'created_at.desc', noCache:true
-    });
-  }
-  /* 吊销会话：sessionId 省略则吊销该用户全部其他会话（踢出其他设备）
-   * TODO(txc-backend): sessionService 已实现吊销逻辑，但尚未暴露 /api/sessions 路由，暂返回明确错误。 */
-  function revokeSession(sessionId){
-    if(!window.Sess || !Sess.user) throw apiError('UNAUTHORIZED','请先登录',401);
-    return Promise.reject(apiError('NOT_IMPLEMENTED','设备管理接口尚未接入后端',0));
-  }
+  /* ============ 会话校验（登录态被吊销检测） ============ */
   /* 检查当前 session 是否已被吊销（被其他设备踢出），返回 true 表示已被踢出 */
   async function checkSessionRevoked(){
     if(!window.Sess || !Sess.sessionId) return false;
@@ -564,6 +557,11 @@ window.API = (function () {
     return request({ path: '/api/users/me/profile', method: 'PATCH', body: patch });
   }
 
+  /* 闲置预订取消：卖家/买家都可操作，服务端把商品放回「在售」并关闭预订记录 */
+  function cancelGoodsReservation(goodsId) {
+    return request({ path: '/api/goods/' + encodeURIComponent(goodsId) + '/cancel-reservation', method: 'POST', body: {} });
+  }
+
   return {
     request: request,
     rest: rest,
@@ -609,8 +607,7 @@ window.API = (function () {
     health: health,
     publicProfiles: publicProfiles,
     me: me,
-    sessions: sessions,
-    revokeSession: revokeSession,
+    cancelGoodsReservation: cancelGoodsReservation,
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,

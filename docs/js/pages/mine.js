@@ -1,4 +1,4 @@
-/* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 交易流水 / 通知 / 搜索 */
+﻿/* pages/mine.js —— 我的 / 个人主页 / 资料 / 实名 / 关注粉丝 / 点赞讨论收藏 / 委托闲置 / 交易流水 / 通知 / 搜索 */
 window.MinePage = (function(){
   const me = ()=>S.Auth.current();
   /* 实名口径统一：verified 优先作为「已认证」唯一判定，real_name_status 仅展示细分状态 */
@@ -63,7 +63,6 @@ window.MinePage = (function(){
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${isVerified(u)?'已认证':'未认证'} ›</span></div>
-            <div class="row between setting-line" onclick="Router.go('/mine/devices')"><span>设备管理</span><span class="muted">多端登录 ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="MinePage._reset()"><span>清空演示数据并恢复种子</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/about')"><span>关于与帮助</span><span class="muted">›</span></div>
@@ -338,71 +337,6 @@ window.MinePage = (function(){
     </div>`;
   }
 
-  /* ============ 设备管理（多设备会话） ============ */
-  function deviceName(ua){
-    if(!ua) return '未知设备';
-    if(/iPhone|iPad|iPod/i.test(ua)) return '📱 '+(/iPad/i.test(ua)?'iPad':'iPhone');
-    if(/Android/i.test(ua)) return '📱 Android 手机';
-    if(/Mac/i.test(ua)) return '💻 Mac';
-    if(/Windows/i.test(ua)) return '💻 Windows 电脑';
-    if(/Linux/i.test(ua)) return '💻 Linux 设备';
-    return '🖥️ '+ua.slice(0,24);
-  }
-  function devices(){
-    const u=me(); if(!u) return AuthPage.login();
-    const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
-    let list = window._devicesCache || null;
-    /* 无缓存：触发异步拉取，返回加载态 */
-    if(!list && online && window.API){
-      API.sessions().then(function(rows){
-        window._devicesCache = Array.isArray(rows)?rows:[];
-        if(location.hash.indexOf('#/mine/devices')===0) Router.render();
-      }).catch(function(e){ window._devicesCache = { error:(e&&e.message)||'拉取失败' }; if(location.hash.indexOf('#/mine/devices')===0) Router.render(); });
-      return `${Components.navbar('设备管理',{back:true})}<div class="page"><div class="card card-pad" style="text-align:center;padding:30px"><div class="muted">正在加载登录设备列表…</div></div></div>`;
-    }
-    const currentUa = navigator.userAgent;
-    const fmt = (ts)=> ts?U.fmtTime(ts):'-';
-    let rows = (list && Array.isArray(list))?list:[];
-    const otherCount = rows.filter(s=>s.userAgent!==currentUa).length;
-    return `${Components.navbar('设备管理',{back:true})}<div class="page">
-      <div class="card card-pad">
-        <b>已登录设备（${rows.length}）</b>
-        <p class="muted" style="font-size:11px;margin:4px 0 8px">同一账号在其他设备登录会显示在此，可远程踢出以保障账号安全。</p>
-        ${!online?'<div class="muted mt8">演示版使用本地数据；接入后端后可查看同一账号在多台设备的登录记录并远程踢出。</div>':''}
-        ${list&&list.error?`<div class="muted mt8" style="color:var(--danger)">拉取失败：${U.esc(list.error)}</div>`:''}
-        ${rows.length?rows.map(function(s){
-          const isCurrent = s.userAgent===currentUa;
-          return `<div class="mt8" style="padding:8px 0;border-bottom:1px solid var(--border)">
-            <div class="between"><b>${deviceName(s.userAgent)}${isCurrent?' <span class="ph-badge">本机</span>':''}</b>${isCurrent?'':`<button class="btn btn-line btn-sm" onclick="MinePage._revokeDevice('${s.id}')">踢出</button>`}</div>
-            <div class="muted" style="font-size:11px;margin-top:4px">IP：${U.esc(s.ip||'-')} · 登录：${fmt(s.createdAt)} · 最近活跃：${fmt(s.lastUsedAt||s.createdAt)}</div>
-            <div class="muted" style="font-size:11px">会话过期：${fmt(s.expiresAt)}</div>
-          </div>`;
-        }).join(''):'<div class="muted mt8">暂无设备登录记录</div>'}
-      </div>
-      ${otherCount>1?`<button class="btn btn-block btn-line mt8" onclick="MinePage._revokeDevice('all')">踢出所有其他设备（${otherCount}）</button>`:''}
-      <p class="muted" style="text-align:center;font-size:11px;padding:8px 0">踢出后该设备需重新登录。本机不会被踢出。</p>
-    </div>`;
-  }
-  function _revokeDevice(sessionId){
-    if(sessionId==='all'){
-      U.confirm('确认踢出所有其他设备？它们将需要重新登录。', function(){
-        const rows = (Array.isArray(window._devicesCache)?window._devicesCache:[]).filter(s=>s.userAgent!==navigator.userAgent);
-        if(!rows.length){ U.toast('没有其他设备可踢出'); return; }
-        Promise.all(rows.map(s=>API.revokeSession(s.id))).then(function(){
-          U.toastSuccess('已踢出 '+rows.length+' 台设备');
-          window._devicesCache = null; Router.render();
-        }).catch(function(e){ U.toastError((e&&e.message)||'操作失败'); });
-      });
-      return;
-    }
-    U.confirm('确认踢出该设备？它将需要重新登录。', function(){
-      API.revokeSession(sessionId).then(function(){
-        U.toastSuccess('已踢出该设备');
-        window._devicesCache = null; Router.render();
-      }).catch(function(e){ U.toastError((e&&e.message)||'操作失败'); });
-    });
-  }
-
-  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit, devices,
-    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType, _revokeDevice };
+  return { mine, profile, password, verify, user, follows, fans, likes, discuss, collect, myCommission, myGoods, wallet, notifications, search, about, credit,
+    _switch, _logout, _reset, _admin, _saveProfile, _savePassword, _submitRealName, _follow, _readAll, _openNotif, _setSearchType };
 })();

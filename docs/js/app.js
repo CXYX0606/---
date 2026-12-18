@@ -168,7 +168,6 @@
   Router.on('/mine/goods/:tab', requireLogin(MinePage.myGoods));
   Router.on('/mine/wallet', requireLogin(MinePage.wallet));
   Router.on('/mine/credit', requireLogin(MinePage.credit));
-  Router.on('/mine/devices', requireLogin(MinePage.devices));
   Router.on('/mine/about', requireLogin(MinePage.about));
 
   // 他人主页、通知、搜索

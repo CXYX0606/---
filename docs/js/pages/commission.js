@@ -65,12 +65,18 @@ window.CommPage = (function(){
         <div class="field"><label>期望价格（¥）</label><input id="m_price" type="number" placeholder="大于0，如 10"></div>
         <div class="field"><label>截止时间</label><input id="m_deadline" type="datetime-local"></div>
         <div class="field"><label>地点 / 联系方式</label><input id="m_loc" placeholder="如 菜鸟驿站A区 / 电话微信"></div>
+        <div class="field"><label>图片（选填，最多 3 张）</label><div id="m_imgs" class="img-row">${_imgsHtml()}</div><button class="btn btn-line btn-sm" onclick="CommPage._addImg()">＋ 添加图片</button></div>
         <div class="field"><label class="row between"><span>允许议价</span><span class="switch"><input type="checkbox" id="m_barg"><span class="sl"></span></span></label></div>
         <button class="btn btn-block" onclick="CommPage._submit()">发布</button>
         <p class="muted mt8">说明：演示模拟交易，不涉及真实支付。</p>
       </div>
     </div>`;
   }
+  let _imgs=[];
+  function _imgsHtml(){ return _imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev"><span class="img-del" onclick="CommPage._rmImg(${i})">×</span></span>`).join(''); }
+  function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
+  function _renderImgs(){ const w=document.getElementById('m_imgs'); if(!w) return; w.innerHTML=_imgsHtml(); }
+  function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }
   function _submit(){
     const u=me(); const title=document.getElementById('m_title').value.trim();
     const desc=document.getElementById('m_desc').value.trim();
@@ -83,9 +89,9 @@ window.CommPage = (function(){
     if(err){ U.toastError(err); return; }
     const deadline=new Date(dl).getTime();
     if(deadline<Date.now()){ U.toastError('截止时间需晚于当前时间'); return; }
-    const r=S.Comm.create({publisherId:u.id,title,desc,category,price,deadline,location,bargainable});
+    const r=S.Comm.create({publisherId:u.id,title,desc,category,price,deadline,location,bargainable,images:_imgs.slice()});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
-    U.toastSuccess('发布成功'); Router.go('/commission');
+    _imgs=[]; U.toastSuccess('发布成功'); Router.go('/commission');
   }
 
   function detail(ctx){
@@ -171,5 +177,5 @@ window.CommPage = (function(){
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
-  return { list, newComm, detail, _new, _submit, _bid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
+  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
 })();
