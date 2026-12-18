@@ -75,8 +75,8 @@ window.SchedulePage = (function(){
         <div class="field mt8"><label>课程名称</label><input id="sc_name" placeholder="如 高等数学"></div>
         <div class="field"><label>星期</label><select id="sc_weekday">${DAYS.map((d,i)=>`<option value="${i+1}">${d}</option>`).join('')}</select></div>
         <div class="row gap8">
-          <div class="field grow"><label>开始时间</label><input id="sc_start_time" type="time" value="08:00"></div>
-          <div class="field grow"><label>结束时间</label><input id="sc_end_time" type="time" value="09:35"></div>
+          <div class="field grow"><label>开始时间</label><input id="sc_start_time" type="time" value="08:30"></div>
+          <div class="field grow"><label>结束时间</label><input id="sc_end_time" type="time" value="09:55"></div>
         </div>
         <div class="field"><label>上课地点（教学楼区域）</label>${Campus.areaSelectHtml('sc_area','','请选择区域')}</div>
         <div class="field"><label>教室 / 备注</label><input id="sc_detail" placeholder="如 A3-201"></div>

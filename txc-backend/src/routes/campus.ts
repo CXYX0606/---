@@ -6,7 +6,7 @@
 // DELETE /api/campus/schedule/courses/:id 删除课程
 // POST /api/campus/schedule/import    CSV / ICS / PDF 导入
 // GET  /api/campus/recommendations    顺路推荐（委托列表顶部推荐区）
-// 管理员可用 ?now=2026-12-14T09:30:00+08:00 注入时间，便于端到端自测。
+// 管理员可用 ?now=2026-12-14T09:50:00+08:00 注入时间，便于端到端自测。
 
 import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireUser } from "../middlewares/auth.js";
