@@ -505,6 +505,8 @@ window.S = (function(){
       if(!isFinite(price) || !(price>0) || price>10000) return {ok:false,msg:'委托金额需为 0–10000 之间的正数'};
       const c={ id:U.uid('m'), publisherId:data.publisherId, title:data.title, desc:data.desc, category:data.category,
         price:price, deadline:data.deadline, location:data.location, bargainable:!!data.bargainable,
+        pickupArea:data.pickupArea||'', pickupDetail:data.pickupDetail||'',
+        dropoffArea:data.dropoffArea||'', dropoffDetail:data.dropoffDetail||'', urgent:!!data.urgent,
         status:'待接单', acceptedBy:null, orderNo:genOrderNo('CM'), frozen:false, frozenAmount:0,
         images:data.images||[], timeline:[{status:'待接单',ts:now()}],
         collectCount:0, collectors:[], createdAt:now(), updatedAt:now() };
@@ -513,6 +515,7 @@ window.S = (function(){
       if(window.API && API.isOnline()){
         API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
           price:price, deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单',
+          pickupArea:c.pickupArea, pickupDetail:c.pickupDetail, dropoffArea:c.dropoffArea, dropoffDetail:c.dropoffDetail, urgent:c.urgent,
           images:c.images||[] })
           .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
           .catch(e=>toastSyncError('Comm.create', e, '发布', '委托已发布，但仅保存在本机'));
@@ -568,6 +571,31 @@ window.S = (function(){
         API.withdrawBid(b.cloudId).catch(e=>toastSyncError('Comm.withdrawBid', e, '取消接单申请', '已在本机撤回，但云端尚未同步'));
       }
       return {ok:true};
+    },
+    /* 急单一键接单：必须联网，由服务端原子抢占；成功后把云端结果写回本地缓存 */
+    async grab(commId, userId){
+      const cw=canWrite(userId,true); if(!cw.ok) return cw;
+      const cp=checkPublish(userId); if(!cp.ok) return cp;
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      if(!c.urgent) return {ok:false,msg:'该委托不是急单，请走接单申请流程'};
+      if(c.publisherId===userId) return {ok:false,msg:'不能接自己发布的委托'};
+      if(c.status!=='待接单') return {ok:false,msg:'该订单已被接走或不可接单'};
+      if(!(window.API && API.isOnline())) return {ok:false,msg:'急单抢单需要联网，请检查网络后重试'};
+      if(!c.cloudId) return {ok:false,msg:'该急单尚未同步到云端，请稍后刷新重试'};
+      try{
+        const remote=await API.grabCommission(c.cloudId);
+        const patch={ acceptedBy:remote.acceptedBy||userId, status:remote.status||'已接单', updatedAt:Date.now() };
+        const tl=Array.isArray(remote.timeline)&&remote.timeline.length?remote.timeline:(c.timeline||[]).concat([{status:'已接单',ts:Date.now()}]);
+        patch.timeline=tl;
+        if(c.frozenAmount==null){ patch.frozenAmount=Number(c.price)||0; }
+        Store.update('commissions',c.id,patch); Store.save();
+        return {ok:true,remote};
+      }catch(e){
+        const msg = e && (e.code==='INVALID_STATE' || e.status===409) ? (e.message||'手慢了，该急单已被其他同学接走')
+          : (e && e.code==='NOT_VERIFIED' ? '接单前请先完成实名认证'
+          : (e && e.message ? e.message : '抢单失败，请稍后重试'));
+        return {ok:false,msg};
+      }
     },
     acceptBid(commId, bidId, actorId){
       const c=Store.find('commissions',commId), b=Store.find('bids',bidId); if(!c||!b) return {ok:false,msg:'数据不存在'};

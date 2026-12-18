@@ -211,12 +211,16 @@ window.Components = (function(){
   function commItem(c){ const u=S.User.get(c.publisherId);
     const emoji={'代取快递':'📦','代买代购':'🍱','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'📝'}[c.category]||'📌';
     const img=(c.images&&c.images[0])||'';
+    const urgent=!!c.urgent && c.status==='待接单';
+    const route = (c.pickupArea||c.dropoffArea)
+      ? `取 ${U.esc(Campus.shortArea(c.pickupArea))} → 送 ${U.esc(Campus.shortArea(c.dropoffArea))}`
+      : U.esc(c.location||'');
     return `<div class="card comm-card" onclick="Router.go('/commission/${c.id}')">
       <div class="comm-thumb">${img?`<img src="${U.safeImg(img)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`:emoji}</div>
       <div class="comm-body">
-        <div class="between"><b class="ellipsis">${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
+        <div class="between"><b class="ellipsis">${urgent?'<span class="tag tag-red">急单</span>':''}${U.esc(c.title)}</b>${U.statusTag(c.status)}</div>
         <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?(u.nickname||u.name):'未知')}</div>
-        <div class="muted">${U.fmtDeadline(c.deadline)} · ${U.esc(c.location||'')}</div>
+        <div class="muted">${urgent?`<span class="js-cd" data-dl="${c.deadline||0}">${Campus.fmtCountdown(c.deadline)}</span> · `:''}${route}</div>
         <div class="comm-price">${U.money(c.price)}</div>
       </div>
     </div>`; }
@@ -250,9 +254,9 @@ window.Components = (function(){
   function empty(icon, text){ return `<div class="empty"><span class="ic">${icon||'📭'}</span>${U.esc(text||'暂无数据')}</div>`; }
   function loadingState(text){ return `<div class="loading"><div class="spinner"></div><div class="muted" style="margin-top:8px">${U.esc(text||'加载中…')}</div></div>`; }
 
-  // 渲染后钩子：注入 AI 悬浮入口
+  // 渲染后钩子：停用 AI 悬浮入口；启动急单倒计时
   function afterRender(ctx){
-    /* AI 入口已集成到 navbar logo，无需独立悬浮按钮 */
+    try{ if(window.Campus) Campus.ensureCountdown(); }catch(e){}
   }
 
   return { navbar, topRight, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,

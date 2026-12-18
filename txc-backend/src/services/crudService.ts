@@ -9,6 +9,7 @@ import { CurrentUser } from "../middlewares/jwt.js";
 import { ApiError } from "../utils/response.js";
 import { notifyUser } from "./notifyService.js";
 import { releaseExpiredReservations } from "./reservationService.js";
+import { isCampusArea } from "../config/campusAreas.js";
 
 // 允许通过 CRUD 通道访问的表白名单
 export const CRUD_TABLES = new Set([
@@ -326,12 +327,28 @@ async function notifyOnUpdate(
   }
 }
 
+// 委托区域编码必须来自校园区域配置（允许空值兼容历史数据）
+function assertCommissionAreas(body: Record<string, unknown>): void {
+  const checks: Array<[string, string]> = [
+    ["pickupArea", "取件区域"],
+    ["dropoffArea", "送达区域"],
+  ];
+  for (const [key, label] of checks) {
+    const value = body[key];
+    if (value === undefined || value === null || value === "") continue;
+    if (!isCampusArea(String(value))) {
+      throw new ApiError("VALIDATION_ERROR", `${label}不在校园区域配置内`, 400);
+    }
+  }
+}
+
 // POST 创建
 export async function crudCreate(table: string, body: Record<string, unknown>, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   assertProfilesWritable(table, "create");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
   if (ADMIN_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可写", 403);
+  if (table === "commissions") assertCommissionAreas(body);
 
   const dbBody = toSnakeCase(body);
 
@@ -362,6 +379,7 @@ export async function crudUpdate(table: string, id: string, patch: Record<string
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   assertProfilesWritable(table, "update");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
+  if (table === "commissions") assertCommissionAreas(patch);
 
   const dbPatch = toSnakeCase(patch);
 

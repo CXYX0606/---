@@ -38,6 +38,14 @@
       }
       /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
       try{ if(window.Store && Store.syncFromCloud){ await Store.syncFromCloud(); if(window.Router) Router.render(); } }catch(e){ console.warn('[syncFromCloud]', e); }
+      /* 校园区域以服务端配置为准；登录后拉取课表与推荐，保证多设备一致 */
+      try{
+        if(window.Campus){
+          await Campus.refreshAreas();
+          if(window.Sess && Sess.isLogin() && Sess.user) await Campus.ensureSchedule(true);
+          if(window.Router) Router.render();
+        }
+      }catch(e){ console.warn('[campus]', e); }
     }
   }
   function showDegradedBanner(text){
@@ -89,6 +97,10 @@
         _lastSyncAt = nowTs;
         if(window.Store && Store.syncUserData){
           Store.syncUserData(u.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[poll]数据同步失败', e&&e.message); });
+        }
+        /* 课表 / 推荐同样定期刷新，其他设备修改后本机可自动看到 */
+        if(window.Campus && Campus.ensureSchedule){
+          Campus.ensureSchedule(true).then(function(){ if(window.Router) Router.render(); }).catch(function(){});
         }
       }
     };
@@ -168,6 +180,7 @@
   Router.on('/mine/goods/:tab', requireLogin(MinePage.myGoods));
   Router.on('/mine/wallet', requireLogin(MinePage.wallet));
   Router.on('/mine/credit', requireLogin(MinePage.credit));
+  Router.on('/mine/schedule', requireLogin(SchedulePage.schedule));
   Router.on('/mine/about', requireLogin(MinePage.about));
 
   // 他人主页、通知、搜索

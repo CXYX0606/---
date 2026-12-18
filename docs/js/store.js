@@ -632,7 +632,7 @@ window.Store = (function(){
       }
       /* 拉委托（upsert） */
       const comms = await API.rest('commissions', {
-        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,images,created_at,updated_at',
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,images,pickup_area,pickup_detail,dropoff_area,dropoff_detail,urgent,created_at,updated_at',
         order:'created_at.desc', limit:100, noCache:true
       });
       if(Array.isArray(comms)){
@@ -644,6 +644,8 @@ window.Store = (function(){
             const mapped = {
               publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
               price:Number(c.price)||0, deadline:c.deadline||0, location:c.location||'', bargainable:false,
+              pickupArea:c.pickupArea||'', pickupDetail:c.pickupDetail||'',
+              dropoffArea:c.dropoffArea||'', dropoffDetail:c.dropoffDetail||'', urgent:!!c.urgent,
               status:c.status||'待接单', acceptedBy:c.acceptedBy||null, orderNo:c.orderNo||'', frozen:false, frozenAmount:0,
               timeline:[{status:c.status||'待接单',ts:c.createdAt||Date.now()}],
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt
@@ -853,7 +855,7 @@ window.Store = (function(){
     /* 6. my commissions（发布人或接单人=该用户） */
     try{
       var myComms = await API.rest('commissions', {
-        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,images,created_at,updated_at',
+        select:'id,publisher_id,title,description,category,price,deadline,location,order_no,status,accepted_by,images,pickup_area,pickup_detail,dropoff_area,dropoff_detail,urgent,created_at,updated_at',
         filters:{ or:'(publisher_id.eq.'+userId+',accepted_by.eq.'+userId+')' },
         order:'created_at.desc', limit:200, noCache:true
       });
@@ -863,6 +865,8 @@ window.Store = (function(){
           upsertByCloudId('commissions', rc, function(c){
             var mapped = { publisherId:c.publisherId, title:c.title||'', desc:c.desc||'', category:c.category||'',
               price:Number(c.price)||0, deadline:c.deadline||0, location:c.location||'', bargainable:false,
+              pickupArea:c.pickupArea||'', pickupDetail:c.pickupDetail||'',
+              dropoffArea:c.dropoffArea||'', dropoffDetail:c.dropoffDetail||'', urgent:!!c.urgent,
               status:c.status||'待接单', acceptedBy:c.acceptedBy||null, orderNo:c.orderNo||'', frozen:false, frozenAmount:0,
               timeline:[{status:c.status||'待接单',ts:c.createdAt||Date.now()}],
               collectCount:0, collectors:[], createdAt:c.createdAt, updatedAt:c.updatedAt||c.createdAt };

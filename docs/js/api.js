@@ -574,6 +574,33 @@ window.API = (function () {
     return request({ path: '/api/bids/' + encodeURIComponent(bidId) + '/reapply', method: 'POST', body: { quote: quote, note: note || '' } });
   }
 
+  /* ============ 校园区域 / 课表 / 顺路推荐 ============ */
+  function campusAreas() {
+    return request({ path: '/api/campus/areas', auth: false, cache: false });
+  }
+  function campusSchedule() {
+    return request({ path: '/api/campus/schedule', cache: false });
+  }
+  function campusSaveSchedule(patch) {
+    return request({ path: '/api/campus/schedule', method: 'PUT', body: patch || {}, cache: false });
+  }
+  function campusAddCourse(payload) {
+    return request({ path: '/api/campus/schedule/courses', method: 'POST', body: payload || {}, cache: false });
+  }
+  function campusDeleteCourse(courseId) {
+    return request({ path: '/api/campus/schedule/courses/' + encodeURIComponent(courseId), method: 'DELETE', cache: false });
+  }
+  function campusImportSchedule(format, content) {
+    return request({ path: '/api/campus/schedule/import', method: 'POST', body: { format: format, content: content }, cache: false, timeout: 30000 });
+  }
+  function campusRecommendations() {
+    return request({ path: '/api/campus/recommendations', cache: false });
+  }
+  /* 急单一键接单：服务端原子抢占，只有第一个请求能成功 */
+  function grabCommission(commissionId) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(commissionId) + '/grab', method: 'POST', body: {}, cache: false });
+  }
+
   return {
     request: request,
     rest: rest,
@@ -623,6 +650,14 @@ window.API = (function () {
     withdrawWant: withdrawWant,
     withdrawBid: withdrawBid,
     reapplyBid: reapplyBid,
+    campusAreas: campusAreas,
+    campusSchedule: campusSchedule,
+    campusSaveSchedule: campusSaveSchedule,
+    campusAddCourse: campusAddCourse,
+    campusDeleteCourse: campusDeleteCourse,
+    campusImportSchedule: campusImportSchedule,
+    campusRecommendations: campusRecommendations,
+    grabCommission: grabCommission,
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,

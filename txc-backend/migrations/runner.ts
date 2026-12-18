@@ -28,6 +28,7 @@ const ORDER = [
   "013_colleges_sync.sql",
   "014_grant_service_role.sql",
   "015_rls_write_policies.sql",
+  "017_campus_area_schedule.sql",
 ];
 
 interface RunResult {

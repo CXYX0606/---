@@ -185,3 +185,25 @@
 
 /* 通知帖子底色 */
 .post-notice-bg{background:linear-gradient(135deg,#fff,#faf7ff);}
+/* ===== 校园区域 / 急单 / 课表 ===== */
+.area-selects{display:flex;gap:8px;}
+.area-selects select{flex:1;min-width:0;}
+.urgent-zone{background:linear-gradient(135deg,#fff5f5,#ffeaea);border:1px solid #ffd6d6;}
+.urgent-strip{display:flex;gap:10px;overflow-x:auto;margin-top:10px;padding-bottom:4px;scrollbar-width:none;-ms-overflow-style:none;}
+.urgent-strip::-webkit-scrollbar{display:none;}
+.urgent-card{min-width:210px;max-width:240px;background:#fff;border-radius:14px;padding:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px;cursor:pointer;}
+.urgent-card b{font-size:14px;}
+.urgent-card .btn{align-self:flex-start;margin-top:2px;}
+.cd-line{color:var(--danger);font-weight:600;font-size:12px;}
+.js-cd{font-variant-numeric:tabular-nums;}
+.cd-over{color:var(--text-light);font-weight:400;}
+.reco-zone{border-left:4px solid var(--primary);}
+.reco-item{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);cursor:pointer;}
+.reco-item:last-child{border-bottom:none;}
+.sched-modes{display:flex;gap:6px;flex-wrap:wrap;}
+.sched-mode{padding:7px 12px;border-radius:999px;background:#f5f5f7;color:#666;font-size:12px;border:1px solid transparent;}
+.sched-mode.active{background:var(--primary);color:#fff;}
+.sched-day{margin-top:10px;}
+.sched-day-title{font-size:12px;color:var(--primary);font-weight:600;margin-bottom:4px;}
+.sched-course{padding:8px 0;border-bottom:1px dashed var(--border);}
+.sched-course:last-child{border-bottom:none;}

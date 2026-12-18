@@ -4,15 +4,26 @@ window.CommPage = (function(){
 
   function list(ctx){
     const u=me();
+    _ensureCampus();
     const cat=ctx.params.cat||'', status=ctx.params.status||'', kw=ctx.params.kw?decodeURIComponent(ctx.params.kw):'';
     let arr=S.Comm.list({cat,status,kw});
     const pr=_priceRange();
     if(pr){ if(pr.min!=null) arr=arr.filter(c=>Number(c.price)>=pr.min); if(pr.max!=null) arr=arr.filter(c=>Number(c.price)<=pr.max); }
-    const sort=ctx.params.sort||'new';
-    if(sort==='price') arr=U.sortBy(arr,'price','asc'); else if(sort==='hot') arr=U.sortBy(arr,'hot','desc'); else arr=U.sortBy(arr,'created','desc');
+    const sort=ctx.params.sort||'smart';
+    const ref=u?(Campus.homeArea()||''):'';
+    if(sort==='price') arr=_urgentFirst(U.sortBy(arr,'price','asc'));
+    else if(sort==='hot') arr=_urgentFirst(U.sortBy(arr,'hot','desc'));
+    else if(sort==='new') arr=_urgentFirst(U.sortBy(arr,'created','desc'));
+    else arr=_smartSort(arr,ref);
+    const urgentArr=arr.filter(c=>c.urgent&&c.status==='待接单')
+      .sort((a,b)=>(Number(a.deadline)||Number.MAX_SAFE_INTEGER)-(Number(b.deadline)||Number.MAX_SAFE_INTEGER));
     const listHtml = arr.length? Components.paged('commlist', arr, Components.commItem, 6) : Components.empty('📋','暂无委托，发布一个试试');
+    const areaOpts = u ? `<option value="" ${!ref?'selected':''}>我的区域：未设置</option>`+Campus.groups().map(g=>
+      `<optgroup label="${U.esc(g.name)}">`+g.areas.map(a=>`<option value="${a.code}" ${a.code===ref?'selected':''}>${U.esc(a.name)}</option>`).join('')+'</optgroup>').join('') : '';
     return `${Components.navbar('委托',{right:Components.topRight()})}
     <div class="page">
+      ${u?'<div id="cm_reco"></div>':''}
+      ${urgentArr.length?_urgentZone(urgentArr):''}
       ${Components.searchBar('搜索委托…','+ 发布','CommPage._new()')}
       <div class="filter-bar">
         <span class="f ${!cat?'active':''}" onclick="Router.go('/commission')">全部</span>
@@ -27,15 +38,81 @@ window.CommPage = (function(){
         <span class="muted">-</span>
         <input class="price-in" id="cm_max" type="number" placeholder="最高价" value="${pr&&pr.max!=null?pr.max:''}">
         <select class="sort-sel" id="cm_sort" onchange="Router.go('/commission/sort/'+this.value)">
+          <option value="smart" ${sort==='smart'?'selected':''}>智能排序</option>
           <option value="new" ${sort==='new'?'selected':''}>最新</option>
           <option value="price" ${sort==='price'?'selected':''}>价格</option>
         </select>
         <button class="btn btn-sm" onclick="CommPage._applyPrice()">筛选</button>
       </div>
+      ${u?`<div class="filter-row"><select class="sort-sel" id="cm_area" onchange="CommPage._setArea(this.value)" style="flex:1">${areaOpts}</select></div>`:''}
       ${pr?`<div class="muted" style="margin:2px 0 8px">已按价格 ¥${pr.min!=null?pr.min:'不限'} – ¥${pr.max!=null?pr.max:'不限'} 筛选 · <a onclick="CommPage._clearPrice()">清除</a></div>`:''}
-      <div class="muted" style="margin:2px 0 10px">共 ${arr.length} 个委托 · <a onclick="Router.go('/mine/commission')">我的委托</a></div>
+      <div class="muted" style="margin:2px 0 10px">共 ${arr.length} 个委托${ref?' · 已按「'+U.esc(Campus.shortArea(ref))+'」优先':''} · <a onclick="Router.go('/mine/commission')">我的委托</a></div>
       ${listHtml}
     </div>${Components.tabbar('/commission')}`;
+  }
+  /* 急单优先 → 同区域 → 相邻区域 → 跨区域 */
+  function _urgentRank(c){ return (c.urgent && c.status==='待接单')?0:1; }
+  function _urgentFirst(arr){ return arr.slice().sort((a,b)=>_urgentRank(a)-_urgentRank(b)); }
+  function _smartSort(arr,ref){
+    return arr.slice().sort((a,b)=>{
+      const ua=_urgentRank(a), ub=_urgentRank(b);
+      if(ua!==ub) return ua-ub;
+      const da=ref?Campus.distance(a.pickupArea,ref):0;
+      const db=ref?Campus.distance(b.pickupArea,ref):0;
+      if(da!==db) return da-db;
+      if(ua===0){
+        return (Number(a.deadline)||Number.MAX_SAFE_INTEGER)-(Number(b.deadline)||Number.MAX_SAFE_INTEGER);
+      }
+      return (Number(b.createdAt)||0)-(Number(a.createdAt)||0);
+    });
+  }
+  function _urgentZone(arr){
+    return `<div class="card urgent-zone">
+      <div class="between"><b>急单专区</b><span class="muted">截止即止 · 一键直接接单</span></div>
+      <div class="urgent-strip">${arr.map(c=>`<div class="urgent-card" onclick="Router.go('/commission/${c.id}')">
+        <b class="ellipsis">${U.esc(c.title)}</b>
+        <div class="muted">取 ${U.esc(Campus.shortArea(c.pickupArea))} → 送 ${U.esc(Campus.shortArea(c.dropoffArea))}</div>
+        <div class="cd-line">剩余 <span class="js-cd" data-dl="${c.deadline||0}">${Campus.fmtCountdown(c.deadline)}</span> · ${U.money(c.price)}</div>
+        <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();CommPage._grab('${c.id}')">一键接单</button>
+      </div>`).join('')}</div>
+    </div>`;
+  }
+  /* 课表推荐区：服务端计算，多设备一致 */
+  function _recoHtml(){
+    const recs=Campus.recommendations(), dec=Campus.decision();
+    if(!recs.length) return '';
+    const target=dec&&dec.course?dec.course.locationArea:Campus.homeArea();
+    return `<div class="card reco-zone">
+      <div class="between"><b>课表推荐</b><span class="muted">${U.esc(dec&&dec.message?dec.message:'顺路委托')}</span></div>
+      ${recs.map(c=>`<div class="reco-item" onclick="Router.go('/commission/${U.esc(c.id)}')">
+        <div class="grow"><b class="ellipsis">${c.urgent?'<span class="tag tag-red">急单</span>':''}${U.esc(c.title)}</b>
+          <div class="muted">${U.esc(c.reason||'')}${target?' · '+U.esc(Campus.distanceLabel(c.dropoffArea,target)):''}</div></div>
+        <span class="comm-price" style="margin:0">${U.money(c.price)}</span>
+      </div>`).join('')}
+    </div>`;
+  }
+  function _refreshReco(){
+    const el=document.getElementById('cm_reco'); if(!el) return;
+    if(!me()||!window.API||!API.isOnline()||!API.campusRecommendations) return;
+    Campus.refreshRecommendations().then(function(){
+      const now=document.getElementById('cm_reco'); if(now) now.innerHTML=_recoHtml();
+    }).catch(function(){});
+  }
+  let _campusSyncing=false, _campusSynced=false;
+  function _ensureCampus(){
+    if(_campusSyncing||_campusSynced||!window.Campus||!me()) return;
+    if(!window.API||!API.isOnline()){ _campusSynced=true; return; }
+    _campusSyncing=true;
+    Campus.ensureSchedule().catch(function(){}).then(function(){
+      _campusSyncing=false; _campusSynced=true;
+      if(String(Router.current||'').indexOf('/commission')===0) Router.render();
+    });
+  }
+  async function _setArea(code){
+    if(!me()){ U.toast('请先登录'); return; }
+    try{ await Campus.saveSettings({homeArea:code}); U.toastSuccess(code?'已设为我的常用区域':'已取消常用区域'); }
+    catch(e){ U.toastError('保存常用区域失败，请检查网络'); }
+    Router.render();
   }
   /* 价格区间筛选（写入 sessionStorage，重新渲染列表时生效） */
   function _priceRange(){ try{ return U.safeJson(sessionStorage.getItem('cm_price'), null); }catch(e){ return null; } }
@@ -63,15 +140,51 @@ window.CommPage = (function(){
         <div class="field"><label>详细描述</label><textarea id="m_desc" rows="4" placeholder="说清楚要点、时间、要求">${U.esc(prefill)}</textarea></div>
         <div class="field"><label>分类</label><select id="m_cat">${S.Comm.CATS.map(c=>`<option>${c}</option>`).join('')}</select></div>
         <div class="field"><label>期望价格（¥）</label><input id="m_price" type="number" placeholder="大于0，如 10"></div>
-        <div class="field"><label>截止时间</label><input id="m_deadline" type="datetime-local"></div>
-        <div class="field"><label>地点 / 联系方式</label><input id="m_loc" placeholder="如 菜鸟驿站A区 / 电话微信"></div>
+        ${_locFields('m_pickup','取件地点','dorm')}
+        ${_locFields('m_dropoff','送达地点','teach')}
+        <div class="field"><label>截止时间</label>
+          <div class="row gap8" style="flex-wrap:wrap;margin-bottom:8px">
+            <button type="button" class="btn btn-sm btn-line" onclick="CommPage._setDeadline(30)">30 分钟内</button>
+            <button type="button" class="btn btn-sm btn-line" onclick="CommPage._setDeadline('today')">今天</button>
+            <button type="button" class="btn btn-sm btn-line" onclick="CommPage._setDeadline('week')">这周</button>
+          </div>
+          <input id="m_deadline" type="datetime-local">
+        </div>
+        <div class="field"><label class="row between"><span>急单（可被一键直接接单）</span><span class="switch"><input type="checkbox" id="m_urgent"><span class="sl"></span></span></label></div>
+        <div class="field"><label>联系电话 / 备注</label><input id="m_loc" placeholder="如 电话微信 / 取件码"></div>
         <div class="field"><label>图片（选填，最多 3 张）</label><div id="m_imgs" class="img-row">${_imgsHtml()}</div><button class="btn btn-line btn-sm" onclick="CommPage._addImg()">＋ 添加图片</button></div>
         <div class="field"><label class="row between"><span>允许议价</span><span class="switch"><input type="checkbox" id="m_barg"><span class="sl"></span></span></label></div>
         <button class="btn btn-block" onclick="CommPage._submit()">发布</button>
-        <p class="muted mt8">说明：演示模拟交易，不涉及真实支付。</p>
+        <p class="muted mt8">急单不走申请流程，其他同学可一键接单，服务端保证同一时刻只有一人成功。</p>
       </div>
     </div>`;
   }
+  /* 两级区域选择：大区 + 具体地点 */
+  function _locFields(prefix,label,groupId){
+    return `<div class="field"><label>${label}</label>
+      <div class="area-selects">
+        <select id="${prefix}_g" onchange="CommPage._locGroup('${prefix}')">${Campus.groupOptionsHtml(groupId)}</select>
+        <select id="${prefix}">${Campus.areaOptionsHtml(groupId,'','请选择')}</select>
+      </div>
+      <input id="${prefix}_detail" placeholder="楼栋/门牌/具体位置（选填）" style="margin-top:6px">
+    </div>`;
+  }
+  function _locGroup(prefix){
+    const g=document.getElementById(prefix+'_g');
+    const sel=document.getElementById(prefix);
+    if(!g||!sel) return;
+    sel.innerHTML=Campus.areaOptionsHtml(g.value,'','请选择');
+  }
+  function _setDeadline(kind){
+    const now=new Date(); const d=new Date(now);
+    if(kind===30){ d.setTime(now.getTime()+30*60000); const urg=document.getElementById('m_urgent'); if(urg) urg.checked=true; }
+    else if(kind==='today'){ d.setHours(23,59,0,0); }
+    else if(kind==='week'){ const day=d.getDay()||7; d.setDate(d.getDate()+(7-day)); d.setHours(23,59,0,0); }
+    const el=document.getElementById('m_deadline'); if(el) el.value=_localInput(d);
+    U.toastSuccess(kind===30?'已设为 30 分钟后，并标记为急单':(kind==='today'?'已设为今天 23:59':'已设为本周末 23:59'));
+  }
+  function _localInput(d){ const p=n=>String(n).padStart(2,'0');
+    return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()); }
   let _imgs=[];
   function _imgsHtml(){ return _imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev"><span class="img-del" onclick="CommPage._rmImg(${i})">×</span></span>`).join(''); }
   function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
@@ -83,15 +196,24 @@ window.CommPage = (function(){
     const category=document.getElementById('m_cat').value;
     const price=Number(document.getElementById('m_price').value);
     const dl=document.getElementById('m_deadline').value;
-    const location=document.getElementById('m_loc').value.trim();
+    const pickupArea=document.getElementById('m_pickup').value;
+    const pickupDetail=document.getElementById('m_pickup_detail').value.trim();
+    const dropoffArea=document.getElementById('m_dropoff').value;
+    const dropoffDetail=document.getElementById('m_dropoff_detail').value.trim();
+    const urgent=document.getElementById('m_urgent').checked;
+    const contact=document.getElementById('m_loc').value.trim();
     const bargainable=document.getElementById('m_barg').checked;
-    const err=U.validate([{label:'标题',value:title,rules:['required']},{label:'描述',value:desc,rules:['required']},{label:'价格',value:price,rules:['price']},{label:'截止时间',value:dl,rules:['required']},{label:'地点',value:location,rules:['required']}]);
+    const err=U.validate([{label:'标题',value:title,rules:['required']},{label:'描述',value:desc,rules:['required']},{label:'价格',value:price,rules:['price']},{label:'截止时间',value:dl,rules:['required']},{label:'取件地点',value:pickupArea,rules:['required']},{label:'送达地点',value:dropoffArea,rules:['required']}]);
     if(err){ U.toastError(err); return; }
     const deadline=new Date(dl).getTime();
     if(deadline<Date.now()){ U.toastError('截止时间需晚于当前时间'); return; }
-    const r=S.Comm.create({publisherId:u.id,title,desc,category,price,deadline,location,bargainable,images:_imgs.slice()});
+    const location='取件：'+Campus.shortArea(pickupArea)+(pickupDetail?'（'+pickupDetail+'）':'')
+      +' → 送达：'+Campus.shortArea(dropoffArea)+(dropoffDetail?'（'+dropoffDetail+'）':'')
+      +(contact?' · '+contact:'');
+    const r=S.Comm.create({publisherId:u.id,title,desc,category,price,deadline,location,bargainable,images:_imgs.slice(),
+      pickupArea,pickupDetail,dropoffArea,dropoffDetail,urgent});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
-    _imgs=[]; U.toastSuccess('发布成功'); Router.go('/commission');
+    _imgs=[]; U.toastSuccess(urgent?'急单发布成功，等待同学一键接单':'发布成功'); Router.go('/commission');
   }
 
   function detail(ctx){
@@ -105,14 +227,23 @@ window.CommPage = (function(){
     const timeline=c.timeline||[];
     const reviews=Store.all('reviews').filter(r=>r.commissionId===c.id);
     const canReapply = !!(myBid && myBid.status==='未选中');
-    const canBid = c.status==='待接单' && u && !isPub && (!myBid || canReapply) && u.verified;
-    const needVerify = c.status==='待接单' && u && !isPub && (!myBid || canReapply) && !u.verified;
+    const urgentOpen = !!c.urgent && c.status==='待接单';
+    const canBid = !c.urgent && c.status==='待接单' && u && !isPub && (!myBid || canReapply) && u.verified;
+    const canGrab = urgentOpen && u && !isPub && u.verified;
+    const needVerify = (urgentOpen || (!c.urgent && c.status==='待接单')) && u && !isPub && !u.verified
+      && (urgentOpen || !myBid || canReapply);
+    const needLogin = urgentOpen && !u;
+    const routeText = (c.pickupArea||c.dropoffArea)
+      ? `取 ${Campus.shortArea(c.pickupArea)}${c.pickupDetail?'（'+U.esc(c.pickupDetail)+'）':''} → 送 ${Campus.shortArea(c.dropoffArea)}${c.dropoffDetail?'（'+U.esc(c.dropoffDetail)+'）':''}`
+      : U.esc(c.location);
 
     return `${Components.navbar('订单详情',{back:true})}
     <div class="page">
       <div class="card card-pad">
-        <div class="between"><h3 style="margin:0">${U.esc(c.title)}</h3>${U.statusTag(c.status)}</div>
-        <div class="muted mt8">${U.esc(c.category)} · <span style="color:var(--danger);font-weight:600">${U.money(c.price)}</span> · 截止 ${U.fmtDeadline(c.deadline)} · ${U.esc(c.location)}${c.bargainable?' · 可议价':''}</div>
+        <div class="between"><h3 style="margin:0">${c.urgent?'<span class="tag tag-red">急单</span>':''}${U.esc(c.title)}</h3>${U.statusTag(c.status)}</div>
+        <div class="muted mt8">${U.esc(c.category)} · <span style="color:var(--danger);font-weight:600">${U.money(c.price)}</span> · ${urgentOpen?`<span class="js-cd" data-dl="${c.deadline||0}">${Campus.fmtCountdown(c.deadline)}</span>`:U.fmtDeadline(c.deadline)}${c.bargainable?' · 可议价':''}</div>
+        <div class="muted mt8">${routeText}</div>
+        ${c.location&&(c.pickupArea||c.dropoffArea)?`<div class="muted" style="font-size:11px">${U.esc(c.location)}</div>`:''}
         <div class="muted" style="font-size:11px">订单号：${U.esc(c.orderNo||c.id)}</div>
         <div style="margin:10px 0;white-space:pre-wrap">${U.esc(c.desc)}</div>
         ${(c.images||[]).map(s=>`<img src="${U.safeImg(s)}" style="border-radius:10px;margin-bottom:6px" alt="">`).join('')}
@@ -126,6 +257,9 @@ window.CommPage = (function(){
         ${c.accepter?`<b style="display:block;margin-top:10px">接单人</b>${userLine(c.accepter)}`:''}
       </div>
 
+      ${canGrab?`<div class="card card-pad"><b>急单 · 一键接单</b><p class="muted mt8">急单不走申请流程，点击后由服务端原子抢占，只有第一位同学能接到。</p><button class="btn btn-block btn-danger" onclick="CommPage._grab('${c.id}')">立即接单</button></div>`:''}
+      ${needLogin?`<div class="card card-pad"><p>急单支持一键直接接单，请先登录。</p><button class="btn" onclick="Router.go('/login')">去登录</button></div>`:''}
+      ${urgentOpen&&isPub?`<div class="card card-pad"><b>急单进行中</b><p class="muted mt8">已标记急单，其他同学可直接一键接单，无需等待选人。</p></div>`:''}
       ${canBid?`<div class="card card-pad"><b>${canReapply?'重新申请接单':'我要接单'}</b><div class="field mt8"><label>报价（¥）</label><input id="b_quote" type="number" value="${canReapply?myBid.quote:c.price}"></div><div class="field"><label>接单说明</label><textarea id="b_note" rows="2" placeholder="说明你能怎么完成">${canReapply?U.esc(myBid.note||''):''}</textarea></div><button class="btn btn-block" onclick="CommPage._bid('${c.id}')">${canReapply?'重新提交接单申请':'提交接单申请'}</button></div>`:''}
       ${needVerify?`<div class="card card-pad"><p>接单前请先完成实名认证。</p><button class="btn" onclick="Router.go('/mine/verify')">去实名认证</button></div>`:''}
       ${myBid&&!isPub?`<div class="card card-pad">
@@ -166,6 +300,23 @@ window.CommPage = (function(){
     }
     return '';
   }
+  async function _grab(cid){
+    if(!me()){ U.toast('请先登录'); Router.go('/login'); return; }
+    U.confirm('确认一键接单？急单将直接指派给你，无需发布人选人。', async function(){
+      U.loading('抢单中…');
+      const r=await S.Comm.grab(cid, me().id);
+      U.removeLoading();
+      if(r.ok){ U.toastSuccess('接单成功'); }
+      else {
+        U.toastError(r.msg||'抢单失败');
+        if(r.msg&&r.msg.indexOf('接走')>=0){
+          const c=Store.find('commissions',cid);
+          if(c){ Store.update('commissions',c.id,{status:'已接单',updatedAt:Date.now()}); Store.save(); }
+        }
+      }
+      Router.go('/commission/'+cid);
+    });
+  }
   function _bid(id){ const q=Number(document.getElementById('b_quote').value),n=document.getElementById('b_note').value.trim();
     const reapply=!!Store.all('bids').find(b=>b.commissionId===id&&b.userId===me().id&&b.status==='未选中');
     const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess(reapply?'已重新提交接单申请':'已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
@@ -193,5 +344,6 @@ window.CommPage = (function(){
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
-  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
+  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge,
+    _grab, _refreshReco, _setArea, _locGroup, _setDeadline };
 })();
