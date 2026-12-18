@@ -561,6 +561,14 @@ window.API = (function () {
   function cancelGoodsReservation(goodsId) {
     return request({ path: '/api/goods/' + encodeURIComponent(goodsId) + '/cancel-reservation', method: 'POST', body: {} });
   }
+  /* 买家撤回自己尚未被确认的预订申请 */
+  function withdrawWant(wantId) {
+    return request({ path: '/api/wants/' + encodeURIComponent(wantId) + '/withdraw', method: 'POST', body: {} });
+  }
+  /* 接单者撤回自己尚未被选中的接单申请 */
+  function withdrawBid(bidId) {
+    return request({ path: '/api/bids/' + encodeURIComponent(bidId) + '/withdraw', method: 'POST', body: {} });
+  }
 
   return {
     request: request,
@@ -608,6 +616,8 @@ window.API = (function () {
     publicProfiles: publicProfiles,
     me: me,
     cancelGoodsReservation: cancelGoodsReservation,
+    withdrawWant: withdrawWant,
+    withdrawBid: withdrawBid,
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,

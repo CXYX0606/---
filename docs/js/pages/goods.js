@@ -101,6 +101,8 @@ window.GoodsPage = (function(){
     const uid=u?u.id:'';
     const isSeller=g.sellerId===uid; const collected=u?g.collectors.includes(uid):false;
     const wants=S.Goods.wants(g.sellerId).filter(w=>w.goodsId===g.id);
+    /* 买家自己最近一次申请：决定详情页展示「撤回申请 / 取消预订 / 重新申请」中的哪一个 */
+    const myWant=u?Store.all('goodsWants').filter(w=>w.goodsId===g.id&&w.userId===uid).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]:null;
     const canPay = u && !isSeller && (g.status==='在售' || (g.status==='已预订'&&g.buyerId===uid));
     return `${Components.navbar('闲置详情',{back:true})}
     <div class="page">
@@ -118,9 +120,8 @@ window.GoodsPage = (function(){
         <div class="row mt8" onclick="Router.go('/user/${g.sellerId}')">${Components.avatar(g.seller,40)}<div class="grow"><b>${U.esc(g.seller?g.seller.name:'未知')}</b><div class="muted">${U.esc(g.seller?g.seller.class:'')} · 信用 ${g.seller?g.seller.credit:'-'} · ${g.seller&&g.seller.verified?'已认证':'未认证'}</div></div></div>
       </div>
       ${isSeller?sellerBtns(g):''}
-      ${u&&!isSeller&&g.status==='在售'?`<button class="btn btn-block mb8" onclick="GoodsPage._want('${g.id}')">我想要（预订）</button>`:''}
+      ${u&&!isSeller?buyerPanel(g,myWant):''}
       ${canPay?`<button class="btn btn-block btn-line mb8" onclick="GoodsPage._pay('${g.id}')">模拟支付 ${U.money(g.price)}</button>`:''}
-      ${u&&!isSeller&&g.status==='已预订'&&g.buyerId===uid?`<button class="btn btn-block btn-line mb8" onclick="GoodsPage._cancelReserve('${g.id}')">取消预订</button>`:''}
       ${!u&&g.status!=='已售出'&&g.status!=='已下架'?`<button class="btn btn-block btn-line mb8" onclick="Router.go('/login')">登录后预订 / 购买</button>`:''}
       <div class="row between">
         <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="GoodsPage._collect('${g.id}')">${collected?'已收藏':'收藏'} ${g.collectCount||0}</button>
@@ -129,6 +130,25 @@ window.GoodsPage = (function(){
       ${isSeller&&wants.length?`<div class="card card-pad"><b>收到的想要（${wants.length}）</b>${wants.map(w=>{const wu=S.User.get(w.userId)||{name:'用户'};return `<div class="row mt8"><div class="grow">${Components.avatar(wu,32)}<b style="margin-left:6px">${U.esc(wu.name)}</b><div class="muted">${U.esc(w.note||'')}</div></div>${w.status==='待处理'?`<button class="btn btn-sm" onclick="GoodsPage._acceptWant('${w.id}')">接受</button><button class="btn btn-sm btn-line" onclick="GoodsPage._rejectWant('${w.id}')">拒绝</button>`:`<span class="muted">${U.statusTag(w.status)}</span>`}</div>`;}).join('')}</div>`:''}
       <p class="muted" style="text-align:center;font-size:11px">演示模拟交易，不涉及真实支付。</p>
     </div>`;
+  }
+  /* 买家视角：申请中→撤回申请；已接受→取消预订；被关闭→可重新申请 */
+  function buyerPanel(g,myWant){
+    const uid=me()?me().id:''; let s='';
+    if(myWant&&myWant.status==='待处理'){
+      s+=`<div class="card card-pad mb8"><div class="row between"><b>你的预订申请</b>${U.statusTag('待处理')}</div>
+        <div class="muted mt8">已发送给卖家，等待确认；确认前可随时撤回。</div>
+        <button class="btn btn-block btn-line mt8" onclick="GoodsPage._withdrawWant('${myWant.id}')">撤回申请</button></div>`;
+    }
+    if(g.status==='在售'&&(!myWant||myWant.status!=='待处理')){
+      s+=`<button class="btn btn-block mb8" onclick="GoodsPage._want('${g.id}')">${myWant?'重新申请预订':'我想要（预订）'}</button>`;
+    }
+    if(g.status==='已预订'&&g.buyerId===uid){
+      s+=`<button class="btn btn-block btn-line mb8" onclick="GoodsPage._cancelReserve('${g.id}')">取消预订</button>`;
+    }
+    if(g.status==='已预订'&&g.buyerId!==uid){
+      s+=`<div class="card card-pad muted">该物品已被其他同学预订，若超时未支付会自动释放回在售。</div>`;
+    }
+    return s;
   }
   function sellerBtns(g){
     let s=`<div class="card card-pad"><b>卖家操作</b><div class="row gap8 mt8">`;
@@ -177,6 +197,13 @@ window.GoodsPage = (function(){
     if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
     U.toastSuccess('已取消预订'); Router.go('/goods/'+gid);
   }); }
+  /* 买家撤回尚未被卖家确认的预订申请 */
+  function _withdrawWant(wid){ U.confirm('确认撤回这条预订申请？',()=>{
+    const w=Store.find('goodsWants',wid);
+    const r=S.Goods.withdrawWant(wid, me()?me().id:null);
+    if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+    U.toastSuccess('已撤回申请'); if(w) Router.go('/goods/'+w.goodsId);
+  }); }
 
   /* 地图定位占位：地图 SDK 需后端配置 key，当前手动输入楼栋级地址兜底 */
   function _pickLoc(){
@@ -196,5 +223,5 @@ window.GoodsPage = (function(){
     });
   }
 
-  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _pickLoc, _applyPrice, _clearPrice };
+  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _pickLoc, _applyPrice, _clearPrice };
 })();

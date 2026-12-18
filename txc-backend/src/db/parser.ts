@@ -14,7 +14,7 @@ const MAX_LIMIT = 50;
 const ALLOWED_COLUMNS = new Set<string>([
   "id", "author_id", "title", "content", "tags", "images", "college_id", "anonymous", "is_notice",
   "like_count", "collect_count", "comment_count", "status", "created_at", "updated_at",
-  "post_id", "parent_id", "user_id", "target_type", "target_id",
+  "post_id", "goods_id", "parent_id", "user_id", "target_type", "target_id",
   "publisher_id", "accepted_by", "order_no", "category", "price", "deadline", "frozen",
   "seller_id", "buyer_id", "quality", "origin", "location", "contact", "bargainable",
   "commission_id", "quote", "note", "score", "from_user", "to_user", "amount",

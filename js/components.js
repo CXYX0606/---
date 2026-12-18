@@ -3,7 +3,9 @@ window.Components = (function(){
   const me = ()=>S.Auth.current();
 
   function navbar(title, opt){ opt=opt||{};
-    const left = opt.back?`<div class="back" onclick="Router.back()">‹</div>`:`<div class="logo ai-logo" onclick="Components.toggleAI()" title="AI 助手">AI</div>`;
+    /* opt.back 传字符串时直接路由跳转（如 '/mine'），传 true 时沿用浏览器回退 */
+    const backJs = typeof opt.back==='string' ? `Router.go('${opt.back}')` : 'Router.back()';
+    const left = opt.back?`<div class="back" onclick="${backJs}">‹</div>`:`<div class="logo ai-logo" onclick="Components.toggleAI()" title="AI 助手">AI</div>`;
     const right = `<div class="right">${opt.right||''}</div>`;
     return `<div class="navbar">${left}<div class="title">${U.esc(title)}</div>${right}</div>`;
   }

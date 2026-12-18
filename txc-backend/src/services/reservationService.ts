@@ -106,3 +106,50 @@ export async function cancelReservation(goodsId: string, actorId: string): Promi
 
   return toCamelCase(released.rows[0] as Record<string, unknown>);
 }
+
+// 买家撤回自己的预订申请：未被确认前随时可撤；若卖家已接受，则连同商品一起释放回「在售」
+export async function withdrawWant(wantId: string, actorId: string): Promise<Record<string, unknown>> {
+  const current = await query<{
+    id: string;
+    goods_id: string;
+    user_id: string;
+    status: string;
+    title: string;
+    seller_id: string;
+    goods_status: string;
+    buyer_id: string | null;
+  }>(
+    `SELECT w.id, w.goods_id, w.user_id, w.status, g.title, g.seller_id,
+            g.status AS goods_status, g.buyer_id
+     FROM wants w JOIN goods g ON g.id = w.goods_id
+     WHERE w.id = $1`,
+    [wantId],
+  );
+
+  const want = current.rows[0];
+  if (!want) throw new ApiError("NOT_FOUND", "预订申请不存在", 404);
+  if (want.user_id !== actorId) throw new ApiError("FORBIDDEN", "只能撤回自己的预订申请", 403);
+  if (want.status === "已拒绝") throw new ApiError("INVALID_STATE", "该申请已结束，无需撤回", 409);
+
+  const accepted = want.status === "已接受";
+  await withTx(async (client) => {
+    await client.query("UPDATE wants SET status = '已拒绝' WHERE id = $1 AND status = $2", [wantId, want.status]);
+    // 卖家已接受的预订被买家撤回：商品同时回到在售，其他人可以继续预订
+    if (accepted && want.goods_status === "已预订" && want.buyer_id === actorId) {
+      await client.query(
+        "UPDATE goods SET status = '在售', buyer_id = NULL, updated_at = now() WHERE id = $1",
+        [want.goods_id],
+      );
+    }
+  });
+
+  await notifyUser(
+    want.seller_id,
+    "闲置预订",
+    `买家撤回了对《${want.title}》的预订申请`,
+    "goods",
+    want.goods_id,
+  );
+
+  return { wantId: want.id, goodsId: want.goods_id };
+}

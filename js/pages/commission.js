@@ -127,7 +127,11 @@ window.CommPage = (function(){
 
       ${canBid?`<div class="card card-pad"><b>我要接单</b><div class="field mt8"><label>报价（¥）</label><input id="b_quote" type="number" value="${c.price}"></div><div class="field"><label>接单说明</label><textarea id="b_note" rows="2" placeholder="说明你能怎么完成"></textarea></div><button class="btn btn-block" onclick="CommPage._bid('${c.id}')">提交接单申请</button></div>`:''}
       ${needVerify?`<div class="card card-pad"><p>接单前请先完成实名认证。</p><button class="btn" onclick="Router.go('/mine/verify')">去实名认证</button></div>`:''}
-      ${myBid&&!isPub?`<div class="card card-pad">你的接单申请：<b>${U.money(myBid.quote)}</b> · ${U.statusTag(myBid.status)}</div>`:''}
+      ${myBid&&!isPub?`<div class="card card-pad">
+        <div class="row between"><span>你的接单申请：<b>${U.money(myBid.quote)}</b></span>${U.statusTag(myBid.status)}</div>
+        ${myBid.status==='未选中'?'<div class="muted mt8">该申请已结束（你已撤回，或未被选中）。</div>':''}
+        ${myBid.status==='待选'&&c.status==='待接单'?`<button class="btn btn-block btn-line mt8" onclick="CommPage._withdrawBid('${myBid.id}')">取消接单申请</button>`:''}
+      </div>`:''}
       ${isPub&&bids.length?`<div class="card card-pad"><b>收到的接单申请（${bids.length}）</b>${bids.map(b=>{const bu=S.User.get(b.userId)||{name:'用户'};return `<div class="row mt8"><div class="grow">${Components.avatar(bu,32)}<b style="margin-left:6px">${U.esc(bu.name)}</b> <span class="muted">报 ${U.money(b.quote)}</span><div class="muted">${U.esc(b.note)}</div></div>${c.status==='待接单'?`<button class="btn btn-sm" onclick="CommPage._accept('${c.id}','${b.id}')">选定</button>`:`<span class="muted">${b.status}</span>`}</div>`;}).join('')}</div>`:''}
 
       ${(isPub||isAcc)?statusBtns(c,isPub?'pub':'acc'):''}
@@ -169,6 +173,13 @@ window.CommPage = (function(){
     U.toastSuccess('已催单，接单人会收到提醒'); Router.go('/commission/'+cid); }
   function _cancel(cid){ U.confirm('确认取消该订单？已冻结的演示金额将退回',()=>{ const r=S.Comm.changeStatus(cid,'已取消',null,me().id); if(r.ok){ U.toastSuccess('订单已取消'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
+  /* 接单者撤回自己尚未被选中的接单申请 */
+  function _withdrawBid(bidId){ U.confirm('确认取消这条接单申请？',()=>{
+    const b=Store.find('bids',bidId);
+    const r=S.Comm.withdrawBid(bidId, me()?me().id:null);
+    if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+    U.toastSuccess('已取消接单申请'); if(b) Router.go('/commission/'+b.commissionId);
+  }); }
   function _collect(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } const r=S.Comm.collect(cid,me().id); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
   function _report(cid){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } Store.insert('reports',{id:U.uid('rp'),reporterId:me().id,targetType:'commission',targetId:cid,reason:v,status:'待处理',verifyStatus:'待审核',ts:Date.now()}); U.toastSuccess('已举报'); }); }
   let _star=0;
@@ -177,5 +188,5 @@ window.CommPage = (function(){
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
-  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
+  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
 })();

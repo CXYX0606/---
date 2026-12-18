@@ -210,23 +210,23 @@ window.MinePage = (function(){
   function follows(){ const u=me(); return userList('我的关注',u.follows); }
   function fans(){ const u=me(); return userList('我的粉丝',u.fans); }
   function userList(title,ids){ const u=me();
-    return `${Components.navbar(title,{back:true})}<div class="page">
+    return `${Components.navbar(title,{back:'/mine'})}<div class="page">
       ${ids.length?ids.map(id=>{const tu=S.User.get(id); if(!tu) return ''; const followed=u.follows.includes(id); const mutual=followed&&tu.fans.includes(u.id);
         return `<div class="card row"><div class="grow row" onclick="Router.go('/user/${id}')">${Components.avatar(tu,40)}<div class="grow"><b>${U.esc(tu.name)}</b><div class="muted">${U.esc(tu.class)}${mutual?' · 互相关注':''}</div></div></div><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${id}')">${followed?'已关注':'关注'}</button></div>`;}).join(''):Components.empty('👥','暂无数据')}
     </div>`; }
 
   function likes(){ const u=me(); const ids=Store.all('likes').filter(l=>l.userId===u.id&&l.targetType==='post').map(l=>l.targetId);
     const posts=ids.map(id=>Store.find('posts',id)).filter(Boolean);
-    return `${Components.navbar('我的点赞',{back:true})}<div class="page">${posts.length?posts.map(Components.postItem).join(''):Components.empty('❤️','还没有点赞内容')}</div>`; }
+    return `${Components.navbar('我的点赞',{back:'/mine'})}<div class="page">${posts.length?posts.map(Components.postItem).join(''):Components.empty('❤️','还没有点赞内容')}</div>`; }
   function discuss(){ const u=me(); const myc=Store.all('comments').filter(c=>c.authorId===u.id).map(c=>c.postId);
     const ids=new Set([...Store.all('posts').filter(p=>p.authorId===u.id).map(p=>p.id), ...myc]);
     const posts=[...ids].map(id=>Store.find('posts',id)).filter(Boolean).sort((a,b)=>b.createdAt-a.createdAt);
-    return `${Components.navbar('我的讨论',{back:true})}<div class="page">${posts.length?posts.map(Components.postItem).join(''):Components.empty('💬','还没有讨论')}</div>`; }
+    return `${Components.navbar('我的讨论',{back:'/mine'})}<div class="page">${posts.length?posts.map(Components.postItem).join(''):Components.empty('💬','还没有讨论')}</div>`; }
   function collect(){ const u=me(); const cs=S.Collect.list(u.id);
     const posts=cs.filter(c=>c.targetType==='post').map(c=>Store.find('posts',c.targetId)).filter(Boolean);
     const comms=cs.filter(c=>c.targetType==='commission').map(c=>Store.find('commissions',c.targetId)).filter(Boolean);
     const goods=cs.filter(c=>c.targetType==='goods').map(c=>Store.find('goods',c.targetId)).filter(Boolean);
-    return `${Components.navbar('我的收藏',{back:true})}<div class="page">
+    return `${Components.navbar('我的收藏',{back:'/mine'})}<div class="page">
       ${(posts.length+comms.length+goods.length)?'':Components.empty('⭐','还没有收藏')}
       ${posts.length?`<b>帖子</b>${posts.map(Components.postItem).join('')}`:''}
       ${comms.length?`<b class="mt8" style="display:block">委托</b>${comms.map(Components.commItem).join('')}`:''}
@@ -237,7 +237,7 @@ window.MinePage = (function(){
     const pub=S.Comm.list({publisher:u.id}), acc=S.Comm.list({acceptedBy:u.id});
     const col=Store.all('commissions').filter(c=>c.collectors&&c.collectors.includes(u.id));
     const cur = tab==='pub'?pub: tab==='acc'?acc: col;
-    return `${Components.navbar('我的委托',{back:true})}<div class="page">
+    return `${Components.navbar('我的委托',{back:'/mine'})}<div class="page">
       <div class="filter-bar">
         <span class="f ${tab==='pub'?'active':''}" onclick="Router.go('/mine/commission/pub')">我发布的</span>
         <span class="f ${tab==='acc'?'active':''}" onclick="Router.go('/mine/commission/acc')">我接的单</span>
@@ -252,7 +252,7 @@ window.MinePage = (function(){
     const bought=Store.all('goods').filter(g=>g.buyerId===u.id&&g.status==='已售出');
     const col=Store.all('collections').filter(c=>c.userId===u.id&&c.targetType==='goods').map(c=>Store.find('goods',c.targetId)).filter(Boolean);
     const cur = tab==='pub'?pub: tab==='want'?want: tab==='bought'?bought: col;
-    return `${Components.navbar('我的闲置',{back:true})}<div class="page">
+    return `${Components.navbar('我的闲置',{back:'/mine'})}<div class="page">
       <div class="filter-bar">
         <span class="f ${tab==='pub'?'active':''}" onclick="Router.go('/mine/goods/pub')">我发布的</span>
         <span class="f ${tab==='want'?'active':''}" onclick="Router.go('/mine/goods/want')">我想要的</span>
@@ -263,7 +263,7 @@ window.MinePage = (function(){
     </div>`; }
 
   function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);
-    return `${Components.navbar('交易流水',{back:true})}<div class="page">
+    return `${Components.navbar('交易流水',{back:'/mine'})}<div class="page">
       <div class="card card-pad" style="background:linear-gradient(135deg,#7b61ff,#9d8bff);color:#fff">
         <div class="between"><span style="opacity:.85">累计交易</span><span style="opacity:.85;font-size:11px">微信/支付宝线上支付</span></div>
         <div style="font-size:30px;font-weight:700;margin:6px 0">${txs.length} 笔</div>

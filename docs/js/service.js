@@ -537,6 +537,22 @@ window.S = (function(){
       return {ok:true};
     },
     bids(commId){ return T('bids').filter(b=>b.commissionId===commId); },
+    /* 撤回自己的接单申请：仅「待选」且委托仍「待接单」时可撤，不影响其他人的申请
+     * 云端 bids.status 枚举只有 待选/选中/未选中，撤回统一落为「未选中」 */
+    withdrawBid(bidId, actorId){
+      const b=Store.find('bids',bidId); if(!b) return {ok:false,msg:'接单申请不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(b.userId!==actor) return {ok:false,msg:'只能撤回自己的申请'};
+      const c=Store.find('commissions',b.commissionId);
+      if(c&&c.status!=='待接单') return {ok:false,msg:'该订单已进入下一阶段，无法撤回'};
+      if(b.status!=='待选') return {ok:false,msg:'该申请已被处理，无法撤回'};
+      Store.update('bids',bidId,{status:'未选中'});
+      if(window.API&&API.isOnline()&&b.cloudId){
+        API.withdrawBid(b.cloudId).catch(e=>toastSyncError('Comm.withdrawBid', e, '取消接单申请', '已在本机撤回，但云端尚未同步'));
+      }
+      return {ok:true};
+    },
     acceptBid(commId, bidId, actorId){
       const c=Store.find('commissions',commId), b=Store.find('bids',bidId); if(!c||!b) return {ok:false,msg:'数据不存在'};
       const actor=actorId||Store.getSession();
@@ -756,6 +772,19 @@ window.S = (function(){
       return {ok:true};
     },
     wants(sellerId){ return T('goodsWants').filter(w=>{ const g=Store.find('goods',w.goodsId); return g&&g.sellerId===sellerId; }); },
+    /* 买家撤回尚未被确认的预订申请：云端 wants 置为已拒绝，卖家端详情/列表同步消失 */
+    withdrawWant(wantId, actorId){
+      const w=Store.find('goodsWants',wantId); if(!w) return {ok:false,msg:'预订申请不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(w.userId!==actor) return {ok:false,msg:'只能撤回自己的申请'};
+      if(w.status!=='待处理') return {ok:false,msg:'该申请已被处理，无法撤回'};
+      Store.update('goodsWants',wantId,{status:'已拒绝'});
+      if(window.API&&API.isOnline()&&w.cloudId){
+        API.withdrawWant(w.cloudId).catch(e=>toastSyncError('Goods.withdrawWant', e, '撤回申请', '已在本机撤回，但云端尚未同步'));
+      }
+      return {ok:true};
+    },
     acceptWant(wantId, actorId){
       const w=Store.find('goodsWants',wantId); if(!w) return {ok:false,msg:'预订记录不存在'};
       const g=Store.find('goods',w.goodsId); if(!g||g.status!=='在售') return {ok:false,msg:'物品已不可预订'};
