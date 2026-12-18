@@ -8,7 +8,7 @@ import type { FastifyRequest } from "fastify";
 import type { FastifyCorsOptions } from "@fastify/cors";
 import { loadConfig } from "../config/loader.js";
 
-const CORS_METHODS = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"];
+const CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const CORS_ALLOWED_HEADERS = [
   "authorization",
   "apikey",

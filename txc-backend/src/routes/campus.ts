@@ -7,7 +7,7 @@
 // POST /api/campus/schedule/import    CSV / ICS 导入
 // GET  /api/campus/recommendations    顺路推荐（委托列表顶部推荐区）
 
-import { FastifyInstance } from "fastify";
+import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireUser } from "../middlewares/auth.js";
 import { CAMPUS_AREA_CONFIG } from "../config/campusAreas.js";
 import {
@@ -32,13 +32,15 @@ export async function campusRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(200).send(ok(data));
   });
 
-  app.put("/api/campus/schedule", async (req, reply) => {
+  const saveSchedule = async (req: FastifyRequest, reply: FastifyReply) => {
     const user = await requireUser(req);
     const body = readJson(req.body);
     await saveSettings(user.id, body);
     const data = await getScheduleBundle(user.id);
     return reply.code(200).send(ok(data));
-  });
+  };
+  app.put("/api/campus/schedule", saveSchedule);
+  app.patch("/api/campus/schedule", saveSchedule);
 
   app.post("/api/campus/schedule/courses", async (req, reply) => {
     const user = await requireUser(req);

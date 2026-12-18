@@ -582,7 +582,8 @@ window.API = (function () {
     return request({ path: '/api/campus/schedule', cache: false });
   }
   function campusSaveSchedule(patch) {
-    return request({ path: '/api/campus/schedule', method: 'PUT', body: patch || {}, cache: false });
+    /* 用 PATCH 部分更新：与后端 PUT/PATCH 双注册一致，且避开浏览器缓存的旧 PUT 预检结果 */
+    return request({ path: '/api/campus/schedule', method: 'PATCH', body: patch || {}, cache: false });
   }
   function campusAddCourse(payload) {
     return request({ path: '/api/campus/schedule/courses', method: 'POST', body: payload || {}, cache: false });
