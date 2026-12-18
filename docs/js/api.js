@@ -569,6 +569,10 @@ window.API = (function () {
   function withdrawBid(bidId) {
     return request({ path: '/api/bids/' + encodeURIComponent(bidId) + '/withdraw', method: 'POST', body: {} });
   }
+  /* 撤回后重新提交接单申请（服务端复用同一条记录，避开唯一约束） */
+  function reapplyBid(bidId, quote, note) {
+    return request({ path: '/api/bids/' + encodeURIComponent(bidId) + '/reapply', method: 'POST', body: { quote: quote, note: note || '' } });
+  }
 
   return {
     request: request,
@@ -618,6 +622,7 @@ window.API = (function () {
     cancelGoodsReservation: cancelGoodsReservation,
     withdrawWant: withdrawWant,
     withdrawBid: withdrawBid,
+    reapplyBid: reapplyBid,
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,

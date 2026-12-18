@@ -526,7 +526,23 @@ window.S = (function(){
       if(c.status!=='待接单') return {ok:false,msg:'该订单已被接单或不可接单'};
       const q=Number(quote);
       if(!isFinite(q) || !(q>0) || q>c.price*3) return {ok:false,msg:'报价需为大于 0 且不超过发布价 3 倍的数字'};
-      if(T('bids').some(b=>b.commissionId===commId&&b.userId===userId)) return {ok:false,msg:'你已提交过接单申请'};
+      if(T('bids').some(b=>b.commissionId===commId&&b.userId===userId&&b.status!=='未选中')) return {ok:false,msg:'你已提交过接单申请'};
+      /* 撤回/未被选中后重新申请：复用同一条记录，云端 bids 有(commission_id,user_id)唯一约束 */
+      const prev=T('bids').find(b=>b.commissionId===commId&&b.userId===userId&&b.status==='未选中');
+      if(prev){
+        Store.update('bids',prev.id,{quote:q,note:note||'',ts:Date.now(),status:'待选'});
+        notify(c.publisherId,'接单申请',User.get(userId)?.name+' 重新申请接单《'+c.title+'》','commission',commId);
+        if(window.API&&API.isOnline()){
+          const p = prev.cloudId ? API.reapplyBid(prev.cloudId, q, note||'') : null;
+          if(p) p.catch(e=>toastSyncError('Comm.bid.reapply', e, '重新提交接单申请', '已在本机重新提交，但云端尚未同步'));
+          else if(c.cloudId){
+            API.restCreate('bids',{commissionId:c.cloudId,userId,quote:q,note:note||'',status:'待选'})
+              .then(remote=>{ if(remote&&remote.id) Store.update('bids',prev.id,{cloudId:remote.id}); })
+              .catch(e=>toastSyncError('Comm.bid', e, '提交接单申请', '已在本机提交，但云端尚未同步'));
+          }
+        }
+        return {ok:true};
+      }
       const b=Store.insert('bids',{id:U.uid('b'),commissionId:commId,userId,quote:q,note:note||'',ts:Date.now(),status:'待选'});
       notify(c.publisherId,'接单申请',User.get(userId)?.name+' 申请接单《'+c.title+'》','commission',commId);
       if(window.API&&API.isOnline()&&c.cloudId){

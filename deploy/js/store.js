@@ -814,20 +814,24 @@ window.Store = (function(){
         order:'created_at.desc', limit:500, noCache:true
       });
       if(Array.isArray(follows)){
-        follows.forEach(function(rf){
+        /* 后端 select 白名单若裁掉了字段，这里跳过，避免把本地关注关系清空 */
+        var validFollows = follows.filter(function(rf){ return rf && rf.followerId && rf.followeeId; });
+        validFollows.forEach(function(rf){
           ensureUser(rf.followerId); ensureUser(rf.followeeId);
           var exist = all('follows').find(f=>f.cloudId===rf.id || f.id===rf.id);
           var rec = { from:rf.followerId, to:rf.followeeId, ts:rf.createdAt, cloudId:rf.id };
           if(exist) update('follows', exist.id, rec);
           else insert('follows', Object.assign({ id:'cloud_'+rf.id }, rec));
         });
-        /* 重建该用户的 follows/fans 数组 */
-        var u = find('users', userId);
-        if(u){
-          u.follows = all('follows').filter(f=>f.from===userId).map(f=>f.to);
-          u.fans = all('follows').filter(f=>f.to===userId).map(f=>f.from);
+        /* 用本地 follows 表重建相关用户的 follows/fans 数组（自己与他人主页的关注/粉丝数都靠它） */
+        if(validFollows.length){
+          var rows = all('follows');
+          all('users').forEach(function(uu){
+            uu.follows = rows.filter(f=>f.from===uu.id).map(f=>f.to);
+            uu.fans = rows.filter(f=>f.to===uu.id).map(f=>f.from);
+          });
         }
-        synced.follows = follows.length;
+        synced.follows = validFollows.length;
       }
     }catch(e){ console.warn('[syncUserData] follows 失败', e&&e.message); }
 

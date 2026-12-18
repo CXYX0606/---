@@ -104,8 +104,9 @@ window.CommPage = (function(){
     const msgs=S.Comm.messages(c.id);
     const timeline=c.timeline||[];
     const reviews=Store.all('reviews').filter(r=>r.commissionId===c.id);
-    const canBid = c.status==='待接单' && u && !isPub && !myBid && u.verified;
-    const needVerify = c.status==='待接单' && u && !isPub && !myBid && !u.verified;
+    const canReapply = !!(myBid && myBid.status==='未选中');
+    const canBid = c.status==='待接单' && u && !isPub && (!myBid || canReapply) && u.verified;
+    const needVerify = c.status==='待接单' && u && !isPub && (!myBid || canReapply) && !u.verified;
 
     return `${Components.navbar('订单详情',{back:true})}
     <div class="page">
@@ -125,12 +126,13 @@ window.CommPage = (function(){
         ${c.accepter?`<b style="display:block;margin-top:10px">接单人</b>${userLine(c.accepter)}`:''}
       </div>
 
-      ${canBid?`<div class="card card-pad"><b>我要接单</b><div class="field mt8"><label>报价（¥）</label><input id="b_quote" type="number" value="${c.price}"></div><div class="field"><label>接单说明</label><textarea id="b_note" rows="2" placeholder="说明你能怎么完成"></textarea></div><button class="btn btn-block" onclick="CommPage._bid('${c.id}')">提交接单申请</button></div>`:''}
+      ${canBid?`<div class="card card-pad"><b>${canReapply?'重新申请接单':'我要接单'}</b><div class="field mt8"><label>报价（¥）</label><input id="b_quote" type="number" value="${canReapply?myBid.quote:c.price}"></div><div class="field"><label>接单说明</label><textarea id="b_note" rows="2" placeholder="说明你能怎么完成">${canReapply?U.esc(myBid.note||''):''}</textarea></div><button class="btn btn-block" onclick="CommPage._bid('${c.id}')">${canReapply?'重新提交接单申请':'提交接单申请'}</button></div>`:''}
       ${needVerify?`<div class="card card-pad"><p>接单前请先完成实名认证。</p><button class="btn" onclick="Router.go('/mine/verify')">去实名认证</button></div>`:''}
       ${myBid&&!isPub?`<div class="card card-pad">
         <div class="row between"><span>你的接单申请：<b>${U.money(myBid.quote)}</b></span>${U.statusTag(myBid.status)}</div>
-        ${myBid.status==='未选中'?'<div class="muted mt8">该申请已结束（你已撤回，或未被选中）。</div>':''}
+        ${myBid.status==='未选中'?`<div class="muted mt8">该申请已撤回或未被选中${c.status==='待接单'?'，可重新申请。':'。'}</div>`:''}
         ${myBid.status==='待选'&&c.status==='待接单'?`<button class="btn btn-block btn-line mt8" onclick="CommPage._withdrawBid('${myBid.id}')">取消接单申请</button>`:''}
+        ${canReapply&&c.status==='待接单'?`<button class="btn btn-block mt8" onclick="CommPage._focusBid()">重新申请</button>`:''}
       </div>`:''}
       ${isPub&&bids.length?`<div class="card card-pad"><b>收到的接单申请（${bids.length}）</b>${bids.map(b=>{const bu=S.User.get(b.userId)||{name:'用户'};return `<div class="row mt8"><div class="grow">${Components.avatar(bu,32)}<b style="margin-left:6px">${U.esc(bu.name)}</b> <span class="muted">报 ${U.money(b.quote)}</span><div class="muted">${U.esc(b.note)}</div></div>${c.status==='待接单'?`<button class="btn btn-sm" onclick="CommPage._accept('${c.id}','${b.id}')">选定</button>`:`<span class="muted">${b.status}</span>`}</div>`;}).join('')}</div>`:''}
 
@@ -165,7 +167,10 @@ window.CommPage = (function(){
     return '';
   }
   function _bid(id){ const q=Number(document.getElementById('b_quote').value),n=document.getElementById('b_note').value.trim();
-    const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess('已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
+    const reapply=!!Store.all('bids').find(b=>b.commissionId===id&&b.userId===me().id&&b.status==='未选中');
+    const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess(reapply?'已重新提交接单申请':'已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
+  /* 「重新申请」入口：定位到上方的接单申请表单 */
+  function _focusBid(){ const el=document.getElementById('b_quote'); if(el){ if(el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'center'}); el.focus(); } }
   function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后将冻结对应金额',()=>{ const r=S.Comm.acceptBid(cid,bid,me()?me().id:null); if(r.ok){ U.toastSuccess('已选定接单人'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _st(cid,st){ U.confirm('确认将订单状态更新为「'+st+'」？',()=>{ const r=S.Comm.changeStatus(cid,st,null,me().id); if(r.ok){ U.toastSuccess('状态已更新'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _urge(cid){ const c=S.Comm.get(cid); if(!c||!c.acceptedBy){ U.toastError('暂无接单人'); return; }
@@ -188,5 +193,5 @@ window.CommPage = (function(){
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
-  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
+  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge };
 })();

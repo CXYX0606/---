@@ -16,8 +16,9 @@ const ALLOWED_COLUMNS = new Set<string>([
   "like_count", "collect_count", "comment_count", "status", "created_at", "updated_at",
   "post_id", "goods_id", "parent_id", "user_id", "target_type", "target_id",
   "publisher_id", "accepted_by", "order_no", "category", "price", "deadline", "frozen",
-  "seller_id", "buyer_id", "quality", "origin", "location", "contact", "bargainable",
-  "commission_id", "quote", "note", "score", "from_user", "to_user", "amount",
+  "seller_id", "buyer_id", "quality", "origin", "location", "contact", "bargainable", "sold_at",
+  "commission_id", "quote", "note", "score", "from_user", "to_user", "amount", "balance_after",
+  "follower_id", "followee_id",
   "reporter_id", "reason", "handled_by", "handled_at", "verify_status",
   "sid", "name", "phone", "class_name", "verified", "role", "banned", "credit", "bio",
   "avatar_url", "nickname", "real_name_status", "college", "balance", "frozen_amount",
@@ -115,6 +116,23 @@ export function parseQueryParams(params: Record<string, unknown>): ParsedQuery {
     if (key === "page") {
       const page = Math.max(1, parseInt(value, 10) || 1);
       result.offset = (page - 1) * result.limit;
+      continue;
+    }
+
+    // 或查询：?or=(col.eq.v,col.eq.v)，用于「我关注的或关注我的」这类双向条件
+    if (key === "or") {
+      const inner = /^\((.+)\)$/.exec(value.trim());
+      if (!inner) continue;
+      const clauses: string[] = [];
+      for (const part of inner[1].split(",").map((s) => s.trim()).filter(Boolean)) {
+        const m = /^(\w+)\.(eq|neq)\.(.*)$/i.exec(part);
+        if (!m || !isAllowedColumn(m[1])) continue;
+        const op = m[2].toLowerCase() === "eq" ? "=" : "<>";
+        clauses.push(`${m[1]} ${op} $${paramIdx}`);
+        whereParams.push(m[3]);
+        paramIdx++;
+      }
+      if (clauses.length > 0) whereClauses.push(`(${clauses.join(" OR ")})`);
       continue;
     }
 
