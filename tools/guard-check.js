@@ -7,6 +7,8 @@ ctx.window=ctx; ctx.globalThis=ctx; ctx.self=ctx;
 ctx.document={ getElementById:()=>null, querySelector:()=>null, querySelectorAll:()=>[], createElement:()=>({style:{},classList:{add(){},remove(){}},appendChild(){},remove(){},setAttribute(){},innerHTML:'',textContent:''}), body:{appendChild(){},removeChild(){},classList:{add(){},remove(){}}}, addEventListener(){}, removeEventListener(){}, head:{appendChild(){}} };
 ctx.navigator={onLine:false,userAgent:'node'}; ctx.location={hash:'#/login',href:'file:///index.html',pathname:'/index.html',search:''};
 ctx.addEventListener=()=>{}; ctx.removeEventListener=()=>{}; ctx.Image=function(){};
+/* 守卫测试针对本地种子逻辑：显式开启演示模式（线上默认不注入种子） */
+ctx.__CAMPUSHUB_OVERRIDE__ = { demo: true };
 vm.createContext(ctx);
 ['utils.js','config.js','api.js','session.js','store.js','service.js'].forEach(f=>vm.runInContext(fs.readFileSync(path.join(dir,f),'utf8'),ctx,{filename:f}));
 const { Store, S, U } = ctx;

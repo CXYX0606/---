@@ -65,7 +65,7 @@ window.MinePage = (function(){
             <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${isVerified(u)?'已认证':'未认证'} ›</span></div>
             <div class="row between setting-line" onclick="MinePage._switch()"><span>切换账号</span><span class="muted">›</span></div>
-            <div class="row between setting-line" onclick="MinePage._reset()"><span>清空演示数据并恢复种子</span><span class="muted">›</span></div>
+            ${(window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.demo)?'<div class="row between setting-line" onclick="MinePage._reset()"><span>清空演示数据并恢复种子</span><span class="muted">›</span></div>':''}
             <div class="row between setting-line" onclick="Router.go('/mine/about')"><span>关于与帮助</span><span class="muted">›</span></div>
             ${u.isAdmin?'<div class="row between setting-line" onclick="MinePage._admin()"><span>后台管理入口</span><span class="muted">›</span></div>':''}
             <div class="row between setting-line" onclick="MinePage._logout()"><span style="color:var(--danger)">退出登录</span><span class="muted">›</span></div>
@@ -79,7 +79,7 @@ window.MinePage = (function(){
 
   function _switch(){ S.Auth.logout(); U.toast('已退出，请选择要切换的账号'); Router.go('/login'); }
   function _logout(){ U.confirm('确认退出登录？',()=>{ S.Auth.logout(); Router.go('/login'); }); }
-  function _reset(){ U.confirm('确认清空所有演示数据并恢复种子？（会清除你的所有操作）',()=>{ Store.reset(); try{ S.Comm.checkExpire(); }catch(e){} U.toastSuccess('已恢复种子数据'); Router.go('/login'); }); }
+  function _reset(){ if(!(window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.demo)){ U.toast('当前为云端模式，本地种子数据已停用'); return; } U.confirm('确认清空所有演示数据并恢复种子？（会清除你的所有操作）',()=>{ Store.reset(); try{ S.Comm.checkExpire(); }catch(e){} U.toastSuccess('已恢复种子数据'); Router.go('/login'); }); }
   function _admin(){ location.href='admin.html'; }
 
   /* 修改资料 */
@@ -236,7 +236,7 @@ window.MinePage = (function(){
 
   function myCommission(ctx){ const u=me(); const tab=ctx.params.tab||'pub';
     const pub=S.Comm.list({publisher:u.id}), acc=S.Comm.list({acceptedBy:u.id});
-    const col=Store.all('commissions').filter(c=>c.collectors&&c.collectors.includes(u.id));
+    const col=S.Collect.list(u.id,'commission').map(c=>Store.find('commissions',c.targetId)).filter(Boolean);
     const cur = tab==='pub'?pub: tab==='acc'?acc: col;
     return `${Components.navbar('我的委托',{back:'/mine'})}<div class="page">
       <div class="filter-bar">
@@ -322,7 +322,7 @@ window.MinePage = (function(){
     <div class="card card-pad"><b>校园帮 CampusHub</b><p class="muted">校园内「问答论坛 + 任务委托 + 闲置出物 + AI 助手」一体化平台。</p>
     <p>· 演示数据均为虚构，仅存于本地浏览器</p><p>· 交易 / AI 均为本地模拟，不涉及真实支付</p><p>· 匿名仅前台隐藏，后台实名留痕可追溯</p>
     <p>· 管理员账号 admin / admin123，后台入口 admin.html</p><p>· 本地存储占用约 ${Math.round(U.estimateSize()/1024)} KB</p></div>
-    <button class="btn btn-block btn-line" onclick="MinePage._reset()">清空演示数据并恢复种子</button>
+    ${(window.CAMPUSHUB_CONFIG&&CAMPUSHUB_CONFIG.demo)?'<button class="btn btn-block btn-line" onclick="MinePage._reset()">清空演示数据并恢复种子</button>':''}
   </div>`; }
 
   /* 信用分明细 */

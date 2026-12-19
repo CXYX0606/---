@@ -1,0 +1,1554 @@
+{
+  "generatedAt": "2026-12-19T15:28:56.292Z",
+  "apiBase": "https://campushub-backend-363011-11-1555753050.sh.run.tcloudbase.com/api",
+  "note": "清理前完整行备份。JSON 用于恢复脚本；SQL 可直接在 CloudBase PostgreSQL 控制台执行。",
+  "candidates": {
+    "posts": [
+      {
+        "id": "33bb425e-4e67-424d-bcd0-b5a701d43fb8",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-18T17:08:20.618Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "249a5eff-389e-4917-be7a-18e5f1e60ea9",
+        "title": "11111",
+        "summary": "111",
+        "createdAt": "2026-12-11T11:46:58.540Z",
+        "author": "张明",
+        "status": "deleted",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "cf776d55-d213-42af-a186-248817ce388c",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:39:30.529Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:21:33.402Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:08:41.296Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "4107d926-5751-4d2d-a406-a9bb14fc146d",
+        "title": "6",
+        "summary": "6",
+        "createdAt": "2026-12-10T16:15:50.567Z",
+        "author": "张楚欣",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "0a26f40d-6d86-4f87-a181-86ee4dc72602",
+        "title": "111",
+        "summary": "111",
+        "createdAt": "2026-12-03T08:38:24.013Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "831e65b7-8de9-445a-b093-2eadb2fa8334",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-03T08:19:50.312Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "8b7997a3-b1df-4433-9dba-442e4d3d3bb2",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-03T08:17:27.042Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      }
+    ],
+    "comments": [
+      {
+        "id": "ddd818dd-5b96-4aaa-814b-17ba99f2695f",
+        "postId": "cf776d55-d213-42af-a186-248817ce388c",
+        "summary": "牛牛牛",
+        "createdAt": "2026-12-11T11:42:23.056Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "aaebff7f-74b9-4810-b836-3b4bfee66d82",
+        "postId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:22:08.150Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "5ccd058d-acca-4e6a-a18e-19516836c807",
+        "postId": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "summary": "08",
+        "createdAt": "2026-12-11T11:09:02.174Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "82e0fd7d-81b5-4f2a-8602-9d65f35a522c",
+        "postId": "8b7997a3-b1df-4433-9dba-442e4d3d3bb2",
+        "summary": "111",
+        "createdAt": "2026-12-03T08:42:17.827Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "5d5a7483-8a49-437c-8dcb-142a0871ae8c",
+        "postId": "0a26f40d-6d86-4f87-a181-86ee4dc72602",
+        "summary": "111",
+        "createdAt": "2026-12-03T08:42:01.003Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      }
+    ],
+    "commissions": [
+      {
+        "id": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "title": "111",
+        "summary": "11",
+        "createdAt": "2026-12-18T12:27:15.498Z",
+        "author": "钟宇成",
+        "status": "待接单",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "dee5cf31-32e5-4578-bd9f-0e1347a73c0f",
+        "title": "2",
+        "summary": "2",
+        "createdAt": "2026-12-02T16:38:55.015Z",
+        "author": "平台管理员",
+        "status": "待接单",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "722360aa-0ae1-4cb5-83bd-aacbd14be17c",
+        "title": "测试委托",
+        "summary": "测试描述",
+        "createdAt": "2026-12-02T16:37:34.892Z",
+        "author": "平台管理员",
+        "status": "待接单",
+        "reasons": [
+          "测试开头标题"
+        ]
+      }
+    ],
+    "goods": [
+      {
+        "id": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "title": "10",
+        "summary": "10",
+        "createdAt": "2026-12-19T11:49:41.536Z",
+        "author": "钟宇成",
+        "status": "已售出",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "title": "测试闲置",
+        "summary": "测试描述",
+        "createdAt": "2026-12-02T16:37:35.281Z",
+        "author": "平台管理员",
+        "status": "在售",
+        "reasons": [
+          "测试开头标题"
+        ]
+      },
+      {
+        "id": "b1f4af7d-dff2-4fe3-aa94-f6ab24c7c30e",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-02T16:31:31.733Z",
+        "author": "平台管理员",
+        "status": "在售",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      }
+    ],
+    "bids": [
+      {
+        "id": "f01e8ccd-6842-4520-805f-35ce84067084",
+        "commissionId": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "summary": "",
+        "createdAt": "2026-12-18T12:27:23.200Z",
+        "author": "张明",
+        "status": "待选",
+        "reasons": [
+          "挂在测试委托下"
+        ]
+      }
+    ],
+    "reports": [
+      {
+        "id": "c5094bac-5cd0-4f15-893f-b50cf83e729d",
+        "targetType": "post",
+        "targetId": "249a5eff-389e-4917-be7a-18e5f1e60ea9",
+        "summary": "1",
+        "createdAt": "2026-12-11T13:16:41.876Z",
+        "author": "钟宇成",
+        "status": "待处理",
+        "reasons": [
+          "纯数字/重复数字标题",
+          "指向测试内容"
+        ]
+      }
+    ],
+    "notifications": [
+      {
+        "id": "8b23dfae-592d-4815-bc30-96d8afaf1d12",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:11:32.682Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "da706676-3c9c-43bd-b4f8-380e8ff80731",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:11:32.620Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "60434802-b2c1-446f-a90b-6ce822623e96",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:10:40.821Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "a1abd399-327b-4847-880f-a839a0d9679c",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:10:40.753Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "a4eb9d08-a587-4f8f-808a-ffd08ce6b5bb",
+        "type": "评论",
+        "summary": "李婷 评论了你的帖子《【回归诊断2】带评论的举报目标》",
+        "refId": "4d0f0c33-1111-4222-8333-444455556661",
+        "createdAt": "2026-12-19T14:30:57.163Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "ee987ac0-48bb-434b-a475-f2aac012f2ee",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:30:26.525Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "f00ea767-3381-4c38-97e6-1e0d0ecf99f8",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:30:26.467Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "4b682e0c-3385-450f-a941-73dcf1ea5bea",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:23:46.590Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "68f892f5-ddbd-472a-b80e-9b085c69a41d",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:23:46.522Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "85cc701c-44c3-4adc-b7f0-e1c7ed70de93",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:18:31.204Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "307c4e6f-6c4a-4a33-93a9-9147c4d618d4",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:18:31.133Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "17016eea-a2a3-4842-bb01-d197826a3ba5",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T13:36:06.403Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "4c4184d1-62d3-4969-910e-ac8dfb00cbd9",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T13:36:06.341Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "1943dfef-a98d-419a-b293-efdefa596a7a",
+        "type": "订单状态",
+        "summary": "你收到一条闲置交易好评",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:33.836Z",
+        "author": "李婷",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "d8313db5-cdca-403b-8e77-0e275373f4a8",
+        "type": "订单状态",
+        "summary": "你收到一条闲置交易好评",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:29.514Z",
+        "author": "钟宇成",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "8ebde799-aa56-4889-b5e2-bc4feba5b82c",
+        "type": "闲置预订",
+        "summary": "《闲置交易》双方已确认面交，交易完成，可互相评价",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:17.608Z",
+        "author": "李婷",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "157572d3-ea51-40f9-9217-91d7b59ed22e",
+        "type": "闲置预订",
+        "summary": "对方已确认面交，请你也确认后完成交易",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:03.506Z",
+        "author": "钟宇成",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "2a49927d-d816-486c-b7ec-745d9b8be3b3",
+        "type": "闲置预订",
+        "summary": "《10》的出价已被接受，交易金额 ¥10.00，请按约定面交",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:50:48.120Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "f7d97791-c68b-4706-bf1e-7fe3f00562ca",
+        "type": "闲置预订",
+        "summary": "李婷 对你的《10》出价 ¥10.00，可在闲置详情处理",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:50:36.486Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "8fccef93-8189-438f-99bb-28ea8874649c",
+        "type": "闲置预订",
+        "summary": "张明 咨询/预订了你的《测试闲置》",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "createdAt": "2026-12-18T12:53:27.042Z",
+        "author": "平台管理员",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "d0a3b826-e6b7-4c81-a4a5-fa8d04083143",
+        "type": "闲置预订",
+        "summary": "张明 咨询/预订了你的《测试闲置》",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "createdAt": "2026-12-18T12:45:57.527Z",
+        "author": "平台管理员",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "62f055c4-e997-4f01-8bcc-27b84880f689",
+        "type": "闲置预订",
+        "summary": "张明 咨询/预订了你的《测试闲置》",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "createdAt": "2026-12-18T12:36:32.491Z",
+        "author": "平台管理员",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "e1db0ede-ed8b-4183-843d-c30173392891",
+        "type": "接单申请",
+        "summary": "张明 申请接单《111》",
+        "refId": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "createdAt": "2026-12-18T12:27:23.218Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "8e1d14d3-3d87-4ebc-914e-199b00295001",
+        "type": "评论",
+        "summary": "张明 评论了你的帖子《1》",
+        "refId": "cf776d55-d213-42af-a186-248817ce388c",
+        "createdAt": "2026-12-11T11:42:23.075Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "88d0db4d-248f-48b8-bcee-3527b8a37522",
+        "type": "点赞",
+        "summary": "张明 赞了你的帖子《1》",
+        "refId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "createdAt": "2026-12-11T11:42:13.444Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "b5551845-0809-4df8-8f29-b8b16763684f",
+        "type": "点赞",
+        "summary": "张明 赞了你的帖子《1》",
+        "refId": "cf776d55-d213-42af-a186-248817ce388c",
+        "createdAt": "2026-12-11T11:39:36.753Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "f7e849d0-59cb-4cf4-beab-6ce8b1a6b037",
+        "type": "评论",
+        "summary": "张明 评论了你的帖子《1》",
+        "refId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "createdAt": "2026-12-11T11:22:08.173Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "60423da2-818e-4a41-9622-8acac768525a",
+        "type": "评论",
+        "summary": "张明 评论了你的帖子《1》",
+        "refId": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "createdAt": "2026-12-11T11:09:02.194Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      }
+    ]
+  },
+  "records": {
+    "posts": [
+      {
+        "id": "33bb425e-4e67-424d-bcd0-b5a701d43fb8",
+        "authorId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "title": "1",
+        "content": "1",
+        "tags": [
+          "1"
+        ],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 0,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-18T17:08:20.618Z",
+        "updatedAt": "2026-12-18T17:08:20.618Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "249a5eff-389e-4917-be7a-18e5f1e60ea9",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "title": "11111",
+        "content": "111",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 0,
+        "reportCount": 0,
+        "status": "deleted",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-11T11:46:58.540Z",
+        "updatedAt": "2026-12-19T14:23:08.398Z"
+      },
+      {
+        "id": "cf776d55-d213-42af-a186-248817ce388c",
+        "authorId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "title": "1",
+        "content": "1",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 1,
+        "collectCount": 0,
+        "commentCount": 1,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-11T11:39:30.529Z",
+        "updatedAt": "2026-12-11T11:42:23.056Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "authorId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "title": "1",
+        "content": "1",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 1,
+        "collectCount": 0,
+        "commentCount": 1,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-11T11:21:33.402Z",
+        "updatedAt": "2026-12-11T11:42:13.425Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "authorId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "title": "1",
+        "content": "1",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 1,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-11T11:08:41.296Z",
+        "updatedAt": "2026-12-11T11:09:02.174Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "4107d926-5751-4d2d-a406-a9bb14fc146d",
+        "authorId": "2cc79cd7-7f8a-420c-9387-2649212975be",
+        "title": "6",
+        "content": "6",
+        "tags": [
+          "6"
+        ],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 0,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-10T16:15:50.567Z",
+        "updatedAt": "2026-12-10T16:15:50.567Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "0a26f40d-6d86-4f87-a181-86ee4dc72602",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "title": "111",
+        "content": "111",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 1,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-03T08:38:24.013Z",
+        "updatedAt": "2026-12-03T08:42:01.003Z"
+      },
+      {
+        "id": "831e65b7-8de9-445a-b093-2eadb2fa8334",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "title": "1",
+        "content": "1",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 0,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-03T08:19:50.312Z",
+        "updatedAt": "2026-12-03T08:19:50.312Z"
+      },
+      {
+        "id": "8b7997a3-b1df-4433-9dba-442e4d3d3bb2",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "title": "1",
+        "content": "1",
+        "tags": [],
+        "collegeId": null,
+        "images": [],
+        "anonymous": false,
+        "isNotice": false,
+        "likeCount": 0,
+        "collectCount": 0,
+        "commentCount": 1,
+        "reportCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-03T08:17:27.042Z",
+        "updatedAt": "2026-12-03T08:42:17.827Z"
+      }
+    ],
+    "comments": [
+      {
+        "id": "ddd818dd-5b96-4aaa-814b-17ba99f2695f",
+        "postId": "cf776d55-d213-42af-a186-248817ce388c",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "content": "牛牛牛",
+        "parentId": null,
+        "likeCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "createdAt": "2026-12-11T11:42:23.056Z",
+        "updatedAt": "2026-12-11T11:42:23.056Z"
+      },
+      {
+        "id": "aaebff7f-74b9-4810-b836-3b4bfee66d82",
+        "postId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "content": "1",
+        "parentId": null,
+        "likeCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "createdAt": "2026-12-11T11:22:08.150Z",
+        "updatedAt": "2026-12-11T11:22:08.150Z"
+      },
+      {
+        "id": "5ccd058d-acca-4e6a-a18e-19516836c807",
+        "postId": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "content": "08",
+        "parentId": null,
+        "likeCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "createdAt": "2026-12-11T11:09:02.174Z",
+        "updatedAt": "2026-12-11T11:09:02.174Z"
+      },
+      {
+        "id": "82e0fd7d-81b5-4f2a-8602-9d65f35a522c",
+        "postId": "8b7997a3-b1df-4433-9dba-442e4d3d3bb2",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "content": "111",
+        "parentId": null,
+        "likeCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "createdAt": "2026-12-03T08:42:17.827Z",
+        "updatedAt": "2026-12-03T08:42:17.827Z"
+      },
+      {
+        "id": "5d5a7483-8a49-437c-8dcb-142a0871ae8c",
+        "postId": "0a26f40d-6d86-4f87-a181-86ee4dc72602",
+        "authorId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "content": "111",
+        "parentId": null,
+        "likeCount": 0,
+        "status": "active",
+        "legacyId": null,
+        "createdAt": "2026-12-03T08:42:01.003Z",
+        "updatedAt": "2026-12-03T08:42:01.003Z"
+      }
+    ],
+    "bids": [
+      {
+        "id": "f01e8ccd-6842-4520-805f-35ce84067084",
+        "commissionId": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "userId": "c6bf26d9-dc90-4f00-af90-75eb2d9613cf",
+        "quote": "18.00",
+        "note": "",
+        "status": "待选",
+        "legacyId": null,
+        "createdAt": "2026-12-18T12:27:23.200Z"
+      }
+    ],
+    "commissions": [
+      {
+        "id": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "orderNo": "CM1797596835170",
+        "publisherId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "title": "111",
+        "description": "11",
+        "category": "代取快递",
+        "price": "18.00",
+        "deadline": "2026-12-19T12:26:00.000Z",
+        "location": "a",
+        "bargainable": false,
+        "status": "待接单",
+        "acceptedBy": null,
+        "frozen": false,
+        "frozenAmount": "0.00",
+        "collectCount": 0,
+        "images": [],
+        "timeline": [],
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-18T12:27:15.498Z",
+        "updatedAt": "2026-12-18T12:27:15.498Z",
+        "cancelReason": "",
+        "cancelBy": null,
+        "cancelPenalized": false,
+        "pickupArea": "",
+        "pickupDetail": "",
+        "dropoffArea": "",
+        "dropoffDetail": "",
+        "urgent": false,
+        "sourcePostId": null,
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "dee5cf31-32e5-4578-bd9f-0e1347a73c0f",
+        "orderNo": "CM1796229534505",
+        "publisherId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "title": "2",
+        "description": "2",
+        "category": "代取快递",
+        "price": "2.00",
+        "deadline": "2026-12-02T19:38:00.000Z",
+        "location": "22",
+        "bargainable": false,
+        "status": "待接单",
+        "acceptedBy": null,
+        "frozen": false,
+        "frozenAmount": "0.00",
+        "collectCount": 0,
+        "images": [],
+        "timeline": {},
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-02T16:38:55.015Z",
+        "updatedAt": "2026-12-02T16:38:55.015Z",
+        "cancelReason": "",
+        "cancelBy": null,
+        "cancelPenalized": false,
+        "pickupArea": "",
+        "pickupDetail": "",
+        "dropoffArea": "",
+        "dropoffDetail": "",
+        "urgent": false,
+        "sourcePostId": null,
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "722360aa-0ae1-4cb5-83bd-aacbd14be17c",
+        "orderNo": "TEST1796229454426",
+        "publisherId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "title": "测试委托",
+        "description": "测试描述",
+        "category": "跑腿",
+        "price": "10.00",
+        "deadline": "2026-12-10T00:00:00.000Z",
+        "location": "",
+        "bargainable": false,
+        "status": "待接单",
+        "acceptedBy": null,
+        "frozen": false,
+        "frozenAmount": "0.00",
+        "collectCount": 0,
+        "images": [],
+        "timeline": {},
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-02T16:37:34.892Z",
+        "updatedAt": "2026-12-02T16:37:34.892Z",
+        "cancelReason": "",
+        "cancelBy": null,
+        "cancelPenalized": false,
+        "pickupArea": "",
+        "pickupDetail": "",
+        "dropoffArea": "",
+        "dropoffDetail": "",
+        "urgent": false,
+        "sourcePostId": null,
+        "idCardNo": null,
+        "idCardType": null
+      }
+    ],
+    "goods": [
+      {
+        "id": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "orderNo": "GD1797680981210",
+        "sellerId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "title": "10",
+        "description": "10",
+        "category": "数码电子",
+        "quality": "全新",
+        "price": "10.00",
+        "origin": "0.00",
+        "location": "10",
+        "contact": "",
+        "bargainable": false,
+        "status": "已售出",
+        "buyerId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "soldAt": "2026-12-19T11:51:17.581Z",
+        "collectCount": 0,
+        "images": [],
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-19T11:49:41.536Z",
+        "updatedAt": "2026-12-19T11:51:17.581Z",
+        "locationArea": "",
+        "locationDetail": "",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "orderNo": "G1796229454819",
+        "sellerId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "title": "测试闲置",
+        "description": "测试描述",
+        "category": "教材",
+        "quality": "九成新",
+        "price": "20.00",
+        "origin": "0.00",
+        "location": "",
+        "contact": "",
+        "bargainable": false,
+        "status": "在售",
+        "buyerId": null,
+        "soldAt": null,
+        "collectCount": 0,
+        "images": [],
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-02T16:37:35.281Z",
+        "updatedAt": "2026-12-18T11:39:57.572Z",
+        "locationArea": "",
+        "locationDetail": "",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "b1f4af7d-dff2-4fe3-aa94-f6ab24c7c30e",
+        "orderNo": "GD1796229091240",
+        "sellerId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "title": "1",
+        "description": "1",
+        "category": "数码电子",
+        "quality": "全新",
+        "price": "1020.00",
+        "origin": "1200.00",
+        "location": "25.",
+        "contact": "12",
+        "bargainable": false,
+        "status": "在售",
+        "buyerId": null,
+        "soldAt": null,
+        "collectCount": 0,
+        "images": [],
+        "legacyId": null,
+        "migrationKey": null,
+        "createdAt": "2026-12-02T16:31:31.733Z",
+        "updatedAt": "2026-12-02T16:31:31.733Z",
+        "locationArea": "",
+        "locationDetail": "",
+        "idCardNo": null,
+        "idCardType": null
+      }
+    ],
+    "reports": [
+      {
+        "id": "c5094bac-5cd0-4f15-893f-b50cf83e729d",
+        "reporterId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "targetType": "post",
+        "targetId": "249a5eff-389e-4917-be7a-18e5f1e60ea9",
+        "reason": "1",
+        "status": "待处理",
+        "result": null,
+        "handledBy": null,
+        "handledAt": null,
+        "createdAt": "2026-12-11T13:16:41.876Z",
+        "verifyStatus": "待审核",
+        "verifyReason": null,
+        "penalized": false,
+        "idCardNo": null,
+        "idCardType": null
+      }
+    ],
+    "notifications": [
+      {
+        "id": "8b23dfae-592d-4815-bc30-96d8afaf1d12",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T15:11:32.682Z",
+        "createdAt": "2026-12-19T15:11:32.682Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "da706676-3c9c-43bd-b4f8-380e8ff80731",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T15:11:32.620Z",
+        "createdAt": "2026-12-19T15:11:32.620Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "60434802-b2c1-446f-a90b-6ce822623e96",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T15:10:40.821Z",
+        "createdAt": "2026-12-19T15:10:40.821Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "a1abd399-327b-4847-880f-a839a0d9679c",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T15:10:40.753Z",
+        "createdAt": "2026-12-19T15:10:40.753Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "a4eb9d08-a587-4f8f-808a-ffd08ce6b5bb",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "评论",
+        "content": "李婷 评论了你的帖子《【回归诊断2】带评论的举报目标》",
+        "refType": "post",
+        "refId": "4d0f0c33-1111-4222-8333-444455556661",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:30:57.163Z",
+        "createdAt": "2026-12-19T14:30:57.163Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "ee987ac0-48bb-434b-a475-f2aac012f2ee",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:30:26.525Z",
+        "createdAt": "2026-12-19T14:30:26.525Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "f00ea767-3381-4c38-97e6-1e0d0ecf99f8",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:30:26.467Z",
+        "createdAt": "2026-12-19T14:30:26.467Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "4b682e0c-3385-450f-a941-73dcf1ea5bea",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:23:46.590Z",
+        "createdAt": "2026-12-19T14:23:46.590Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "68f892f5-ddbd-472a-b80e-9b085c69a41d",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:23:46.522Z",
+        "createdAt": "2026-12-19T14:23:46.522Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "85cc701c-44c3-4adc-b7f0-e1c7ed70de93",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:18:31.204Z",
+        "createdAt": "2026-12-19T14:18:31.204Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "307c4e6f-6c4a-4a33-93a9-9147c4d618d4",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T14:18:31.133Z",
+        "createdAt": "2026-12-19T14:18:31.133Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "17016eea-a2a3-4842-bb01-d197826a3ba5",
+        "userId": "54b89230-8591-4617-a44a-a667299867b9",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T13:36:06.403Z",
+        "createdAt": "2026-12-19T13:36:06.403Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "4c4184d1-62d3-4969-910e-ac8dfb00cbd9",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "系统",
+        "content": "信用分调整 -1：回归测试：恢复信用分",
+        "refType": null,
+        "refId": null,
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T13:36:06.341Z",
+        "createdAt": "2026-12-19T13:36:06.341Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "1943dfef-a98d-419a-b293-efdefa596a7a",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "订单状态",
+        "content": "你收到一条闲置交易好评",
+        "refType": "goods",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T11:51:33.836Z",
+        "createdAt": "2026-12-19T11:51:33.836Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "d8313db5-cdca-403b-8e77-0e275373f4a8",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "订单状态",
+        "content": "你收到一条闲置交易好评",
+        "refType": "goods",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T11:51:29.514Z",
+        "createdAt": "2026-12-19T11:51:29.514Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "8ebde799-aa56-4889-b5e2-bc4feba5b82c",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "闲置预订",
+        "content": "《闲置交易》双方已确认面交，交易完成，可互相评价",
+        "refType": "goods",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T11:51:17.608Z",
+        "createdAt": "2026-12-19T11:51:17.608Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "157572d3-ea51-40f9-9217-91d7b59ed22e",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "闲置预订",
+        "content": "对方已确认面交，请你也确认后完成交易",
+        "refType": "goods",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T11:51:03.506Z",
+        "createdAt": "2026-12-19T11:51:03.506Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "2a49927d-d816-486c-b7ec-745d9b8be3b3",
+        "userId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "type": "闲置预订",
+        "content": "《10》的出价已被接受，交易金额 ¥10.00，请按约定面交",
+        "refType": "goods",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T11:50:48.120Z",
+        "createdAt": "2026-12-19T11:50:48.120Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "f7d97791-c68b-4706-bf1e-7fe3f00562ca",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "闲置预订",
+        "content": "李婷 对你的《10》出价 ¥10.00，可在闲置详情处理",
+        "refType": "goods",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-19T11:50:36.486Z",
+        "createdAt": "2026-12-19T11:50:36.486Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "8fccef93-8189-438f-99bb-28ea8874649c",
+        "userId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "type": "闲置预订",
+        "content": "张明 咨询/预订了你的《测试闲置》",
+        "refType": "goods",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-18T12:53:27.042Z",
+        "createdAt": "2026-12-18T12:53:27.042Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "d0a3b826-e6b7-4c81-a4a5-fa8d04083143",
+        "userId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "type": "闲置预订",
+        "content": "张明 咨询/预订了你的《测试闲置》",
+        "refType": "goods",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-18T12:45:57.527Z",
+        "createdAt": "2026-12-18T12:45:57.527Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "62f055c4-e997-4f01-8bcc-27b84880f689",
+        "userId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "type": "闲置预订",
+        "content": "张明 咨询/预订了你的《测试闲置》",
+        "refType": "goods",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-18T12:36:32.491Z",
+        "createdAt": "2026-12-18T12:36:32.491Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "e1db0ede-ed8b-4183-843d-c30173392891",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "接单申请",
+        "content": "张明 申请接单《111》",
+        "refType": "commission",
+        "refId": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-18T12:27:23.218Z",
+        "createdAt": "2026-12-18T12:27:23.218Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "8e1d14d3-3d87-4ebc-914e-199b00295001",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "评论",
+        "content": "张明 评论了你的帖子《1》",
+        "refType": "post",
+        "refId": "cf776d55-d213-42af-a186-248817ce388c",
+        "isRead": true,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-11T11:42:23.075Z",
+        "createdAt": "2026-12-11T11:42:23.075Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "88d0db4d-248f-48b8-bcee-3527b8a37522",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "点赞",
+        "content": "张明 赞了你的帖子《1》",
+        "refType": "post",
+        "refId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-11T11:42:13.444Z",
+        "createdAt": "2026-12-11T11:42:13.444Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "b5551845-0809-4df8-8f29-b8b16763684f",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "点赞",
+        "content": "张明 赞了你的帖子《1》",
+        "refType": "post",
+        "refId": "cf776d55-d213-42af-a186-248817ce388c",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-11T11:39:36.753Z",
+        "createdAt": "2026-12-11T11:39:36.753Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "f7e849d0-59cb-4cf4-beab-6ce8b1a6b037",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "评论",
+        "content": "张明 评论了你的帖子《1》",
+        "refType": "post",
+        "refId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-11T11:22:08.173Z",
+        "createdAt": "2026-12-11T11:22:08.173Z",
+        "idCardNo": null,
+        "idCardType": null
+      },
+      {
+        "id": "60423da2-818e-4a41-9622-8acac768525a",
+        "userId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "type": "评论",
+        "content": "张明 评论了你的帖子《1》",
+        "refType": "post",
+        "refId": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "isRead": false,
+        "dedupeKey": null,
+        "expiresAt": "2027-03-11T11:09:02.194Z",
+        "createdAt": "2026-12-11T11:09:02.194Z",
+        "idCardNo": null,
+        "idCardType": null
+      }
+    ]
+  },
+  "related": {
+    "reviews": [],
+    "wants": [],
+    "goodsNegotiations": {
+      "2076a970-efa3-4c69-8ab3-769da10c85de": {
+        "goodsId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "goodsStatus": "已售出",
+        "sellerId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+        "buyerId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+        "myRole": "admin",
+        "offers": [
+          {
+            "id": "02c63130-0197-4735-be90-289f9adb7f4f",
+            "goodsId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+            "buyerId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+            "buyerName": "李婷",
+            "sellerId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+            "fromRole": "buyer",
+            "amount": 10,
+            "message": "",
+            "status": "已接受",
+            "parentId": null,
+            "round": 1,
+            "createdAt": "2026-12-19T11:50:36.461Z",
+            "updatedAt": "2026-12-19T11:50:48.086Z"
+          }
+        ],
+        "trade": {
+          "id": "755ce713-e138-49a2-a383-1a73fa380b7e",
+          "goodsId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+          "goodsTitle": "10",
+          "buyerId": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+          "buyerName": "李婷",
+          "sellerId": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+          "sellerName": "钟宇成",
+          "amount": 10,
+          "status": "已完成",
+          "sellerConfirmed": true,
+          "buyerConfirmed": true,
+          "sellerConfirmedAt": "2026-12-19T11:51:17.581Z",
+          "buyerConfirmedAt": "2026-12-19T11:51:03.490Z",
+          "completedAt": "2026-12-19T11:51:17.581Z",
+          "createdAt": "2026-12-19T11:50:48.086Z",
+          "updatedAt": "2026-12-19T11:51:17.581Z"
+        },
+        "reviews": [
+          {
+            "id": "e8eee8ec-ca80-4dba-92e6-11675a273ac7",
+            "tradeId": "755ce713-e138-49a2-a383-1a73fa380b7e",
+            "goodsId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+            "fromUser": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+            "fromName": "李婷",
+            "toUser": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+            "toName": "钟宇成",
+            "rating": "好评",
+            "content": "",
+            "createdAt": "2026-12-19T11:51:29.458Z"
+          },
+          {
+            "id": "2a5b16d9-2a59-4dce-8136-5ae883f7e9b1",
+            "tradeId": "755ce713-e138-49a2-a383-1a73fa380b7e",
+            "goodsId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+            "fromUser": "8e4cb709-b1a1-47bd-a1ee-fb18c44e219f",
+            "fromName": "钟宇成",
+            "toUser": "2d0a3c83-8377-4aa1-a8cb-39958922607f",
+            "toName": "李婷",
+            "rating": "好评",
+            "content": "",
+            "createdAt": "2026-12-19T11:51:33.781Z"
+          }
+        ]
+      },
+      "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea": {
+        "goodsId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "goodsStatus": "在售",
+        "sellerId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "buyerId": null,
+        "myRole": "admin",
+        "offers": [],
+        "trade": null,
+        "reviews": []
+      },
+      "b1f4af7d-dff2-4fe3-aa94-f6ab24c7c30e": {
+        "goodsId": "b1f4af7d-dff2-4fe3-aa94-f6ab24c7c30e",
+        "goodsStatus": "在售",
+        "sellerId": "7b3cc405-a1cc-4122-8140-0c71008b0aad",
+        "buyerId": null,
+        "myRole": "admin",
+        "offers": [],
+        "trade": null,
+        "reviews": []
+      }
+    }
+  }
+}

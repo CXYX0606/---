@@ -1,0 +1,595 @@
+{
+  "generatedAt": "2026-12-19T15:28:55.972Z",
+  "totals": {
+    "posts": 38,
+    "comments": 23,
+    "commissions": 16,
+    "goods": 17,
+    "bids": 11,
+    "reports": 1,
+    "notifications": 150
+  },
+  "candidates": {
+    "posts": [
+      {
+        "id": "33bb425e-4e67-424d-bcd0-b5a701d43fb8",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-18T17:08:20.618Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "249a5eff-389e-4917-be7a-18e5f1e60ea9",
+        "title": "11111",
+        "summary": "111",
+        "createdAt": "2026-12-11T11:46:58.540Z",
+        "author": "张明",
+        "status": "deleted",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "cf776d55-d213-42af-a186-248817ce388c",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:39:30.529Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:21:33.402Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:08:41.296Z",
+        "author": "钟宇成",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "4107d926-5751-4d2d-a406-a9bb14fc146d",
+        "title": "6",
+        "summary": "6",
+        "createdAt": "2026-12-10T16:15:50.567Z",
+        "author": "张楚欣",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "0a26f40d-6d86-4f87-a181-86ee4dc72602",
+        "title": "111",
+        "summary": "111",
+        "createdAt": "2026-12-03T08:38:24.013Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "831e65b7-8de9-445a-b093-2eadb2fa8334",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-03T08:19:50.312Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "8b7997a3-b1df-4433-9dba-442e4d3d3bb2",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-03T08:17:27.042Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      }
+    ],
+    "comments": [
+      {
+        "id": "ddd818dd-5b96-4aaa-814b-17ba99f2695f",
+        "postId": "cf776d55-d213-42af-a186-248817ce388c",
+        "summary": "牛牛牛",
+        "createdAt": "2026-12-11T11:42:23.056Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "aaebff7f-74b9-4810-b836-3b4bfee66d82",
+        "postId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "summary": "1",
+        "createdAt": "2026-12-11T11:22:08.150Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "5ccd058d-acca-4e6a-a18e-19516836c807",
+        "postId": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "summary": "08",
+        "createdAt": "2026-12-11T11:09:02.174Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "82e0fd7d-81b5-4f2a-8602-9d65f35a522c",
+        "postId": "8b7997a3-b1df-4433-9dba-442e4d3d3bb2",
+        "summary": "111",
+        "createdAt": "2026-12-03T08:42:17.827Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      },
+      {
+        "id": "5d5a7483-8a49-437c-8dcb-142a0871ae8c",
+        "postId": "0a26f40d-6d86-4f87-a181-86ee4dc72602",
+        "summary": "111",
+        "createdAt": "2026-12-03T08:42:01.003Z",
+        "author": "张明",
+        "status": "active",
+        "reasons": [
+          "正文：纯数字/重复数字标题",
+          "评论挂在测试帖子下"
+        ]
+      }
+    ],
+    "commissions": [
+      {
+        "id": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "title": "111",
+        "summary": "11",
+        "createdAt": "2026-12-18T12:27:15.498Z",
+        "author": "钟宇成",
+        "status": "待接单",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "dee5cf31-32e5-4578-bd9f-0e1347a73c0f",
+        "title": "2",
+        "summary": "2",
+        "createdAt": "2026-12-02T16:38:55.015Z",
+        "author": "平台管理员",
+        "status": "待接单",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "722360aa-0ae1-4cb5-83bd-aacbd14be17c",
+        "title": "测试委托",
+        "summary": "测试描述",
+        "createdAt": "2026-12-02T16:37:34.892Z",
+        "author": "平台管理员",
+        "status": "待接单",
+        "reasons": [
+          "测试开头标题"
+        ]
+      }
+    ],
+    "goods": [
+      {
+        "id": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "title": "10",
+        "summary": "10",
+        "createdAt": "2026-12-19T11:49:41.536Z",
+        "author": "钟宇成",
+        "status": "已售出",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      },
+      {
+        "id": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "title": "测试闲置",
+        "summary": "测试描述",
+        "createdAt": "2026-12-02T16:37:35.281Z",
+        "author": "平台管理员",
+        "status": "在售",
+        "reasons": [
+          "测试开头标题"
+        ]
+      },
+      {
+        "id": "b1f4af7d-dff2-4fe3-aa94-f6ab24c7c30e",
+        "title": "1",
+        "summary": "1",
+        "createdAt": "2026-12-02T16:31:31.733Z",
+        "author": "平台管理员",
+        "status": "在售",
+        "reasons": [
+          "纯数字/重复数字标题"
+        ]
+      }
+    ],
+    "bids": [
+      {
+        "id": "f01e8ccd-6842-4520-805f-35ce84067084",
+        "commissionId": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "summary": "",
+        "createdAt": "2026-12-18T12:27:23.200Z",
+        "author": "张明",
+        "status": "待选",
+        "reasons": [
+          "挂在测试委托下"
+        ]
+      }
+    ],
+    "reports": [
+      {
+        "id": "c5094bac-5cd0-4f15-893f-b50cf83e729d",
+        "targetType": "post",
+        "targetId": "249a5eff-389e-4917-be7a-18e5f1e60ea9",
+        "summary": "1",
+        "createdAt": "2026-12-11T13:16:41.876Z",
+        "author": "钟宇成",
+        "status": "待处理",
+        "reasons": [
+          "纯数字/重复数字标题",
+          "指向测试内容"
+        ]
+      }
+    ],
+    "notifications": [
+      {
+        "id": "8b23dfae-592d-4815-bc30-96d8afaf1d12",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:11:32.682Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "da706676-3c9c-43bd-b4f8-380e8ff80731",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:11:32.620Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "60434802-b2c1-446f-a90b-6ce822623e96",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:10:40.821Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "a1abd399-327b-4847-880f-a839a0d9679c",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T15:10:40.753Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "a4eb9d08-a587-4f8f-808a-ffd08ce6b5bb",
+        "type": "评论",
+        "summary": "李婷 评论了你的帖子《【回归诊断2】带评论的举报目标》",
+        "refId": "4d0f0c33-1111-4222-8333-444455556661",
+        "createdAt": "2026-12-19T14:30:57.163Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "ee987ac0-48bb-434b-a475-f2aac012f2ee",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:30:26.525Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "f00ea767-3381-4c38-97e6-1e0d0ecf99f8",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:30:26.467Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "4b682e0c-3385-450f-a941-73dcf1ea5bea",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:23:46.590Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "68f892f5-ddbd-472a-b80e-9b085c69a41d",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:23:46.522Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "85cc701c-44c3-4adc-b7f0-e1c7ed70de93",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:18:31.204Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "307c4e6f-6c4a-4a33-93a9-9147c4d618d4",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T14:18:31.133Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "17016eea-a2a3-4842-bb01-d197826a3ba5",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T13:36:06.403Z",
+        "author": "王浩",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "4c4184d1-62d3-4969-910e-ac8dfb00cbd9",
+        "type": "系统",
+        "summary": "信用分调整 -1：回归测试：恢复信用分",
+        "refId": "",
+        "createdAt": "2026-12-19T13:36:06.341Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案"
+        ]
+      },
+      {
+        "id": "1943dfef-a98d-419a-b293-efdefa596a7a",
+        "type": "订单状态",
+        "summary": "你收到一条闲置交易好评",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:33.836Z",
+        "author": "李婷",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "d8313db5-cdca-403b-8e77-0e275373f4a8",
+        "type": "订单状态",
+        "summary": "你收到一条闲置交易好评",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:29.514Z",
+        "author": "钟宇成",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "8ebde799-aa56-4889-b5e2-bc4feba5b82c",
+        "type": "闲置预订",
+        "summary": "《闲置交易》双方已确认面交，交易完成，可互相评价",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:17.608Z",
+        "author": "李婷",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "157572d3-ea51-40f9-9217-91d7b59ed22e",
+        "type": "闲置预订",
+        "summary": "对方已确认面交，请你也确认后完成交易",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:51:03.506Z",
+        "author": "钟宇成",
+        "reasons": [
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "2a49927d-d816-486c-b7ec-745d9b8be3b3",
+        "type": "闲置预订",
+        "summary": "《10》的出价已被接受，交易金额 ¥10.00，请按约定面交",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:50:48.120Z",
+        "author": "李婷",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "f7d97791-c68b-4706-bf1e-7fe3f00562ca",
+        "type": "闲置预订",
+        "summary": "李婷 对你的《10》出价 ¥10.00，可在闲置详情处理",
+        "refId": "2076a970-efa3-4c69-8ab3-769da10c85de",
+        "createdAt": "2026-12-19T11:50:36.486Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "8fccef93-8189-438f-99bb-28ea8874649c",
+        "type": "闲置预订",
+        "summary": "张明 咨询/预订了你的《测试闲置》",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "createdAt": "2026-12-18T12:53:27.042Z",
+        "author": "平台管理员",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "d0a3b826-e6b7-4c81-a4a5-fa8d04083143",
+        "type": "闲置预订",
+        "summary": "张明 咨询/预订了你的《测试闲置》",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "createdAt": "2026-12-18T12:45:57.527Z",
+        "author": "平台管理员",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "62f055c4-e997-4f01-8bcc-27b84880f689",
+        "type": "闲置预订",
+        "summary": "张明 咨询/预订了你的《测试闲置》",
+        "refId": "f4977dd9-2a0b-4ea4-a8f8-82cfcb1415ea",
+        "createdAt": "2026-12-18T12:36:32.491Z",
+        "author": "平台管理员",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "e1db0ede-ed8b-4183-843d-c30173392891",
+        "type": "接单申请",
+        "summary": "张明 申请接单《111》",
+        "refId": "4b1ff945-1cf8-4e58-a8bc-834aeb43b1ae",
+        "createdAt": "2026-12-18T12:27:23.218Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "8e1d14d3-3d87-4ebc-914e-199b00295001",
+        "type": "评论",
+        "summary": "张明 评论了你的帖子《1》",
+        "refId": "cf776d55-d213-42af-a186-248817ce388c",
+        "createdAt": "2026-12-11T11:42:23.075Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "88d0db4d-248f-48b8-bcee-3527b8a37522",
+        "type": "点赞",
+        "summary": "张明 赞了你的帖子《1》",
+        "refId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "createdAt": "2026-12-11T11:42:13.444Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "b5551845-0809-4df8-8f29-b8b16763684f",
+        "type": "点赞",
+        "summary": "张明 赞了你的帖子《1》",
+        "refId": "cf776d55-d213-42af-a186-248817ce388c",
+        "createdAt": "2026-12-11T11:39:36.753Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "f7e849d0-59cb-4cf4-beab-6ce8b1a6b037",
+        "type": "评论",
+        "summary": "张明 评论了你的帖子《1》",
+        "refId": "6ef1bd8f-cbaa-4295-ada4-0931262e26e9",
+        "createdAt": "2026-12-11T11:22:08.173Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      },
+      {
+        "id": "60423da2-818e-4a41-9622-8acac768525a",
+        "type": "评论",
+        "summary": "张明 评论了你的帖子《1》",
+        "refId": "e053f1aa-287c-4ed7-afc9-76506420b277",
+        "createdAt": "2026-12-11T11:09:02.194Z",
+        "author": "钟宇成",
+        "reasons": [
+          "测试/回归通知文案",
+          "引用测试内容"
+        ]
+      }
+    ]
+  }
+}

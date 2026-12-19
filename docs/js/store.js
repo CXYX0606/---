@@ -9,6 +9,10 @@ window.Store = (function(){
   let db = null;
   let saveError = null;
   let saveToastShown = false;
+  /* 演示模式（config.js 显式开启）才注入本地种子；线上默认只展示云端数据。
+   * 这样列表条数与云端一致、多端可互通；断网时为空状态而不是本地假数据。 */
+  const DEMO = !!(window.CAMPUSHUB_CONFIG && window.CAMPUSHUB_CONFIG.demo);
+  const SEED_USER_IDS = ['u_admin','u1','u2','u3','u4','u5','u6','u7'];
 
   function defaultDB(){ return {
     users:[], posts:[], comments:[], likes:[], follows:[], collections:[],
@@ -18,8 +22,10 @@ window.Store = (function(){
   }; }
 
   function load(){ if(db) return db; try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1};
-      /* 完整性检查：关键字段缺失则重新 seed，避免旧/残缺数据导致渲染崩溃 */
-      if(!Array.isArray(db.users)||!Array.isArray(db.posts)||!Array.isArray(db.commissions)||!Array.isArray(db.goods)||!Array.isArray(db.colleges)){ db=defaultDB(); seed(); save(); return db; }
+      /* 完整性检查：关键字段缺失则重新初始化，避免旧/残缺数据导致渲染崩溃 */
+      if(!Array.isArray(db.users)||!Array.isArray(db.posts)||!Array.isArray(db.commissions)||!Array.isArray(db.goods)||!Array.isArray(db.colleges)){ db=defaultDB(); if(DEMO) seed(); else ensureStatic(); save(); return db; }
+      /* 旧版本地库迁移：非演示模式清掉历史种子数据，避免与云端数据混排 */
+      const stripped = DEMO ? false : stripSeedRecords(db);
       /* 字段补全：确保数组字段存在，防止 undefined.length/includes */
       const ensureArr=(o,fields)=>{ fields.forEach(f=>{ if(!Array.isArray(o[f])) o[f]=[]; }); };
       db.users.forEach(u=>ensureArr(u,['follows','fans']));
@@ -38,25 +44,74 @@ window.Store = (function(){
       db.posts.forEach(p=>ensureArr(p,['tags','images','likes','collects']));
       db.commissions.forEach(c=>{ ensureArr(c,['images','timeline','collectors']); if(typeof c.collectCount!=='number') c.collectCount=0; });
       db.goods.forEach(g=>{ ensureArr(g,['images','collectors']); if(typeof g.collectCount!=='number') g.collectCount=0; });
-      /* 信用规则合并同步：种子里的新规则追加到 db，已有规则保留用户编辑，仅补全缺失字段 */
-      if(!Array.isArray(db.creditRules)) db.creditRules=[];
-      const existCodes=new Set(db.creditRules.map(r=>r.code));
-      seedRules().forEach(sr=>{ if(!existCodes.has(sr.code)){ db.creditRules.push(sr); } else { const r=db.creditRules.find(x=>x.code===sr.code); if(r.scene==null) r.scene=sr.scene; if(r.desc==null) r.desc=sr.desc; if(r.delta==null) r.delta=sr.delta; } });
-      /* 信用配置合并：缺的字段才补，已有的不覆盖（尊重用户在后台的配置） */
-      const sc=seedConfig(); db.creditConfig=db.creditConfig||{};
-      Object.keys(sc).forEach(k=>{ if(db.creditConfig[k]==null) db.creditConfig[k]=sc[k]; });
+      ensureStatic();
+      if(stripped) save();
       return db; } }catch(e){}
-    db = defaultDB(); seed(); save(); return db; }
+    db = defaultDB(); if(DEMO) seed(); else ensureStatic(); save(); return db; }
   function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); saveError=null; return true; }catch(e){ saveError=e; if(window&&window.console) console.warn('[Store] saveError 本地存储写入失败（可能超出浏览器配额），本次改动未持久化：', e&&e.message);
     /* 回滚到上一次成功持久化的状态，避免内存与磁盘脱节导致后续读写基于未持久化数据 */
     try{ const raw=localStorage.getItem(KEY); if(raw){ db=JSON.parse(raw); if(!db.meta) db.meta={ver:1}; } }catch(re){}
     /* 前端弹窗提示（节流，避免连续 save 失败刷屏） */
     if(window && window.U && U.toastError && !saveToastShown){ saveToastShown=true; U.toastError('本地存储写入失败，本次改动已回滚，请清理浏览器存储后重试'); setTimeout(()=>{ saveToastShown=false; }, 3000); }
     return false; } }
-  function reset(){ db=defaultDB(); seed(); save(); return db; }
+  function reset(){ db=defaultDB(); if(DEMO) seed(); else ensureStatic(); save(); return db; }
 
-  /* 表访问 */
-  function all(t){ return db[t]||[]; }
+  /* ============ 静态字典（学院/信用规则）============
+   * 这些是平台配置而非用户内容，任何模式都保留；种子业务数据只在 DEMO 模式注入。 */
+  function seedColleges(){ return [
+      {id:'col1',name:'人工智能学院',icon:'🤖',desc:'聚焦人工智能与机器学习前沿'},
+      {id:'col2',name:'文旅与公共管理学院',icon:'🏛️',desc:'培养文旅运营与公共管理人才'},
+      {id:'col3',name:'智能网联学院',icon:'🛰️',desc:'智能网联汽车与车联网技术'},
+      {id:'col4',name:'食品健康学院',icon:'🍎',desc:'食品科学与健康营养研究'},
+      {id:'col5',name:'数字商贸学院',icon:'💼',desc:'数字化商业与电子商务创新'},
+      {id:'col6',name:'艺术与新媒体学院',icon:'🎨',desc:'艺术设计与新媒体创作'},
+      {id:'col7',name:'智慧城建学院',icon:'🏙️',desc:'智慧城市与建筑工程技术'},
+      {id:'col8',name:'智能制造学院',icon:'⚙️',desc:'智能制造与工业自动化'}
+  ]; }
+  function ensureStatic(){
+    if(!Array.isArray(db.colleges) || !db.colleges.length) db.colleges = seedColleges();
+    if(!Array.isArray(db.creditRules)) db.creditRules=[];
+    const existCodes=new Set(db.creditRules.map(r=>r.code));
+    seedRules().forEach(sr=>{ if(!existCodes.has(sr.code)){ db.creditRules.push(sr); } else { const r=db.creditRules.find(x=>x.code===sr.code); if(r.scene==null) r.scene=sr.scene; if(r.desc==null) r.desc=sr.desc; if(r.delta==null) r.delta=sr.delta; } });
+    const sc=seedConfig(); db.creditConfig=db.creditConfig||{};
+    Object.keys(sc).forEach(k=>{ if(db.creditConfig[k]==null) db.creditConfig[k]=sc[k]; });
+  }
+  /* 旧存储迁移：清理历史种子业务数据（只认种子确定性 id / 种子用户引用，不碰云端 UUID 记录） */
+  function stripSeedRecords(d){
+    let changed=false;
+    /* 旧版本曾把云端 UUID 直接当本地 id 存（没有 cloudId），补上 cloudId 才能参与“以云端为准”的清理 */
+    const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    ['posts','comments','commissions','goods','bids','goodsWants','reviews','notifications','collections','likes','follows','reports','transactions'].forEach(function(t){
+      (d[t]||[]).forEach(function(r){ if(r && !r.cloudId && typeof r.id==='string' && UUID_RE.test(r.id)){ r.cloudId=r.id; changed=true; } });
+    });
+    const seedUser=id=>SEED_USER_IDS.indexOf(id)>=0;
+    const isPost=id=>typeof id==='string' && /^p\d+$/.test(id);
+    const isComment=id=>typeof id==='string' && (/^c\d+$/.test(id)||/^cR\d+$/.test(id));
+    const isComm=id=>typeof id==='string' && /^m\d+$/.test(id);
+    const isGoods=id=>typeof id==='string' && /^g\d+$/.test(id);
+    const isSeedObj=id=>isPost(id)||isComment(id)||isComm(id)||isGoods(id);
+    const take=(table,pred)=>{ const rows=Array.isArray(d[table])?d[table]:[]; const kept=rows.filter(pred); if(kept.length!==rows.length){ d[table]=kept; changed=true; } };
+    take('users', u=>!seedUser(u&&u.id));
+    take('posts', p=>!isPost(p&&p.id));
+    take('comments', c=>!isComment(c&&c.id));
+    take('commissions', c=>!isComm(c&&c.id));
+    take('goods', g=>!isGoods(g&&g.id));
+    take('bids', b=>b && !seedUser(b.userId) && !isComm(b.commissionId));
+    take('goodsWants', w=>w && !seedUser(w.userId) && !isGoods(w.goodsId));
+    take('likes', l=>l && !seedUser(l.userId) && !(isSeedObj(l.targetId)));
+    take('collections', c=>c && !seedUser(c.userId) && !(isSeedObj(c.targetId)));
+    take('follows', f=>f && !seedUser(f.from) && !seedUser(f.to));
+    take('reviews', r=>r && !seedUser(r.from) && !seedUser(r.to) && !isComm(r.commissionId));
+    take('transactions', t=>t && !seedUser(t.from) && !seedUser(t.to) && !isSeedObj(t.refId));
+    take('notifications', n=>n && !seedUser(n.userId) && !isSeedObj(n.refId));
+    take('reports', r=>r && !seedUser(r.reporterId) && !isSeedObj(r.targetId));
+    take('wallets', w=>w && !seedUser(w.userId));
+    take('auditLogs', a=>a && !(a.detail==='种子数据已生成' || seedUser(a.operator)));
+    return changed;
+  }
+
+  /* 表访问：非演示模式过滤掉任何残留的种子记录（双保险） */
+  function all(t){ const rows=db[t]||[]; return DEMO ? rows : rows.filter(x=>!(x&&x.seed)); }
   function find(t, id){ return (db[t]||[]).find(x=>x.id===id); }
   function findIdx(t, id){ return (db[t]||[]).findIndex(x=>x.id===id); }
   function insert(t, obj){ (db[t]=db[t]||[]).push(obj); save(); return obj; }
@@ -116,16 +171,7 @@ window.Store = (function(){
     const orderNo = (pfx,i)=> pfx + String(20260000000 + i*137);
 
     // 学院（八学院固定，名称不得改动）
-    db.colleges = [
-      {id:'col1',name:'人工智能学院',icon:'🤖',desc:'聚焦人工智能与机器学习前沿'},
-      {id:'col2',name:'文旅与公共管理学院',icon:'🏛️',desc:'培养文旅运营与公共管理人才'},
-      {id:'col3',name:'智能网联学院',icon:'🛰️',desc:'智能网联汽车与车联网技术'},
-      {id:'col4',name:'食品健康学院',icon:'🍎',desc:'食品科学与健康营养研究'},
-      {id:'col5',name:'数字商贸学院',icon:'💼',desc:'数字化商业与电子商务创新'},
-      {id:'col6',name:'艺术与新媒体学院',icon:'🎨',desc:'艺术设计与新媒体创作'},
-      {id:'col7',name:'智慧城建学院',icon:'🏙️',desc:'智慧城市与建筑工程技术'},
-      {id:'col8',name:'智能制造学院',icon:'⚙️',desc:'智能制造与工业自动化'}
-    ];
+    db.colleges = seedColleges();
 
     // 8 个用户（含管理员），分配到八学院
     db.users = [
@@ -498,6 +544,12 @@ window.Store = (function(){
     });
 
     audit('系统初始化','种子数据已生成','system');
+
+    /* 标记种子记录：仅 DEMO 模式可见；线上模式加载时会清理掉旧种子数据 */
+    ['users','posts','comments','likes','follows','collections','commissions','bids','goods','goodsWants',
+      'transactions','reviews','notifications','messages','reports','wallets','auditLogs'].forEach(function(t){
+      (db[t]||[]).forEach(function(r){ if(r && typeof r==='object') r.seed = true; });
+    });
   }
 
   /* ============ 云端数据同步：拉帖子/委托/闲置/评论填充本地 Store ============ */
@@ -514,6 +566,19 @@ window.Store = (function(){
     }
     var rec = Object.assign({ id:(idPrefix||'cloud_')+cloudItem.id, cloudId:cloudItem.id }, mapped);
     return insert(table, rec);
+  }
+  /* 以云端为准：云端完整列表里已不存在的本地云记录（被删除/下架）从本机移除。
+   * 只处理带 cloudId 且非本机待同步的记录；返回清理条数。 */
+  function pruneMissingCloud(table, cloudRows, limit){
+    if(!Array.isArray(cloudRows) || cloudRows.length >= (limit||100)) return 0;
+    var ids = {};
+    cloudRows.forEach(function(r){ if(r&&r.id) ids[r.id]=true; });
+    var removed = 0;
+    all(table).slice().forEach(function(x){
+      if(!x || !x.cloudId || x.pendingSync) return;
+      if(!ids[x.cloudId]){ remove(table, x.id); removed++; }
+    });
+    return removed;
   }
   function ensureUser(uid, college){
     if(uid && !find('users', uid)){
@@ -566,6 +631,25 @@ window.Store = (function(){
     var hit = all(table).find(function(x){ return x.cloudId===refId || x.id===refId; });
     return hit ? hit.id : null;
   }
+  /* 全量同步结束后再统一解析：收藏/点赞/通知里的云端 UUID → 本地 id。
+   * 这些数据比内容先拉取时只能存 UUID，等内容到位后必须再映射一次，否则「我的收藏/点赞」会查不到对象。 */
+  function resolveCloudRefs(){
+    all('collections').forEach(function(c){
+      var target = c && c.targetId && REF_TABLES[c.targetType] ? all(REF_TABLES[c.targetType]).find(function(x){ return x.cloudId===c.targetId || x.id===c.targetId; }) : null;
+      if(target && target.id!==c.targetId) update('collections', c.id, { targetId:target.id });
+    });
+    all('likes').forEach(function(l){
+      var table = l && l.targetType==='comment' ? 'comments' : 'posts';
+      var target = l && l.targetId ? all(table).find(function(x){ return x.cloudId===l.targetId || x.id===l.targetId; }) : null;
+      if(target && target.id!==l.targetId) update('likes', l.id, { targetId:target.id });
+    });
+    all('notifications').forEach(function(n){
+      var refId = n && (n.refCloudId || n.refId);
+      if(!n || !n.refType || !refId) return;
+      var local = toLocalRefId(n.refType, refId);
+      if(local && local!==n.refId) update('notifications', n.id, { refId:local });
+    });
+  }
   /* 按云端 id 确保帖子在本地：先查本地 cloudId，缺失则拉一次云端并 upsert。
    * 通知详情跳转使用，返回本地帖子或 null。 */
   async function ensureCloudPost(cloudId){
@@ -591,8 +675,8 @@ window.Store = (function(){
   }
 
   async function syncFromCloud(){
-    if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0};
-    var stats = {newPosts:0, newComms:0, newGoods:0, newComments:0};
+    if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0,ok:false,offline:true};
+    var stats = {newPosts:0, newComms:0, newGoods:0, newComments:0, ok:false};
     var missingAuthors = [];
     var ensureUser = function(uid, college){
       if(!uid) return;
@@ -631,6 +715,7 @@ window.Store = (function(){
           upsertByCloudId('posts', rp, mapCloudPost);
           if(isNew) stats.newPosts++;
         });
+        pruneMissingCloud('posts', posts, 100);
       }
       /* 拉委托（upsert） */
       const comms = await API.rest('commissions', {
@@ -659,6 +744,7 @@ window.Store = (function(){
           });
           if(isNew) stats.newComms++;
         });
+        pruneMissingCloud('commissions', comms, 100);
       }
       /* 拉闲置（upsert） */
       const goods = await API.rest('goods', {
@@ -682,6 +768,7 @@ window.Store = (function(){
           });
           if(isNew) stats.newGoods++;
         });
+        pruneMissingCloud('goods', goods, 100);
       }
       /* 拉评论（upsert：评论跨设备可见；云端 post_id 映射为本地帖子 id） */
       const comments = await API.rest('comments', {
@@ -715,6 +802,7 @@ window.Store = (function(){
             stats.newComments++;
           }
         });
+        pruneMissingCloud('comments', comments, 100);
       }
       /* 闲置咨询（wants）与接单申请（bids）跨设备同步：卖家/发布人也能看到对方设备发起的互动 */
       try{
@@ -744,7 +832,9 @@ window.Store = (function(){
         }
       }catch(e){ console.warn('[syncFromCloud] bids 失败', e&&e.message); }
       await loadPublicProfiles(missingAuthors);
+      resolveCloudRefs();
       save();
+      stats.ok = true;
       return stats;
     }catch(e){ console.warn('[syncFromCloud] 拉取失败', e); return stats; }
   }
@@ -755,7 +845,7 @@ window.Store = (function(){
    */
   async function syncUserData(userId){
     if(!userId || !window.API || !API.isOnline()) return;
-    var synced = { profile:false, notifications:0, collections:0, follows:0, posts:0, commissions:0, goods:0, reviews:0, transactions:0 };
+    var synced = { profile:false, notifications:0, collections:0, likes:0, follows:0, posts:0, commissions:0, goods:0, reviews:0, transactions:0 };
 
     /* 1. profile + wallet（经 API.me 拉取，含余额） */
     try{
@@ -811,6 +901,27 @@ window.Store = (function(){
       }
     }catch(e){ console.warn('[syncUserData] collections 失败', e&&e.message); }
 
+    /* 3.5 likes（该用户的点赞；云端 target_id 是 UUID，末尾统一映射为本地 id） */
+    try{
+      var likes = await API.rest('likes', {
+        select:'id,user_id,target_type,target_id,created_at',
+        filters:{ user_id:'eq.'+userId },
+        order:'created_at.desc', limit:500, noCache:true
+      });
+      if(Array.isArray(likes)){
+        likes.forEach(function(rl){
+          var table = rl.targetType==='comment' ? 'comments' : 'posts';
+          var localTarget = all(table).find(x=>x.cloudId===rl.targetId || x.id===rl.targetId);
+          var exist = all('likes').find(l=>l.cloudId===rl.id || l.id===rl.id
+            || (!l.cloudId && localTarget && l.userId===rl.userId && l.targetType===rl.targetType && l.targetId===localTarget.id));
+          var rec = { userId:rl.userId, targetType:rl.targetType, targetId:localTarget?localTarget.id:rl.targetId, ts:rl.createdAt, cloudId:rl.id };
+          if(exist) update('likes', exist.id, rec);
+          else insert('likes', Object.assign({ id:'cloud_'+rl.id }, rec));
+        });
+        synced.likes = likes.length;
+      }
+    }catch(e){ console.warn('[syncUserData] likes 失败', e&&e.message); }
+
     /* 4. follows（该用户的关注与被关注，用于多设备同步关注列表） */
     try{
       var follows = await API.rest('follows', {
@@ -828,8 +939,9 @@ window.Store = (function(){
           if(exist) update('follows', exist.id, rec);
           else insert('follows', Object.assign({ id:'cloud_'+rf.id }, rec));
         });
-        /* 用本地 follows 表重建相关用户的 follows/fans 数组（自己与他人主页的关注/粉丝数都靠它） */
-        if(validFollows.length){
+        /* 用本地 follows 表重建相关用户的 follows/fans 数组（自己与他人主页的关注/粉丝数都靠它）
+         * 若后端 select 白名单裁掉字段（validFollows 为空但返回非空）则跳过，避免误清空 */
+        if(validFollows.length || follows.length===0){
           var rows = all('follows');
           all('users').forEach(function(uu){
             uu.follows = rows.filter(f=>f.from===uu.id).map(f=>f.to);
@@ -843,12 +955,13 @@ window.Store = (function(){
     /* 5. my posts（作者=该用户） */
     try{
       var myPosts = await API.rest('posts', {
-        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,like_count,comment_count,created_at,updated_at',
+        select:'id,author_id,title,content,tags,college_id,images,anonymous,is_notice,like_count,comment_count,status,created_at,updated_at',
         filters:{ author_id:'eq.'+userId },
         order:'created_at.desc', limit:200, noCache:true
       });
       if(Array.isArray(myPosts)){
         myPosts.forEach(function(rp){
+          if(rp.status && rp.status!=='active') return;
           upsertByCloudId('posts', rp, mapCloudPost);
         });
         synced.posts = myPosts.length;
@@ -939,6 +1052,9 @@ window.Store = (function(){
         synced.transactions = txs.length;
       }
     }catch(e){ console.warn('[syncUserData] transactions 失败', e&&e.message); }
+
+    /* 内容/互动都拉完后，把云端 UUID 统一映射成本地 id */
+    resolveCloudRefs();
 
     save();
     console.log('[syncUserData] 同步完成', synced);

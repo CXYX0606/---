@@ -33,6 +33,8 @@ ctx.navigator = { onLine: false, userAgent: 'node' };
 ctx.location = { hash: '#/login', href: 'file:///index.html', pathname: '/index.html', search: '' };
 ctx.addEventListener = () => {}; ctx.removeEventListener = () => {};
 ctx.Image = function () {};
+/* 冒烟测试覆盖本地种子路径：显式开启演示模式（线上默认不注入种子） */
+ctx.__CAMPUSHUB_OVERRIDE__ = { demo: true };
 vm.createContext(ctx);
 
 ['utils.js', 'config.js', 'api.js', 'session.js', 'store.js', 'service.js'].forEach(f =>

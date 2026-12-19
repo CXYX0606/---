@@ -25,8 +25,17 @@
         if(window.API) await API.health();
       }catch(e){
         console.warn('[health] 健康检查未通过，等待实际请求重试', e&&e.message);
+        showDegradedBanner('暂时无法连接云端：当前只显示本机已缓存内容，恢复网络后会自动同步');
       }
       /* 会话恢复 + 多设备互通：从云端全量同步该用户个人数据，使本机数据与云端一致 */
+      if(window.Sess && Sess.isLogin() && Sess.user){
+        /* 旧版本地种子账号已清理：本机缓存的会话用户不存在时直接退出，避免展示失效数据 */
+        if(!Store.find('users', Sess.user.id)){
+          console.warn('[session] 本地会话账号已失效，清除会话');
+          try{ Sess.clear(); Store.clearSession(); }catch(e){}
+          if(window.Router) Router.render();
+        }
+      }
       if(window.Sess && Sess.isLogin() && Sess.user){
         /* 先检查本机是否已被其他设备踢出，是则强制登出，不再同步 */
         await checkKicked();
@@ -41,7 +50,14 @@
         }
       }
       /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
-      try{ if(window.Store && Store.syncFromCloud){ await Store.syncFromCloud(); if(window.Router) Router.render(); } }catch(e){ console.warn('[syncFromCloud]', e); }
+      try{
+        if(window.Store && Store.syncFromCloud){
+          const st = await Store.syncFromCloud();
+          if(st && st.ok) removeDegradedBanner();
+          else showDegradedBanner('云端数据暂时拉取失败：当前只显示本机已缓存内容，恢复后会自动刷新');
+          if(window.Router) Router.render();
+        }
+      }catch(e){ console.warn('[syncFromCloud]', e); }
       /* 校园区域以服务端配置为准；登录后拉取课表与推荐，保证多设备一致 */
       try{
         if(window.Campus){
@@ -54,12 +70,15 @@
   }
   function showDegradedBanner(text){
     const app=document.getElementById('app'); if(!app) return;
+    const old=document.querySelector('[data-degraded-banner]');
+    if(old){ old.textContent=text; return; }
     const bar=document.createElement('div');
     bar.setAttribute('data-degraded-banner','1');
     bar.className='card'; bar.style.cssText='background:#fff7e0;border:1px solid #ffe0b3;color:#b07b1a;padding:10px 12px;margin:8px 12px;font-size:12px;border-radius:12px;';
     bar.textContent=text;
     app.parentNode.insertBefore(bar, app);
   }
+  function removeDegradedBanner(){ const bar=document.querySelector('[data-degraded-banner]'); if(bar) bar.remove(); }
 
   /* ============ 被踢出检测：本机会话被其他设备吊销时强制登出 ============ */
   let _kickedChecking = false;
@@ -123,6 +142,8 @@
       try{
         if(window.Store && Store.syncFromCloud){
           const stats = await Store.syncFromCloud();
+          if(stats && stats.ok) removeDegradedBanner();
+          else if(stats && stats.offline===false) showDegradedBanner('云端数据暂时拉取失败：当前只显示本机已缓存内容，恢复后会自动刷新');
           if(stats && (stats.newPosts||stats.newComms||stats.newGoods||stats.newComments) && window.Router){
             Router.render();
           }
