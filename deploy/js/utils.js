@@ -125,6 +125,7 @@ window.U = (function(){
       '已完成':'s-done','已取消':'s-cancel','已过期':'s-expire',
       '在售':'s-onsale','已预订':'s-booked','已售出':'s-sold','已下架':'s-off',
       '待处理':'s-wait','已接受':'s-done','已拒绝':'s-cancel','已处理':'s-done',
+      '待回应':'s-wait','已反报价':'s-check','待面交':'s-doing','好评':'s-done','中评':'s-check','差评':'s-cancel',
       '已认证':'s-done','未认证':'s-cancel','待验收中':'s-check' };
     return `<span class="status ${map[s]||'s-cancel'}">${esc(s)}</span>`; }
   function stars(n){ n=Math.round(n||0); return '<span class="stars">'+'★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(0,5-n)+'</span>'; }

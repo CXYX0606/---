@@ -121,6 +121,7 @@ window.GoodsPage = (function(){
       </div>
       ${isSeller?sellerBtns(g):''}
       ${u&&!isSeller?buyerPanel(g,myWant):''}
+      ${u?'<div id="gd_negot"></div>':''}
       ${canPay?`<button class="btn btn-block btn-line mb8" onclick="GoodsPage._pay('${g.id}')">模拟支付 ${U.money(g.price)}</button>`:''}
       ${!u&&g.status!=='已售出'&&g.status!=='已下架'?`<button class="btn btn-block btn-line mb8" onclick="Router.go('/login')">登录后预订 / 购买</button>`:''}
       <div class="row between">
@@ -178,8 +179,16 @@ window.GoodsPage = (function(){
         U.removeLoading();
         const r=S.Goods.pay(id,me().id);
         if(r&&r.ok===false){ U.toastError(r.msg||'支付失败，请重试'); return; }
-        U.toastSuccess('支付成功，物品已售出');
-        Router.go('/goods/'+id);
+        /* 支付成功后由服务端生成面交确认单：买卖双方都确认后才算交易结束 */
+        const finish=function(){ U.toastSuccess('支付成功，等待双方确认面交'); Router.go('/goods/'+id); };
+        if(S.Goods.openTrade){
+          Promise.resolve(r.cloudSync||null)
+            .then(function(){ return S.Goods.openTrade(id); })
+            .then(finish)
+            .catch(finish);
+        } else {
+          finish();
+        }
       }, 1500);
     }, 800);
   }
@@ -205,6 +214,191 @@ window.GoodsPage = (function(){
     U.toastSuccess('已撤回申请'); if(w) Router.go('/goods/'+w.goodsId);
   }); }
 
+  /* ============ 交易闭环：还价记录 / 面交确认 / 互评（服务端为准，多设备一致） ============ */
+  let _negTimer=null;
+  function afterRender(ctx){
+    const path=(ctx&&ctx.path)||Router.current||'';
+    const m=/^\/goods\/([^/]+)$/.exec(path);
+    if(_negTimer){ clearInterval(_negTimer); _negTimer=null; }
+    if(!m) return;
+    const gid=m[1];
+    _loadNegotiation(gid, false);
+    /* 多设备一致：停留在详情页时每 8 秒静默刷新协商/面交状态 */
+    if(me() && window.API && API.isOnline()){
+      _negTimer=setInterval(function(){
+        if(document.hidden) return;
+        if(Router.current!=='/goods/'+gid){ clearInterval(_negTimer); _negTimer=null; return; }
+        _loadNegotiation(gid, true);
+      }, 8000);
+    }
+  }
+  function _loadNegotiation(gid, silent){
+    const box=document.getElementById('gd_negot'); if(!box) return;
+    if(!me()){ box.innerHTML=''; return; }
+    const g=Store.find('goods',gid);
+    if(!g||!g.cloudId){ box.innerHTML=''; return; }
+    if(!(window.API&&API.isOnline())){ box.innerHTML='<div class="card card-pad muted">还价 / 面交确认 / 互评需联网后使用。</div>'; return; }
+    if(!silent) box.innerHTML='<div class="card card-pad muted">协商状态加载中…</div>';
+    S.Goods.negotiation(gid).then(function(r){
+      const el=document.getElementById('gd_negot'); if(!el) return;
+      if(!r||r.ok===false){ el.innerHTML='<div class="card card-pad muted">'+U.esc((r&&r.msg)||'协商状态加载失败')+'</div>'; return; }
+      el.innerHTML=negotiationHtml(gid, r.data||{});
+    }).catch(function(){
+      const el=document.getElementById('gd_negot'); if(el) el.innerHTML='<div class="card card-pad muted">加载失败，请稍后重试</div>';
+    });
+  }
+  function offerRow(o, role){
+    const canAct = o.status==='待回应' && ((role==='seller'&&o.fromRole==='buyer')||(role==='buyer'&&o.fromRole==='seller'));
+    const label = o.fromRole==='buyer' ? '买家出价' : '卖家还价';
+    const msg = o.message ? '<div class="muted">'+U.esc(o.message)+'</div>' : '';
+    const act = canAct
+      ? '<div style="display:flex;flex-direction:column;gap:6px">'
+        +'<button class="btn btn-sm" onclick="GoodsPage._offerAccept(\''+o.id+'\')">接受</button>'
+        +'<button class="btn btn-sm btn-line" onclick="GoodsPage._offerReject(\''+o.id+'\')">拒绝</button>'
+        +'<button class="btn btn-sm btn-line" onclick="GoodsPage._offerCounter(\''+o.id+'\','+(Number(o.amount)||0)+')">反报价</button>'
+        +'</div>'
+      : '';
+    return '<div class="row between" style="align-items:flex-start;margin-top:8px">'
+      +'<div class="grow"><div><b>'+label+'</b> '+U.money(o.amount)+' '+U.statusTag(o.status)+'</div>'
+      +msg
+      +'<div class="muted" style="font-size:11px">第 '+(o.round||1)+' 轮 · '+U.fmtTime(o.createdAt)+'</div></div>'
+      +act
+      +'</div>';
+  }
+  function reviewHtml(t, reviews, role){
+    const myId=me()?me().id:'';
+    const mine=reviews.filter(function(r){ return r.fromUser===myId; })[0];
+    let rows='';
+    if(!reviews.length) rows='<div class="muted mt8">暂无评价</div>';
+    else rows=reviews.map(function(r){
+      return '<div style="border-top:1px solid var(--border);margin-top:8px;padding-top:8px">'
+        +'<div><b>'+U.esc(r.fromName||'用户')+'</b> 评价 <b>'+U.esc(r.toName||'用户')+'</b> '+U.statusTag(r.rating)+'</div>'
+        +(r.content?'<div class="muted">'+U.esc(r.content)+'</div>':'')
+        +'<div class="muted" style="font-size:11px">'+U.fmtTime(r.createdAt)+'</div></div>';
+    }).join('');
+    let actions='';
+    if(role==='buyer'||role==='seller'){
+      actions = mine
+        ? '<div class="muted mt8">你已评价，不能重复评价。</div>'
+        : '<div class="row gap8 mt8"><button class="btn btn-sm" onclick="GoodsPage._review(\''+t.id+'\',\'好评\')">好评</button>'
+          +'<button class="btn btn-sm btn-line" onclick="GoodsPage._review(\''+t.id+'\',\'中评\')">中评</button>'
+          +'<button class="btn btn-sm btn-line" onclick="GoodsPage._review(\''+t.id+'\',\'差评\')">差评</button></div>';
+    }
+    return '<div class="card card-pad"><b>交易互评</b>'+rows+actions
+      +'<div class="muted mt8" style="font-size:11px">好评 +信用分，差评 -信用分（按 credit_rules 配置），中评不加减分。</div></div>';
+  }
+  function negotiationHtml(gid, d){
+    const role=d.myRole||'visitor';
+    if(role==='visitor') return '';
+    const offers=d.offers||[];
+    let html='';
+    if(role==='seller'||role==='admin'){
+      html+='<div class="card card-pad"><div class="row between"><b>买家还价记录</b><span class="muted">'+offers.length+' 条</span></div>';
+      if(!offers.length){
+        html+='<div class="muted mt8">暂无买家出价；买家可在详情页出价还价。</div>';
+      }else{
+        const map={};
+        offers.forEach(function(o){ (map[o.buyerId]=map[o.buyerId]||[]).push(o); });
+        Object.keys(map).forEach(function(uid){
+          const list=map[uid];
+          const name=(list[0]&&list[0].buyerName)||'买家';
+          html+='<div style="border-top:1px solid var(--border);margin-top:8px;padding-top:8px"><b>'+U.esc(name)+'</b>'
+            +list.map(function(o){ return offerRow(o, role); }).join('')+'</div>';
+        });
+      }
+      html+='</div>';
+    }else{
+      const pending=offers.some(function(o){ return o.status==='待回应'; });
+      html+='<div class="card card-pad"><div class="row between"><b>我的出价</b>'
+        +(d.goodsStatus==='在售'&&!pending?'<button class="btn btn-sm" onclick="GoodsPage._offer(\''+gid+'\')">出价还价</button>':'')
+        +'</div>';
+      if(!offers.length) html+='<div class="muted mt8">还没有出价，可向卖家还价。</div>';
+      else html+=offers.map(function(o){ return offerRow(o, role); }).join('');
+      html+='</div>';
+    }
+    const t=d.trade;
+    if(t && t.status==='已取消'){
+      html+='<div class="card card-pad"><div class="row between"><b>面交确认</b>'+U.statusTag('已取消')+'</div>'
+        +'<div class="muted mt8">该笔面交交易已关闭（预订被取消或超时释放），无法继续确认与评价。</div></div>';
+    }else if(t){
+      const isBuyer=role==='buyer';
+      const mine=isBuyer?t.buyerConfirmed:t.sellerConfirmed;
+      const both=t.status==='已完成';
+      html+='<div class="card card-pad"><div class="row between"><b>面交确认</b>'+U.statusTag(t.status)+'</div>'
+        +'<div class="muted mt8">成交金额 '+U.money(t.amount)+' · 买家 '+U.esc(t.buyerName||'')+' · 卖家 '+U.esc(t.sellerName||'')+'</div>'
+        +'<div class="mt8"><span class="tag '+(t.buyerConfirmed?'tag-green':'tag-gray')+'">买家'+(t.buyerConfirmed?'已确认':'待确认')+'</span>'
+        +'<span class="tag '+(t.sellerConfirmed?'tag-green':'tag-gray')+'">卖家'+(t.sellerConfirmed?'已确认':'待确认')+'</span></div>'
+        +'<div class="muted mt8" style="font-size:12px">'+(both?'双方均已确认，交易完成。':(mine?'你已确认，等待对方确认后交易完成。':'双方都确认后交易才算结束，单方确认不会完成交易。'))+'</div>'
+        +((role==='buyer'||role==='seller')&&!both&&!mine?'<button class="btn btn-block mt8" onclick="GoodsPage._confirmTrade(\''+t.id+'\')">确认已面交</button>':'')
+        +'</div>';
+      if(both) html+=reviewHtml(t, d.reviews||[], role);
+    }else if((role==='buyer'||role==='seller')&&(d.goodsStatus==='已预订'||d.goodsStatus==='已售出')){
+      html+='<div class="card card-pad"><b>面交确认</b><div class="muted mt8">该笔交易尚未建立面交确认单，买卖任一方均可发起。</div>'
+        +'<button class="btn btn-block mt8" onclick="GoodsPage._openTrade(\''+gid+'\')">发起面交确认</button></div>';
+    }
+    return html;
+  }
+  function _curGoodsId(){ const m=/^\/goods\/([^/]+)$/.exec(Router.current||''); return m?m[1]:''; }
+  function _run(p, okMsg){
+    U.loading('处理中…');
+    return Promise.resolve(p).then(function(r){
+      U.removeLoading();
+      if(!r||r.ok===false){ U.toastError((r&&r.msg)||'操作失败'); return false; }
+      U.toastSuccess(okMsg||'操作成功');
+      const gid=_curGoodsId();
+      if(gid && Router.current==='/goods/'+gid) Router.render(); else if(gid) Router.go('/goods/'+gid);
+      return true;
+    }).catch(function(e){ U.removeLoading(); U.toastError((e&&e.message)||'操作失败'); return false; });
+  }
+  function _offer(gid){
+    const g=Store.find('goods',gid);
+    U.modal({ title:'出价还价', html:
+      '<div class="field"><label>你的出价（¥）</label><input id="of_amt" type="number" placeholder="'+(g?'参考标价 '+U.money(g.price):'')+'"></div>'
+      +'<div class="field"><label>留言（选填）</label><textarea id="of_msg" rows="2" placeholder="如：可以小刀吗，今晚可面交"></textarea></div>'
+      +'<p class="muted">同一时间你只能有一条待回应出价；卖家可接受、拒绝或反报价。</p>',
+      buttons:[{text:'取消',cls:'btn-line'},{text:'提交出价',handler:function(){
+        const amt=Number(document.getElementById('of_amt').value);
+        const msg=document.getElementById('of_msg').value.trim();
+        if(!(amt>0)){ U.toast('出价需大于 0'); return false; }
+        _run(S.Goods.offer(gid, amt, msg), '出价已提交，等待卖家回应');
+      }}] });
+  }
+  function _offerCounter(offerId, amount){
+    U.modal({ title:'反报价', html:
+      '<div class="field"><label>你的还价（¥）</label><input id="ct_amt" type="number" value="'+(Number(amount)||'')+'"></div>'
+      +'<div class="field"><label>留言（选填）</label><textarea id="ct_msg" rows="2" placeholder="说明你的价格"></textarea></div>'
+      +'<p class="muted">反报价后，对方可接受、拒绝或继续还价。</p>',
+      buttons:[{text:'取消',cls:'btn-line'},{text:'提交还价',handler:function(){
+        const amt=Number(document.getElementById('ct_amt').value);
+        const msg=document.getElementById('ct_msg').value.trim();
+        if(!(amt>0)){ U.toast('还价需大于 0'); return false; }
+        _run(S.Goods.offerAction(offerId,'counter',{amount:amt,message:msg}), '还价已提交');
+      }}] });
+  }
+  function _offerAccept(offerId){
+    U.confirm('接受该出价？商品将锁定给该买家并生成面交确认单。', function(){
+      _run(S.Goods.offerAction(offerId,'accept'), '已接受出价');
+    });
+  }
+  function _offerReject(offerId){
+    U.confirm('确认拒绝该出价？', function(){ _run(S.Goods.offerAction(offerId,'reject'), '已拒绝出价'); });
+  }
+  function _confirmTrade(tradeId){
+    U.confirm('确认已与对方当面完成交易？双方都确认后交易才结束。', function(){
+      _run(S.Goods.confirmTrade(tradeId), '已确认面交');
+    });
+  }
+  function _openTrade(gid){ _run(S.Goods.openTrade(gid), '已发起面交确认'); }
+  function _review(tradeId, rating){
+    U.modal({ title:'交易评价 · '+rating, html:
+      '<div class="field"><label>评价内容（选填）</label><textarea id="rv_content" rows="3" placeholder="说说这次面交体验"></textarea></div>'
+      +'<p class="muted">每人每笔交易只能评价一次，提交后不可修改。好评加分、差评扣分，均写入信用流水。</p>',
+      buttons:[{text:'取消',cls:'btn-line'},{text:'提交评价',handler:function(){
+        const c=document.getElementById('rv_content').value.trim();
+        _run(S.Goods.reviewTrade(tradeId, rating, c), '评价已提交');
+      }}] });
+  }
+
   /* 地图定位占位：地图 SDK 需后端配置 key，当前手动输入楼栋级地址兜底 */
   function _pickLoc(){
     U.modal({ title:'选择位置', html:`
@@ -223,5 +417,6 @@ window.GoodsPage = (function(){
     });
   }
 
-  return { list, newGoods, detail, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _pickLoc, _applyPrice, _clearPrice };
+  return { list, newGoods, detail, afterRender, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _pickLoc, _applyPrice, _clearPrice,
+    _offer, _offerCounter, _offerAccept, _offerReject, _confirmTrade, _openTrade, _review };
 })();

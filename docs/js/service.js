@@ -883,12 +883,56 @@ window.S = (function(){
       // 拒绝其他待处理想要
       Store.where('goodsWants',x=>x.goodsId===goodsId&&x.status==='待处理').forEach(o=>Store.update('goodsWants',o.id,{status:'已拒绝'}));
       notify(g.sellerId,'闲置售出',User.get(userId)?.name+' 购买了你的《'+g.title+'》','goods',goodsId);
+      /* 云端落库 Promise 一并返回：调用方需等买家/售出状态同步后再发起面交确认 */
+      let cloudSync=Promise.resolve();
       if(window.API&&API.isOnline()&&g.cloudId){
-        API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已售出',buyerId:userId,soldAt:new Date().toISOString(),updatedAt:new Date().toISOString()})
+        cloudSync = API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已售出',buyerId:userId,soldAt:new Date().toISOString(),updatedAt:new Date().toISOString()})
           .catch(e=>console.warn('[pay]云端失败',e&&e.message));
       }
       Store.audit('闲置交易',g.title,userId);
-      return {ok:true};
+      return {ok:true, cloudSync};
+    },
+    /* ---------- 闲置交易闭环：还价 / 面交双方确认 / 完成后互评（服务端为准，多设备一致） ---------- */
+    _tradeGate(goodsId){
+      const g=Store.find('goods',goodsId);
+      if(!g) return {ok:false,msg:'物品不存在'};
+      if(!(window.API && API.isOnline())) return {ok:false,msg:'当前为离线模式，还价/面交确认/互评需联网后使用'};
+      if(!g.cloudId) return {ok:false,msg:'该物品尚未同步到云端，请稍后刷新重试'};
+      return {ok:true,goods:g,cloudId:g.cloudId};
+    },
+    async negotiation(goodsId){
+      const gate=Goods._tradeGate(goodsId); if(!gate.ok) return gate;
+      try{ const data=await API.goodsNegotiation(gate.cloudId); return {ok:true,data}; }
+      catch(e){ return {ok:false,msg:(e&&e.message)||'加载协商记录失败'}; }
+    },
+    async offer(goodsId, amount, message){
+      const gate=Goods._tradeGate(goodsId); if(!gate.ok) return gate;
+      try{ await API.goodsOffer(gate.cloudId, amount, message||''); await Store.syncFromCloud(); return {ok:true}; }
+      catch(e){ return {ok:false,msg:(e&&e.message)||'出价失败'}; }
+    },
+    async offerAction(offerId, action, body){
+      if(!(window.API && API.isOnline())) return {ok:false,msg:'当前为离线模式，需联网后操作'};
+      try{ await API.goodsOfferAction(offerId, action, body||{}); await Store.syncFromCloud(); return {ok:true}; }
+      catch(e){ return {ok:false,msg:(e&&e.message)||'操作失败'}; }
+    },
+    async openTrade(goodsId){
+      const gate=Goods._tradeGate(goodsId); if(!gate.ok) return gate;
+      try{ const trade=await API.goodsOpenTrade(gate.cloudId); await Store.syncFromCloud(); return {ok:true,trade}; }
+      catch(e){ return {ok:false,msg:(e&&e.message)||'发起面交确认失败'}; }
+    },
+    async confirmTrade(tradeId){
+      if(!(window.API && API.isOnline())) return {ok:false,msg:'当前为离线模式，需联网后确认面交'};
+      try{ const data=await API.goodsTradeConfirm(tradeId); await Store.syncFromCloud(); return {ok:true,data}; }
+      catch(e){ return {ok:false,msg:(e&&e.message)||'确认失败'}; }
+    },
+    async reviewTrade(tradeId, rating, content){
+      if(!(window.API && API.isOnline())) return {ok:false,msg:'当前为离线模式，需联网后评价'};
+      try{
+        const data=await API.goodsTradeReview(tradeId, rating, content||'');
+        const to=data&&data.toUser, score=data&&data.creditScore;
+        if(to && typeof score==='number'){ if(Store.find('users',to)) Store.update('users',to,{credit:score}); }
+        return {ok:true,data};
+      }catch(e){ return {ok:false,msg:(e&&e.message)||'评价失败'}; }
     },
     remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
       Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },

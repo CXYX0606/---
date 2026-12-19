@@ -1,5 +1,5 @@
 #!/bin/bash
-# scripts/selfTest.sh —— 自测一键执行脚本（V-01~V-11）
+# scripts/selfTest.sh —— 自测一键执行脚本（V-01~V-12）
 
 set -e
 DIR="$(dirname "$0")/selfTest"
@@ -8,7 +8,7 @@ FAIL=0
 
 echo "=== 校园帮腾讯云后端自测 ==="
 
-for v in v01_health v02_auth v03_forum v04_commission v05_goods v06_permission v07_seed v08_dualmode v09_admin v10_security v11_offline; do
+for v in v01_health v02_auth v03_forum v04_commission v05_goods v06_permission v07_seed v08_dualmode v09_admin v10_security v11_offline v12_goods_trade; do
   FILE="$DIR/${v}.js"
   if [ ! -f "$FILE" ]; then
     echo "· $v 跳过（脚本未创建）"

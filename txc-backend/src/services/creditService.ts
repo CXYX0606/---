@@ -75,6 +75,21 @@ export async function applyCredit(
       [userId, rule.delta, beforeVal, afterVal, ruleCode, refId ?? null, reason, operator, idempotentKey],
     );
 
+    // 7. 写审计（审计日志只追加；operator 非 uuid（如 system）时不写 operator_id）
+    const operatorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(operator)
+      ? operator
+      : null;
+    await client.query(
+      `INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id)
+       VALUES ($1, $2, $3, 'user', $4)`,
+      [
+        rule.delta < 0 ? "信用扣分" : "信用加分",
+        `用户 ${userId} ${ruleCode} ${rule.delta}（${beforeVal}→${afterVal}）${reason ? `：${reason}` : ""}｜操作者 ${operator}`,
+        operatorId,
+        userId,
+      ],
+    );
+
     return { userId, ruleCode, delta: rule.delta, beforeVal, afterVal, idempotentKey };
   });
 }

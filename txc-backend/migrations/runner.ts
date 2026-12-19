@@ -30,6 +30,7 @@ const ORDER = [
   "015_rls_write_policies.sql",
   "017_campus_area_schedule.sql",
   "018_schedule_pdf_weeks.sql",
+  "019_goods_trade_loop.sql",
 ];
 
 interface RunResult {

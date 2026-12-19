@@ -254,9 +254,10 @@ window.Components = (function(){
   function empty(icon, text){ return `<div class="empty"><span class="ic">${icon||'📭'}</span>${U.esc(text||'暂无数据')}</div>`; }
   function loadingState(text){ return `<div class="loading"><div class="spinner"></div><div class="muted" style="margin-top:8px">${U.esc(text||'加载中…')}</div></div>`; }
 
-  // 渲染后钩子：停用 AI 悬浮入口；启动急单倒计时
+  // 渲染后钩子：停用 AI 悬浮入口；启动急单倒计时；闲置详情加载协商/面交/评价状态
   function afterRender(ctx){
     try{ if(window.Campus) Campus.ensureCountdown(); }catch(e){}
+    try{ if(window.GoodsPage && GoodsPage.afterRender) GoodsPage.afterRender(ctx); }catch(e){ console.warn('[goods] 协商面板加载失败', e); }
   }
 
   return { navbar, topRight, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,

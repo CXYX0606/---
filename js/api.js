@@ -574,6 +574,26 @@ window.API = (function () {
     return request({ path: '/api/bids/' + encodeURIComponent(bidId) + '/reapply', method: 'POST', body: { quote: quote, note: note || '' } });
   }
 
+  /* ============ 闲置交易闭环（还价 / 面交确认 / 互评，全部以服务端为准） ============ */
+  function goodsNegotiation(goodsId) {
+    return request({ path: '/api/goods/' + encodeURIComponent(goodsId) + '/negotiation', cache: false });
+  }
+  function goodsOffer(goodsId, amount, message) {
+    return request({ path: '/api/goods/' + encodeURIComponent(goodsId) + '/offers', method: 'POST', body: { amount: amount, message: message || '' }, cache: false });
+  }
+  function goodsOfferAction(offerId, action, body) {
+    return request({ path: '/api/goods/offers/' + encodeURIComponent(offerId) + '/' + action, method: 'POST', body: body || {}, cache: false });
+  }
+  function goodsOpenTrade(goodsId) {
+    return request({ path: '/api/goods/' + encodeURIComponent(goodsId) + '/trade', method: 'POST', body: {}, cache: false });
+  }
+  function goodsTradeConfirm(tradeId) {
+    return request({ path: '/api/goods/trades/' + encodeURIComponent(tradeId) + '/confirm', method: 'POST', body: {}, cache: false });
+  }
+  function goodsTradeReview(tradeId, rating, content) {
+    return request({ path: '/api/goods/trades/' + encodeURIComponent(tradeId) + '/review', method: 'POST', body: { rating: rating, content: content || '' }, cache: false });
+  }
+
   /* ============ 校园区域 / 课表 / 顺路推荐 ============ */
   function campusAreas() {
     return request({ path: '/api/campus/areas', auth: false, cache: false });
@@ -651,6 +671,12 @@ window.API = (function () {
     withdrawWant: withdrawWant,
     withdrawBid: withdrawBid,
     reapplyBid: reapplyBid,
+    goodsNegotiation: goodsNegotiation,
+    goodsOffer: goodsOffer,
+    goodsOfferAction: goodsOfferAction,
+    goodsOpenTrade: goodsOpenTrade,
+    goodsTradeConfirm: goodsTradeConfirm,
+    goodsTradeReview: goodsTradeReview,
     campusAreas: campusAreas,
     campusSchedule: campusSchedule,
     campusSaveSchedule: campusSaveSchedule,

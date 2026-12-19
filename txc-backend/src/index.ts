@@ -20,6 +20,7 @@ import { creditRoutes } from "./routes/credit.js";
 import { aiRoutes } from "./routes/ai.js";
 import { uploadsRoutes } from "./routes/uploads.js";
 import { goodsReservationRoutes } from "./routes/goodsReservation.js";
+import { goodsTradeRoutes } from "./routes/goodsTrade.js";
 import { bidsRoutes } from "./routes/bids.js";
 import { campusRoutes } from "./routes/campus.js";
 import { commissionRoutes } from "./routes/commissions.js";
@@ -93,6 +94,7 @@ async function bootstrap(): Promise<FastifyInstance> {
   await aiRoutes(app);
   await uploadsRoutes(app);
   await goodsReservationRoutes(app);
+  await goodsTradeRoutes(app);
   await bidsRoutes(app);
   await campusRoutes(app);
   await commissionRoutes(app);

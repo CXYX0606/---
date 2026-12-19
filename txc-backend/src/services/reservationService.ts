@@ -19,6 +19,16 @@ interface ReleasedRow {
   buyer_id: string | null;
 }
 
+// 迁移未执行时（goods_trades 不存在）预订流程仍可用，仅跳过面交单清理
+async function goodsTradeTableExists(): Promise<boolean> {
+  try {
+    const result = await query<{ ok: boolean }>("SELECT to_regclass('public.goods_trades') IS NOT NULL AS ok");
+    return !!result.rows[0]?.ok;
+  } catch {
+    return false;
+  }
+}
+
 // 释放超时未支付的预订：商品回到「在售」，对应预订记录转为「已拒绝」
 export async function releaseExpiredReservations(force = false): Promise<number> {
   const nowTs = Date.now();
@@ -27,6 +37,7 @@ export async function releaseExpiredReservations(force = false): Promise<number>
 
   // 以 goods.updated_at 作为「预订开始时间」：卖家接受预订时后端会刷新这一列
   const expired = `status = '已预订' AND updated_at < now() - interval '${RESERVE_TTL_HOURS} hours'`;
+  const hasTradeTable = await goodsTradeTableExists();
 
   let released: ReleasedRow[] = [];
   try {
@@ -46,6 +57,13 @@ export async function releaseExpiredReservations(force = false): Promise<number>
          WHERE ${expired} RETURNING id`,
       );
       const updatedIds = new Set(updated.rows.map((row) => row.id));
+      if (hasTradeTable && updatedIds.size > 0) {
+        await client.query(
+          `UPDATE goods_trades SET status = '已取消', updated_at = now()
+           WHERE status = '待面交' AND goods_id = ANY($1::uuid[])`,
+          [Array.from(updatedIds)],
+        );
+      }
       return stale.rows.filter((row) => updatedIds.has(row.id));
     });
   } catch (err) {
@@ -95,6 +113,13 @@ export async function cancelReservation(goodsId: string, actorId: string): Promi
   );
   if (released.rows.length === 0) throw new ApiError("INVALID_STATE", "该物品当前没有可取消的预订", 409);
 
+  if (await goodsTradeTableExists()) {
+    await query(
+      "UPDATE goods_trades SET status = '已取消', updated_at = now() WHERE goods_id = $1 AND status = '待面交'",
+      [goodsId],
+    );
+  }
+
   const targetUserId = goods.seller_id === actorId ? goods.buyer_id : goods.seller_id;
   await notifyUser(
     targetUserId,
@@ -132,6 +157,7 @@ export async function withdrawWant(wantId: string, actorId: string): Promise<Rec
   if (want.status === "已拒绝") throw new ApiError("INVALID_STATE", "该申请已结束，无需撤回", 409);
 
   const accepted = want.status === "已接受";
+  const hasTradeTable = await goodsTradeTableExists();
   await withTx(async (client) => {
     await client.query("UPDATE wants SET status = '已拒绝' WHERE id = $1 AND status = $2", [wantId, want.status]);
     // 卖家已接受的预订被买家撤回：商品同时回到在售，其他人可以继续预订
@@ -140,6 +166,12 @@ export async function withdrawWant(wantId: string, actorId: string): Promise<Rec
         "UPDATE goods SET status = '在售', buyer_id = NULL, updated_at = now() WHERE id = $1",
         [want.goods_id],
       );
+      if (hasTradeTable) {
+        await client.query(
+          "UPDATE goods_trades SET status = '已取消', updated_at = now() WHERE goods_id = $1 AND status = '待面交'",
+          [want.goods_id],
+        );
+      }
     }
   });
 

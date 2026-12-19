@@ -84,6 +84,7 @@ window.Store = (function(){
     {code:'REAL_NAME_FAKE',   name:'实名认证信息造假',               delta:-15, enabled:true, scene:'实名', desc:'实名审核发现证件造假，驳回并扣分'},
     // —— 正向规则 ——
     {code:'GOOD_REVIEW',      name:'交易获得好评（≥4星）',           delta:+1,  enabled:true, scene:'委托', desc:'每次好评自动 +1，上限 100'},
+    {code:'BAD_REVIEW',       name:'交易收到差评',                   delta:-2,  enabled:true, scene:'闲置', desc:'闲置交易完成互评收到差评，自动扣分'},
     {code:'ORDER_DONE',       name:'按时完成委托订单',               delta:+2,  enabled:true, scene:'委托', desc:'订单正常进入已完成状态'},
     {code:'CONTINUOUS_GOOD',  name:'连续 3 次好评守信奖励',          delta:+3,  enabled:true, scene:'委托', desc:'累计连续 3 次好评触发一次额外奖励'},
     // —— 论坛内容质量类 ——
