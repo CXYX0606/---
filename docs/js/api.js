@@ -505,6 +505,10 @@ window.API = (function () {
   function aiStatus() {
     return request({ path: '/api/ai/status', method: 'GET', cache: false, timeout: 8000 });
   }
+  /* AI 一句话发单 / 帖子转委托：后端把自然语言整理成结构化草稿，只返回草稿不落库 */
+  function aiCommissionDraft(payload) {
+    return request({ path: '/api/ai/commission-draft', method: 'POST', body: payload || {}, cache: false, timeout: 65000 });
+  }
 
   function health() {
     return request({ path: '/api/health', auth: false, cache: false, timeout: 5000 });
@@ -664,6 +668,7 @@ window.API = (function () {
     creditApply: creditApply,
     aiChat: aiChat,
     aiStatus: aiStatus,
+    aiCommissionDraft: aiCommissionDraft,
     health: health,
     publicProfiles: publicProfiles,
     me: me,

@@ -507,16 +507,20 @@ window.S = (function(){
         price:price, deadline:data.deadline, location:data.location, bargainable:!!data.bargainable,
         pickupArea:data.pickupArea||'', pickupDetail:data.pickupDetail||'',
         dropoffArea:data.dropoffArea||'', dropoffDetail:data.dropoffDetail||'', urgent:!!data.urgent,
+        sourcePostId:data.sourcePostId||'',
         status:'待接单', acceptedBy:null, orderNo:genOrderNo('CM'), frozen:false, frozenAmount:0,
         images:data.images||[], timeline:[{status:'待接单',ts:now()}],
         collectCount:0, collectors:[], createdAt:now(), updatedAt:now() };
       Store.insert('commissions',c); Store.audit('发布委托',c.title,data.publisherId);
       /* 在线模式：异步推云端 */
       if(window.API && API.isOnline()){
-        API.restCreate('commissions', { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
+        var cloudPayload = { publisherId:data.publisherId, title:data.title, description:data.desc, category:data.category,
           price:price, deadline:new Date(data.deadline).toISOString(), location:data.location||'', orderNo:c.orderNo, status:'待接单',
           pickupArea:c.pickupArea, pickupDetail:c.pickupDetail, dropoffArea:c.dropoffArea, dropoffDetail:c.dropoffDetail, urgent:c.urgent,
-          images:c.images||[] })
+          images:c.images||[] };
+        /* 只有「帖子转委托」才带来源帖子字段，避免未执行迁移时普通发布受影响 */
+        if(data.sourcePostCloudId) cloudPayload.sourcePostId = data.sourcePostCloudId;
+        API.restCreate('commissions', cloudPayload)
           .then(remote=>{ if(remote&&remote.id){ Store.update('commissions', c.id, {cloudId:remote.id}); Store.save(); } })
           .catch(e=>toastSyncError('Comm.create', e, '发布', '委托已发布，但仅保存在本机'));
       }

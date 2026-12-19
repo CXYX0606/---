@@ -131,11 +131,18 @@ window.CommPage = (function(){
   function newComm(){
     const u=me(); if(!u) return AuthPage.login();
     const prefill=sessionStorage.getItem('ai_prefill_comm')||''; sessionStorage.removeItem('ai_prefill_comm');
+    /* 论坛帖子转委托：上一步把 AI 草稿写进 sessionStorage，这里取一次并预填 */
+    const incoming=_takeIncomingDraft();
+    if(incoming){ _incomingDraft=incoming; _incomingSource=incoming.source||null; }
+    const sourceTip=(_incomingDraft&&_incomingSource&&_incomingSource.title)
+      ? `<div class="notice-bar">本委托来自论坛帖子《${U.esc(_incomingSource.title)}》，AI 已预填草稿，请核对后发布</div>` : '';
     const verifyTip = !u.verified ? `<div class="notice-bar" style="margin-bottom:10px">发布前请先完成实名认证 <a onclick="Router.go('/mine/verify')">去认证</a></div>` : '';
-    return `${Components.navbar('发布委托',{back:true})}
+    const html = `${Components.navbar('发布委托',{back:true})}
     <div class="page">
       ${verifyTip}
-      <div class="card card-pad">
+      ${sourceTip}
+      ${_aiDraftCard()}
+      <div class="card card-pad" id="comm_form">
         <div class="field"><label>标题</label><input id="m_title" placeholder="如：帮取菜鸟驿站快递"></div>
         <div class="field"><label>详细描述</label><textarea id="m_desc" rows="4" placeholder="说清楚要点、时间、要求">${U.esc(prefill)}</textarea></div>
         <div class="field"><label>分类</label><select id="m_cat">${S.Comm.CATS.map(c=>`<option>${c}</option>`).join('')}</select></div>
@@ -155,9 +162,151 @@ window.CommPage = (function(){
         <div class="field"><label>图片（选填，最多 3 张）</label><div id="m_imgs" class="img-row">${_imgsHtml()}</div><button class="btn btn-line btn-sm" onclick="CommPage._addImg()">＋ 添加图片</button></div>
         <div class="field"><label class="row between"><span>允许议价</span><span class="switch"><input type="checkbox" id="m_barg"><span class="sl"></span></span></label></div>
         <button class="btn btn-block" onclick="CommPage._submit()">发布</button>
-        <p class="muted mt8">急单不走申请流程，其他同学可一键接单，服务端保证同一时刻只有一人成功。</p>
+        <p class="muted mt8">急单不走申请流程，其他同学可一键接单，服务端保证同一时刻只有一人成功。AI 只生成草稿，发布前请核对内容。</p>
       </div>
     </div>`;
+    /* DOM 插入后再预填，避免覆盖用户刚看到的内容 */
+    if(_incomingDraft){
+      const draft=_incomingDraft, source=_incomingSource;
+      _incomingDraft=null;
+      setTimeout(function(){ _applyDraftToForm(draft.draft, source); },0);
+    }
+    return html;
+  }
+
+  /* ============ AI 一句话发单（先出草稿预览，人工确认后才填入表单） ============ */
+  let _aiDraft=null;        // 当前 AI 草稿状态，跨重渲染保留
+  let _incomingDraft=null;  // 帖子转委托带过来的草稿
+  let _incomingSource=null; // { localPostId, cloudPostId, title }
+
+  function _takeIncomingDraft(){
+    let raw=''; try{ raw=sessionStorage.getItem('ai_comm_draft')||''; }catch(e){ return null; }
+    if(!raw) return null;
+    try{ sessionStorage.removeItem('ai_comm_draft'); }catch(e){}
+    const data=U.safeJson(raw,null);
+    return data&&data.draft?data:null;
+  }
+  function _aiErrorText(e){
+    return (window.AI&&AI.aiErrorText)?AI.aiErrorText(e):((e&&e.message)||'AI 解析失败，请稍后再试');
+  }
+  /* api.js 的 DTO 映射会把 ISO 时间串转成时间戳，这里统一兼容数字/字符串两种形态 */
+  function _draftTs(v){
+    if(v==null||v==='') return 0;
+    if(typeof v==='number') return isFinite(v)?v:0;
+    const ts=Date.parse(v);
+    return isFinite(ts)?ts:0;
+  }
+  function _aiDraftCard(){
+    const st=_aiDraft;
+    let body='';
+    if(st&&st.used) body='<div class="muted" style="margin-top:8px;color:var(--success)">草稿已填入下方表单，请核对后点「发布」。</div>';
+    else if(st&&st.error) body=`<div class="notice-bar" style="margin-top:8px">${U.esc(st.error)}</div>`;
+    else if(st&&st.draft) body=_draftPreviewHtml(st);
+    return `<div class="card card-pad" id="ai_draft_card">
+      <div class="between"><b>AI 一句话发单</b><span class="muted">DeepSeek 生成草稿</span></div>
+      <div class="muted mt8">说清做什么、从哪到哪、几点前、多少钱，AI 帮你写好草稿；发布仍由你自己点。</div>
+      <div class="field mt8"><label>一句话描述</label><textarea id="ai_draft_text" rows="2" placeholder="帮我写一句，比如：明天下午 3 点前把快递从 C3 送到 A5，给 8 块钱">${U.esc(st&&st.input?st.input:'')}</textarea></div>
+      <button class="btn btn-line btn-sm" id="ai_draft_btn" onclick="CommPage._aiDraftRun()">AI 生成草稿</button>
+      <div id="ai_draft_body">${body}</div>
+    </div>`;
+  }
+  function _draftPreviewHtml(st){
+    const d=st.draft||{};
+    const missing=(st.missing||[]).map(m=>m&&m.label?m.label:m).filter(Boolean);
+    const warnings=(st.warnings||[]).filter(Boolean);
+    const deadline=_draftTs(d.deadline)?U.fmtTime(_draftTs(d.deadline)):'待填';
+    const route='取 '+(d.pickupArea?U.esc(d.pickupAreaName||Campus.shortArea(d.pickupArea)):'待填')
+      +' → 送 '+(d.dropoffArea?U.esc(d.dropoffAreaName||Campus.shortArea(d.dropoffArea)):'待填');
+    return `<div style="margin-top:10px;padding:10px;border:1px dashed var(--border);border-radius:10px;background:#faf8ff">
+      <div class="between"><b class="ellipsis">${U.esc(d.title||'（未识别标题）')}</b><span class="comm-price" style="margin:0">${d.price!=null?U.money(d.price):'金额待填'}</span></div>
+      <div class="muted mt8">${U.esc(d.category||'其他')} · ${U.esc(deadline)}${d.urgent?' · <span class="tag tag-red">急单</span>':''}</div>
+      <div class="muted">${route}</div>
+      ${d.description?`<div class="muted" style="margin-top:6px;white-space:pre-wrap">${U.esc(d.description)}</div>`:''}
+      ${missing.length?`<div class="muted" style="margin-top:6px;color:var(--danger)">未识别：${U.esc(missing.join('、'))}，请手动补充</div>`:''}
+      ${warnings.length?`<div class="muted" style="margin-top:4px">${U.esc(warnings.join('；'))}</div>`:''}
+      <div class="row gap8 mt8"><button class="btn btn-sm" onclick="CommPage._useAiDraft()">使用草稿</button><button class="btn btn-sm btn-line" onclick="CommPage._discardAiDraft()">重新输入</button></div>
+    </div>`;
+  }
+  async function _aiDraftRun(){
+    if(!me()){ U.toast('请先登录'); Router.go('/login'); return; }
+    const box=document.getElementById('ai_draft_text');
+    const text=box?box.value.trim():'';
+    if(!text){ U.toastError('先写一句话，例如：明天下午 3 点前把快递从 C3 送到 A5，给 8 块钱'); if(box) box.focus(); return; }
+    if(!window.API||!API.isOnline()||!API.aiCommissionDraft){ U.toastError('AI 发单需要联网，当前请手动填写表单'); return; }
+    const btn=document.getElementById('ai_draft_btn');
+    if(btn){ btn.disabled=true; btn.textContent='AI 正在整理…'; }
+    _aiDraft={ input:text };
+    _renderAiDraftBody();
+    try{
+      const r=await API.aiCommissionDraft({ text:text });
+      _aiDraft={ input:text, draft:r&&r.draft?r.draft:null, missing:(r&&r.missing)||[], warnings:(r&&r.warnings)||[] };
+      U.toastSuccess('草稿已生成，请核对后使用');
+    }catch(e){
+      /* 解析失败保留用户输入，方便改写后重试 */
+      _aiDraft={ input:text, error:_aiErrorText(e) };
+      U.toastError(_aiDraft.error);
+    }
+    if(btn){ btn.disabled=false; btn.textContent='AI 生成草稿'; }
+    _renderAiDraftBody();
+    const ta=document.getElementById('ai_draft_text'); if(ta&&ta.value!==text) ta.value=text;
+  }
+  function _renderAiDraftBody(){
+    const wrap=document.getElementById('ai_draft_body');
+    if(!wrap) return;
+    const st=_aiDraft;
+    if(!st){ wrap.innerHTML=''; return; }
+    if(st.used) wrap.innerHTML='<div class="muted" style="margin-top:8px;color:var(--success)">草稿已填入下方表单，请核对后点「发布」。</div>';
+    else if(st.error) wrap.innerHTML=`<div class="notice-bar" style="margin-top:8px">${U.esc(st.error)}</div>`;
+    else if(st.draft) wrap.innerHTML=_draftPreviewHtml(st);
+    else wrap.innerHTML='';
+  }
+  function _useAiDraft(){
+    const st=_aiDraft;
+    if(!st||!st.draft){ U.toastError('还没有可用的草稿'); return; }
+    st.used=true;
+    _applyDraftToForm(st.draft, _incomingSource);
+    _renderAiDraftBody();
+    U.toastSuccess('草稿已填入表单，请核对后发布');
+    /* 焦点落到表单，避免用户误以为已经发布 */
+    const title=document.getElementById('m_title');
+    if(title){ try{ title.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){} title.focus(); }
+  }
+  function _discardAiDraft(){
+    _aiDraft=null;
+    const wrap=document.getElementById('ai_draft_body'); if(wrap) wrap.innerHTML='';
+    const ta=document.getElementById('ai_draft_text'); if(ta){ ta.value=''; ta.focus(); }
+  }
+  function _applyDraftToForm(d, source){
+    if(!d) return;
+    const set=function(id,val){ if(val==null||val==='') return; const el=document.getElementById(id); if(el) el.value=val; };
+    set('m_title', d.title);
+    let desc=d.description||'';
+    if(source&&source.title) desc=(desc?desc+'\n':'')+'来源：论坛帖子《'+source.title+'》';
+    set('m_desc', desc);
+    if(d.category){
+      const sel=document.getElementById('m_cat');
+      if(sel){
+        const has=Array.prototype.some.call(sel.options,function(o){ return o.value===d.category; });
+        if(!has){ const o=document.createElement('option'); o.value=d.category; o.textContent=d.category; sel.appendChild(o); }
+        sel.value=d.category;
+      }
+    }
+    if(d.price!=null) set('m_price', d.price);
+    if(d.deadline){ const ts=_draftTs(d.deadline); if(ts) set('m_deadline', _localInput(new Date(ts))); }
+    if(d.urgent){ const urg=document.getElementById('m_urgent'); if(urg) urg.checked=true; }
+    _applyAreaField('m_pickup', d.pickupArea, d.pickupDetail);
+    _applyAreaField('m_dropoff', d.dropoffArea, d.dropoffDetail);
+  }
+  /* 两级区域下拉：先切大区再选具体区域 */
+  function _applyAreaField(prefix, code, detail){
+    if(code){
+      const group=Campus.groupOf(code);
+      const gs=document.getElementById(prefix+'_g');
+      if(gs&&group) gs.value=group;
+      const sel=document.getElementById(prefix);
+      if(sel){ sel.innerHTML=Campus.areaOptionsHtml(group||(gs?gs.value:''),'','请选择'); sel.value=code; }
+    }
+    if(detail){ const de=document.getElementById(prefix+'_detail'); if(de) de.value=detail; }
   }
   /* 两级区域选择：大区 + 具体地点 */
   function _locFields(prefix,label,groupId){
@@ -211,9 +360,12 @@ window.CommPage = (function(){
       +' → 送达：'+Campus.shortArea(dropoffArea)+(dropoffDetail?'（'+dropoffDetail+'）':'')
       +(contact?' · '+contact:'');
     const r=S.Comm.create({publisherId:u.id,title,desc,category,price,deadline,location,bargainable,images:_imgs.slice(),
-      pickupArea,pickupDetail,dropoffArea,dropoffDetail,urgent});
+      pickupArea,pickupDetail,dropoffArea,dropoffDetail,urgent,
+      sourcePostId:_incomingSource?_incomingSource.localPostId:'',
+      sourcePostCloudId:_incomingSource?_incomingSource.cloudPostId:''});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
-    _imgs=[]; U.toastSuccess(urgent?'急单发布成功，等待同学一键接单':'发布成功'); Router.go('/commission');
+    _imgs=[]; _aiDraft=null; _incomingDraft=null; _incomingSource=null;
+    U.toastSuccess(urgent?'急单发布成功，等待同学一键接单':'发布成功'); Router.go('/commission');
   }
 
   function detail(ctx){
@@ -345,5 +497,5 @@ window.CommPage = (function(){
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
   return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge,
-    _grab, _refreshReco, _setArea, _locGroup, _setDeadline };
+    _grab, _refreshReco, _setArea, _locGroup, _setDeadline, _aiDraftRun, _useAiDraft, _discardAiDraft };
 })();

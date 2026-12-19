@@ -156,6 +156,8 @@ window.AI = (function(){
     const status = e && e.status;
     if(code === 'AI_NOT_CONFIGURED') return 'AI 助手暂未配置（服务端还没有配置 DeepSeek 密钥）';
     if(code === 'AI_BALANCE_INSUFFICIENT' || status === 402) return 'DeepSeek 账户余额不足，请到开放平台充值';
+    if(code === 'AI_PARSE_FAILED') return msg || 'AI 没能整理成草稿，请把地点、时间、金额说得更具体一些';
+    if(code === 'RATE_LIMITED' || status === 429) return msg || 'AI 调用有点频繁，请稍后再试';
     if(code === 'UNAUTHORIZED') return '登录状态已失效，请重新登录后再使用 AI 助手';
     if(status === 504 || /超时/.test(msg)) return 'AI 助手响应超时，请稍后重试或把问题描述得更简短';
     if(code === 'NETWORK_ERROR') return 'AI 助手连接失败：'+(msg||'网络异常')+'，请检查网络后重试';
@@ -188,5 +190,5 @@ window.AI = (function(){
     }
   }
 
-  return { chat, chatAsync, isConfigured, checkStatus, knowledge, recommendCommissions, recommendForMe, parseNeed, genPostText, genCommissionDesc, genGoodsText, CONFIG };
+  return { chat, chatAsync, isConfigured, checkStatus, knowledge, recommendCommissions, recommendForMe, parseNeed, genPostText, genCommissionDesc, genGoodsText, aiErrorText, CONFIG };
 })();

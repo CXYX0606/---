@@ -159,6 +159,7 @@ window.ForumPage = (function(){
     const comments = S.Comment.list(p.id);
     const isOwner = u && p.authorId===u.id;
     const author = p.anonymous?{name:'匿名用户',avatar:U.placeholder('匿',64,64)}:S.User.get(p.authorId);
+    const convCommission = u ? _convertedCommission(p,u) : null;
     const navRight = u ? '' : "<a style='color:#fff' onclick=\"Router.go('/login')\">登录</a>";
     const authorClick = p.anonymous ? '' : ('onclick="Router.go(\'/user/'+p.authorId+'\')"');
     const noticeBlock = p.isNotice && p.noticeMeta ? `<div class="notice-meta-card"><b>活动详情</b><div class="mt8">时间：${U.fmtTime(p.noticeMeta.eventTime)}</div><div>地点：${U.esc(p.noticeMeta.location||'')}</div>${p.noticeMeta.cover?`<img src="${U.safeImg(p.noticeMeta.cover)}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`:''}${u?`<button class="btn btn-sm mt8" onclick="ForumPage._join('${p.id}')">${(p.noticeMeta.signups||[]).includes(u.id)?'已报名 · 共 '+((p.noticeMeta.signups||[]).length)+' 人':'立即报名'}</button>`:''}</div>` : '';
@@ -180,6 +181,7 @@ window.ForumPage = (function(){
           <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span>
         </div>
       </div>
+      ${toCommissionBlock(p,u,convCommission)}
       <div class="card card-pad">
         <b>评论（${comments.length}）</b>
         ${u?`<div class="field mt8"><textarea id="c_content" rows="2" placeholder="友善发言，理性讨论…"></textarea></div><button class="btn btn-sm" onclick="ForumPage._cmt('${p.id}',null)">发表评论</button>`:`<div class="mt8"><button class="btn btn-sm btn-line" onclick="Router.go('/login')">登录后评论</button></div>`}
@@ -199,6 +201,71 @@ window.ForumPage = (function(){
       <div style="margin:4px 0 0 38px">${U.esc(c.content)}</div>
       ${replies.map(r=>{ const ru=S.User.get(r.authorId)||{name:'用户'}; return `<div class="reply"><b>${U.esc(ru.name)}</b>：${U.esc(r.content)}</div>`; }).join('')}
     </div>`;
+  }
+  /* ============ 帖子转委托（复用后端 AI 解析，人工确认后发布） ============ */
+  /* 已转判断：本地委托记录里 sourcePostId 命中帖子本地 id 或云端 id 即视为已转 */
+  function _convertedCommission(p,u){
+    if(!u) return null;
+    const ids=[];
+    if(p.id) ids.push(p.id);
+    if(p.cloudId) ids.push(p.cloudId);
+    return S.Comm.list({publisher:u.id}).find(function(c){
+      return c.sourcePostId && ids.indexOf(c.sourcePostId)>=0;
+    }) || null;
+  }
+  function toCommissionBlock(p,u,conv){
+    if(conv){
+      return `<div class="card card-pad">
+        <div class="between"><b>转成委托</b><span class="tag tag-gray">已转</span></div>
+        <p class="muted mt8">该帖子已经转成委托《${U.esc(conv.title)}》（${U.esc(conv.status)}），不会重复创建。</p>
+        <button class="btn btn-sm" onclick="Router.go('/commission/${U.esc(conv.id)}')">查看委托</button>
+      </div>`;
+    }
+    return `<div class="card card-pad">
+      <div class="between"><b>转成委托</b><span class="muted">AI 预填 · 人工确认</span></div>
+      <p class="muted mt8">把这条帖子的需求转成委托：AI 会按标题和正文填好标题、金额、截止时间与区域，跳到发布页后请核对再发布。</p>
+      <button class="btn btn-sm btn-line" onclick="ForumPage._toCommission('${U.esc(p.id)}')">转成委托</button>
+    </div>`;
+  }
+  async function _toCommission(postId){
+    if(needLogin()) return;
+    const p=S.Post.get(postId);
+    if(!p){ U.toastError('帖子不存在或已删除'); return; }
+    const u=me();
+    const exist=_convertedCommission(p,u);
+    if(exist){ U.toast('该帖子已转成委托'); Router.go('/commission/'+exist.id); return; }
+    if(!window.API || !API.isOnline() || !API.aiCommissionDraft){
+      U.toastError('转委托需要联网调用 AI 解析，请检查网络后重试');
+      return;
+    }
+    const close=U.loading('AI 正在整理帖子…');
+    try{
+      const r=await API.aiCommissionDraft({
+        text:'',
+        source:{
+          postId:p.cloudId||'',
+          postTitle:p.title||'',
+          postContent:p.content||'',
+          authorName:(S.User.get(p.authorId)||{}).name||'',
+          collegeName:p.college?((Store.find('colleges',p.college)||{}).name||''):''
+        }
+      });
+      try{
+        sessionStorage.setItem('ai_comm_draft', JSON.stringify({
+          draft:r.draft, missing:r.missing||[], warnings:r.warnings||[],
+          source:{ localPostId:p.id, cloudPostId:p.cloudId||'', title:p.title||'' }
+        }));
+      }catch(e){ /* 隐私模式下无法写 sessionStorage 时仍可跳转，只是不带预填 */ }
+      U.toastSuccess('草稿已生成，请核对后发布');
+      Router.go('/commission/new');
+    }catch(e){
+      const msg=(window.AI&&AI.aiErrorText)?AI.aiErrorText(e):((e&&e.message)||'AI 解析失败，请稍后再试');
+      U.toastError(msg);
+      /* 后端识别到该帖子已转委托：直接去「我的委托」查看，不重复创建 */
+      if(e && e.code==='DUPLICATE') Router.go('/mine/commission');
+    }finally{
+      close();
+    }
   }
   function needLogin(){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return true; } return false; }
   function _like(id){ if(needLogin()) return; const r=S.Post.like(id,me().id); if(r&&r.ok===false) U.toastError(r.msg); Router.go('/forum/'+id); }
@@ -221,5 +288,5 @@ window.ForumPage = (function(){
   function _reply(cid){ if(needLogin()) return; U.prompt('回复内容',v=>{ if(!v) return; const postId=Router.current.split('/')[2]; const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:cid}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('已回复'); Router.go('/forum/'+postId); }); }
   function _likeCmt(id){ if(needLogin()) return; S.Comment.like(id,me().id); const postId=Router.current.split('/')[2]; Router.go('/forum/'+postId); }
 
-  return { list, collegeHome, notices, newPost, detail, _new, _newInCol, _followCol, _addImg, _rmImg, _submit, _like, _collect, _del, _report, _cmt, _reply, _likeCmt, _join };
+  return { list, collegeHome, notices, newPost, detail, _new, _newInCol, _followCol, _addImg, _rmImg, _submit, _like, _collect, _del, _report, _cmt, _reply, _likeCmt, _join, _toCommission };
 })();

@@ -10,14 +10,32 @@ import { readJson } from "../utils/validate.js";
 import { ok, ApiError } from "../utils/response.js";
 import { query } from "../db/pool.js";
 import { loadConfig } from "../config/loader.js";
+import { hitRateLimit } from "../utils/rateLimit.js";
+import {
+  buildDraftMessages,
+  extractJsonObject,
+  normalizeCommissionDraft,
+  type CommissionDraftSource,
+} from "../services/commissionDraftService.js";
 
 interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
 }
 
+interface AskOptions {
+  temperature?: number;
+  maxTokens?: number;
+  // 要求上游按 JSON 对象返回（DeepSeek 的 response_format=json_object）
+  json?: boolean;
+}
+
 const MAX_QUESTION_LENGTH = 2000;
 const MAX_HISTORY = 10;
+const MAX_DRAFT_INPUT = 3000;
+const DRAFT_RATE_LIMIT = 8;
+const DRAFT_RATE_WINDOW_MS = 60000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SYSTEM_PROMPT =
   "你是校园帮 AI 助手，帮助大学生解决校园生活中的问题，包括学习答疑、委托推荐、闲置交易等。请用简洁友好的中文回答。";
 
@@ -89,7 +107,10 @@ function upstreamError(status: number): ApiError {
   );
 }
 
-async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; model: string }> {
+async function askDeepSeek(
+  messages: ChatMessage[],
+  options: AskOptions = {},
+): Promise<{ answer: string; model: string }> {
   const { deepseek } = loadConfig();
   if (!deepseek.apiKey) {
     throw new ApiError(
@@ -112,8 +133,9 @@ async function askDeepSeek(messages: ChatMessage[]): Promise<{ answer: string; m
       body: JSON.stringify({
         model: deepseek.model,
         messages,
-        max_tokens: 1024,
-        temperature: 0.7,
+        max_tokens: options.maxTokens ?? 1024,
+        temperature: options.temperature ?? 0.7,
+        response_format: options.json ? { type: "json_object" } : undefined,
         stream: false,
       }),
       signal: AbortSignal.timeout(deepseek.timeoutMs),
@@ -196,4 +218,85 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     const { answer, model } = await askDeepSeek(messages);
     return reply.code(200).send(ok({ answer, source: "deepseek", model }));
   });
+
+  // AI 一句话发单 / 论坛帖子转委托：DeepSeek 输出结构化草稿，后端做字段校验与归一化
+  // 只返回草稿，不写库、不发布；真正发布仍由用户在前端表单里点「发布」
+  app.post("/api/ai/commission-draft", async (req, reply) => {
+    const user = await requireUser(req);
+    const body = readJson(req.body);
+    const text = String(body.text ?? "").trim();
+    const source = readDraftSource(body.source);
+    const inputLength = text.length + (source?.postTitle.length ?? 0) + (source?.postContent.length ?? 0);
+    if (inputLength === 0) {
+      throw new ApiError("VALIDATION_ERROR", "请先写一句话描述你的委托需求", 400);
+    }
+    if (inputLength > MAX_DRAFT_INPUT) {
+      throw new ApiError("VALIDATION_ERROR", `描述内容过长（上限 ${MAX_DRAFT_INPUT} 字），请精简后再试`, 400);
+    }
+
+    const limit = hitRateLimit(`ai-draft:${user.id}`, DRAFT_RATE_LIMIT, DRAFT_RATE_WINDOW_MS);
+    if (!limit.ok) {
+      throw new ApiError(
+        "RATE_LIMITED",
+        `AI 发单有点频繁（每分钟最多 ${DRAFT_RATE_LIMIT} 次），请 ${limit.retryAfterSec} 秒后再试`,
+        429,
+        { limit: DRAFT_RATE_LIMIT, windowSec: DRAFT_RATE_WINDOW_MS / 1000, retryAfterSec: limit.retryAfterSec },
+      );
+    }
+
+    // 同一帖子重复转委托：直接返回已创建的委托，避免重复建单
+    if (source?.postId && UUID_RE.test(source.postId)) {
+      try {
+        const existed = await query<{ id: string; title: string; order_no: string }>(
+          "SELECT id, title, order_no FROM commissions WHERE source_post_id = $1 AND publisher_id = $2 LIMIT 1",
+          [source.postId, user.id],
+        );
+        if (existed.rows.length > 0) {
+          const row = existed.rows[0];
+          throw new ApiError("DUPLICATE", `该帖子已经转成委托《${row.title}》，无需重复创建`, 409, {
+            commissionId: row.id,
+            orderNo: row.order_no,
+          });
+        }
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+        // 迁移尚未执行时 source_post_id 列可能不存在：不影响解析，仅跳过重复校验
+        console.warn("[ai] 委托来源帖子查重失败", err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    const now = new Date();
+    const { answer, model } = await askDeepSeek(buildDraftMessages({ text, source }, now), {
+      temperature: 0.2,
+      maxTokens: 800,
+      json: true,
+    });
+    const parsed = extractJsonObject(answer);
+    if (!parsed) {
+      console.error(`[ai] 委托草稿 JSON 解析失败: ${answer.slice(0, 300)}`);
+      throw new ApiError(
+        "AI_PARSE_FAILED",
+        "AI 没能把这段内容整理成草稿，请把地点、时间和金额说得更具体一些再试",
+        502,
+      );
+    }
+    const normalized = normalizeCommissionDraft(parsed, now);
+    return reply.code(200).send(ok({ ...normalized, source: "deepseek", model }));
+  });
+}
+
+// 帖子来源信息：字段做长度上限，避免超长正文把提示词撑爆
+function readDraftSource(raw: unknown): CommissionDraftSource | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const pick = (key: string, max: number): string => String(record[key] ?? "").trim().slice(0, max);
+  const source: CommissionDraftSource = {
+    postId: pick("postId", 64),
+    postTitle: pick("postTitle", 200),
+    postContent: pick("postContent", 2000),
+    authorName: pick("authorName", 50),
+    collegeName: pick("collegeName", 50),
+  };
+  if (!source.postId && !source.postTitle && !source.postContent) return undefined;
+  return source;
 }
