@@ -178,7 +178,7 @@ window.ForumPage = (function(){
             <button class="btn btn-sm ${liked?'':'btn-line'}" onclick="ForumPage._like('${p.id}')">赞 ${(p.likes||[]).length}</button>
             <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="ForumPage._collect('${p.id}')">收藏 ${(p.collects||[]).length}</button>
           </span>
-          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span>
+          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${(u&&!isOwner&&!p.anonymous)?`<button class="btn btn-sm btn-line" onclick="Router.go('/dm/${p.authorId}')">私信</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span>
         </div>
       </div>
       ${toCommissionBlock(p,u,convCommission)}

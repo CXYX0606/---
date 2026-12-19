@@ -209,8 +209,9 @@
   Router.on('/mine/schedule', requireLogin(SchedulePage.schedule));
   Router.on('/mine/about', requireLogin(MinePage.about));
 
-  // 他人主页、通知、搜索
+  // 他人主页、私信、通知、搜索
   Router.on('/user/:id', MinePage.user);
+  Router.on('/dm/:id', requireLogin(DMPage.chat));
   Router.on('/notifications', requireLogin(MinePage.notifications));
   Router.on('/search/:kw', MinePage.search);
   Router.on('/search', MinePage.search);

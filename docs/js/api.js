@@ -598,6 +598,23 @@ window.API = (function () {
     return request({ path: '/api/goods/trades/' + encodeURIComponent(tradeId) + '/review', method: 'POST', body: { rating: rating, content: content || '' }, cache: false });
   }
 
+  /* ============ 私信（服务端校验会话归属 + 未关注只允许 3 条文字） ============ */
+  function dmConversations() {
+    return request({ path: '/api/dm/conversations', cache: false });
+  }
+  function dmOpenConversation(peerId) {
+    return request({ path: '/api/dm/conversations/with/' + encodeURIComponent(peerId), cache: false });
+  }
+  function dmMessages(conversationId, params) {
+    return request({ path: '/api/dm/conversations/' + encodeURIComponent(conversationId) + '/messages', query: params || {}, cache: false });
+  }
+  function dmSend(conversationId, payload) {
+    return request({ path: '/api/dm/conversations/' + encodeURIComponent(conversationId) + '/messages', method: 'POST', body: payload || {}, cache: false });
+  }
+  function dmRead(conversationId) {
+    return request({ path: '/api/dm/conversations/' + encodeURIComponent(conversationId) + '/read', method: 'POST', body: {}, cache: false });
+  }
+
   /* ============ 校园区域 / 课表 / 顺路推荐 ============ */
   function campusAreas() {
     return request({ path: '/api/campus/areas', auth: false, cache: false });
@@ -683,6 +700,11 @@ window.API = (function () {
     goodsTradeConfirm: goodsTradeConfirm,
     goodsTradeReview: goodsTradeReview,
     campusAreas: campusAreas,
+    dmConversations: dmConversations,
+    dmOpenConversation: dmOpenConversation,
+    dmMessages: dmMessages,
+    dmSend: dmSend,
+    dmRead: dmRead,
     campusSchedule: campusSchedule,
     campusSaveSchedule: campusSaveSchedule,
     campusAddCourse: campusAddCourse,

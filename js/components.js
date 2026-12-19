@@ -90,7 +90,7 @@ window.Components = (function(){
     const panel=document.createElement('div'); panel.id='notif-panel';
     panel.innerHTML=`<div class="notif-head"><b>消息通知</b><span class="muted" onclick="Components._readAllNotif()" style="cursor:pointer">全部已读</span></div>
       <div class="notif-tabs">${NOTIF_CATS.map(c=>`<span class="f ${_notifFilter===c[0]?'active':''}" onclick="Components._setNotifFilter('${c[0]}')">${c[1]}</span>`).join('')}</div>
-      <div class="notif-list">${list.length?list.map(n=>`<div class="notif-item ${n.read?'':'unread'}" onclick="Components.openNotif('${n.id}','${n.refType}','${n.refId}')"><b>${U.esc(n.type)}</b><div class="muted ellipsis2">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div>`).join(''):'<div class="empty" style="padding:20px"><span class="ic">🔔</span>暂无通知</div>'}</div>
+      <div class="notif-list">${list.length?list.map(n=>`<div class="notif-item ${n.read?'':'unread'}" onclick="Components.openNotif('${n.id}','${n.refType}','${n.refId}','${n.type}')"><b>${U.esc(n.type)}</b><div class="muted ellipsis2">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div>`).join(''):'<div class="empty" style="padding:20px"><span class="ic">🔔</span>暂无通知</div>'}</div>
       <div class="notif-foot" onclick="Router.go('/notifications');Components.closeNotif()">查看全部</div>`;
     document.body.appendChild(panel);
     setTimeout(()=>{ document.addEventListener('click', closeNotif, {once:true}); },0);
@@ -98,8 +98,9 @@ window.Components = (function(){
   }
   function closeNotif(){ const p=document.getElementById('notif-panel'); if(p) p.remove(); }
   function _readAllNotif(){ const u=me(); if(u) S.Notif.readAll(u.id); closeNotif(); Router.go('/notifications'); }
-  function openNotif(id, refType, refId){ S.Notif.read(id); closeNotif();
-    if(refType==='post') Router.go('/forum/'+refId);
+  function openNotif(id, refType, refId, type){ S.Notif.read(id); closeNotif();
+    if(type==='私信') Router.go('/dm/'+refId);
+    else if(refType==='post') Router.go('/forum/'+refId);
     else if(refType==='commission') Router.go('/commission/'+refId);
     else if(refType==='goods') Router.go('/goods/'+refId);
     else if(refType==='user') Router.go('/user/'+refId);
@@ -259,10 +260,11 @@ window.Components = (function(){
   function empty(icon, text){ return `<div class="empty"><span class="ic">${icon||'📭'}</span>${U.esc(text||'暂无数据')}</div>`; }
   function loadingState(text){ return `<div class="loading"><div class="spinner"></div><div class="muted" style="margin-top:8px">${U.esc(text||'加载中…')}</div></div>`; }
 
-  // 渲染后钩子：停用 AI 悬浮入口；启动急单倒计时；闲置详情加载协商/面交/评价状态
+  // 渲染后钩子：停用 AI 悬浮入口；启动急单倒计时；闲置详情加载协商/面交/评价状态；私信挂载与轮询
   function afterRender(ctx){
     try{ if(window.Campus) Campus.ensureCountdown(); }catch(e){}
     try{ if(window.GoodsPage && GoodsPage.afterRender) GoodsPage.afterRender(ctx); }catch(e){ console.warn('[goods] 协商面板加载失败', e); }
+    try{ if(window.DMPage && DMPage.afterRender) DMPage.afterRender(ctx); }catch(e){ console.warn('[dm] 私信挂载失败', e); }
   }
 
   return { navbar, topRight, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,
