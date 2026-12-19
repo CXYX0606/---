@@ -195,6 +195,40 @@ window.U = (function(){
   }
   function isComposing(){ return _composing; }
 
+  /* 横向滚动行：桌面端鼠标拖拽滑动（触摸端由浏览器原生惯性滚动处理，不干预）
+   * 仅在内容真的超出（scrollWidth>clientWidth）时生效，不拦截页面纵向滚动 */
+  function initDragScroll(){
+    const SEL = '.nc-list,.filter-bar,.college-bar,.urgent-strip';
+    let drag = null, suppressClickUntil = 0;
+    document.addEventListener('click', function(e){
+      if(Date.now() < suppressClickUntil){ e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener('pointerdown', function(e){
+      if(e.pointerType !== 'mouse' || e.button !== 0) return;
+      const row = e.target && e.target.closest ? e.target.closest(SEL) : null;
+      if(!row || row.scrollWidth - row.clientWidth < 2) return;
+      drag = { row:row, startX:e.clientX, startLeft:row.scrollLeft, moved:false };
+    });
+    document.addEventListener('pointermove', function(e){
+      if(!drag) return;
+      const dx = e.clientX - drag.startX;
+      if(!drag.moved && Math.abs(dx) < 5) return;
+      drag.moved = true;
+      drag.row.classList.add('dragging');
+      drag.row.scrollLeft = drag.startLeft - dx;
+      if(e.cancelable) e.preventDefault();
+    });
+    function endDrag(){
+      if(!drag) return;
+      const d = drag; drag = null;
+      d.row.classList.remove('dragging');
+      if(d.moved) suppressClickUntil = Date.now() + 350; /* 拖拽后吞掉一次误触点击 */
+    }
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+  }
+
   /* 原生选图：album+camera 双来源，权限失败给提示 */
   function pickImage(cb){
     const input=document.createElement('input');
@@ -228,5 +262,5 @@ window.U = (function(){
     safeJson, estimateSize, fileToBase64,
     toast, toastSuccess, toastError, loading, removeLoading, modal, confirm, alert, prompt,
     V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, safeImg, statusTag, stars,
-    maskIdCard, creditLevel, compressAvatar, initInputCompat, isComposing, pickImage };
+    maskIdCard, creditLevel, compressAvatar, initInputCompat, initDragScroll, isComposing, pickImage };
 })();

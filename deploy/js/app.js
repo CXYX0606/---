@@ -220,6 +220,7 @@
 
   /* 启动：Router 立即启动（不阻塞），bootstrap 异步并行，轮询随后 */
   try{ U.initInputCompat(); }catch(e){ console.error('[inputCompat]', e); }
+  try{ U.initDragScroll(); }catch(e){ console.error('[dragScroll]', e); }
   Router.start();
   try{ bootstrap(); }catch(e){ console.error('[bootstrap]', e); }
   try{ startUnreadPolling(); }catch(e){ console.error('[poll]', e); }
