@@ -340,9 +340,8 @@ export async function handleReport(
     target_id: string | null;
   }>(
     `UPDATE reports
-     SET status = $2::report_status, result = $3, handled_by = $4, handled_at = now(),
-         verify_status = $5::text, verify_reason = $3::text,
-         penalized = CASE WHEN $2::text = '已处理' THEN $6::boolean ELSE penalized END
+     SET status = $2, result = $3, handled_by = $4, handled_at = now(),
+         verify_status = $5, verify_reason = $3, penalized = CASE WHEN $2 = '已处理' THEN $6 ELSE penalized END
      WHERE id = $1
      RETURNING reporter_id, target_type, target_id`,
     [reportId, status, result, operatorId, verifyStatus, penalize],
