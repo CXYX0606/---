@@ -10,7 +10,9 @@ window.ForumPage = (function(){
     const college = ctx.params.college||'';
     const sort = ctx.params.sort||'new';
     let arr = S.Post.list({kw,tag,college});
-    arr = arr.filter(p=>!p.isNotice);  // 帖子列表只显示普通帖子，通知单独在轮播区
+    /* 全部讨论不重复展示通知（通知在轮播区）；但标签筛选时要包含带该标签的通知帖，
+       否则点 #活动 这类只有通知在用的标签会误显示「暂无帖子」 */
+    arr = arr.filter(p=>!p.isNotice || !!tag);
     if(sort==='hot') arr=U.sortBy(arr,'hot','desc'); else arr=U.sortBy(arr,'created','desc');
     const notices = U.sortBy(S.Post.list({notice:true}),'created','desc');
     const colleges = Store.all('colleges');

@@ -353,9 +353,12 @@ window.S = (function(){
   };
 
   /* ============ Post ============ */
+  /* 标签归一化：库里既有带 # 的数据（本地种子/本地发帖），也有不带 # 的数据（云端回传），
+   * 两边都去掉开头的 # 再比较，任意一侧写法变化都不会再匹配不到 */
+  function normTag(t){ return String(t==null?'':t).trim().replace(/^#+/,''); }
   const Post = {
     list(filter){ let arr=T('posts'); if(filter){
-      if(filter.tag) arr=arr.filter(p=>(p.tags||[]).includes(filter.tag));
+      if(filter.tag){ const nt=normTag(filter.tag); arr=arr.filter(p=>(p.tags||[]).some(t=>normTag(t)===nt)); }
       if(filter.college){ const c=filter.college; arr=arr.filter(p=> c==='general' ? !p.college : p.college===c); }
       if(filter.notice) arr=arr.filter(p=>p.isNotice);
       if(filter.author) arr=arr.filter(p=>p.authorId===filter.author);
