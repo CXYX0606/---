@@ -22,6 +22,7 @@ window.Components = (function(){
   const TABS = [
     {path:'/forum', icon:'ic-chat', name:'论坛'},
     {path:'/commission', icon:'ic-commission', name:'委托'},
+    {path:'/mine/schedule', icon:'ic-calendar', name:'课表'},
     {path:'/goods', icon:'ic-goods', name:'闲置'},
     {path:'/mine', icon:'ic-user', name:'我的'}
   ];

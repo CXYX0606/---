@@ -52,7 +52,6 @@ window.MinePage = (function(){
             <div class="grid-icon" onclick="Router.go('/mine/fans')"><svg class="ic-svg"><use href="#ic-fans"/></svg>我的粉丝</div>
             <div class="grid-icon" onclick="Router.go('/mine/discuss')"><svg class="ic-svg"><use href="#ic-chat"/></svg>我的讨论</div>
             <div class="grid-icon" onclick="Router.go('/mine/commission')"><svg class="ic-svg"><use href="#ic-commission"/></svg>我的委托</div>
-            <div class="grid-icon" onclick="Router.go('/mine/schedule')"><svg class="ic-svg"><use href="#ic-calendar"/></svg>我的课表</div>
             <div class="grid-icon" onclick="Router.go('/mine/collect')"><svg class="ic-svg"><use href="#ic-star"/></svg>我的收藏</div>
             <div class="grid-icon" onclick="Router.go('/mine/goods')"><svg class="ic-svg"><use href="#ic-goods"/></svg>我的闲置</div>
             <div class="grid-icon" onclick="Router.go('/mine/wallet')"><svg class="ic-svg"><use href="#ic-tx"/></svg>交易记录</div>

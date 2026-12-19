@@ -13,7 +13,7 @@ window.SchedulePage = (function(){
       <div class="page">
         ${_error?`<div class="notice-bar">${U.esc(_error)} <a onclick="SchedulePage._retry()">重试</a></div>`:''}
         ${Campus.state.loaded?_body():Components.loadingState('正在加载课表…')}
-      </div>`;
+      </div>${Components.tabbar('/mine/schedule')}`;
   }
 
   function _body(){
