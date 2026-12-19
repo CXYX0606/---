@@ -179,6 +179,13 @@ window.GoodsPage = (function(){
         U.removeLoading();
         const r=S.Goods.pay(id,me().id);
         if(r&&r.ok===false){ U.toastError(r.msg||'支付失败，请重试'); return; }
+        /* 本地演示商品没有云端记录，无法生成面交确认单 */
+        const g0=Store.find('goods',id);
+        if(!g0||!g0.cloudId){
+          U.toastSuccess('支付成功（本地演示商品，不支持面交确认与互评）');
+          Router.go('/goods/'+id);
+          return;
+        }
         /* 支付成功后由服务端生成面交确认单：买卖双方都确认后才算交易结束 */
         const finish=function(){ U.toastSuccess('支付成功，等待双方确认面交'); Router.go('/goods/'+id); };
         if(S.Goods.openTrade){
@@ -236,7 +243,11 @@ window.GoodsPage = (function(){
     const box=document.getElementById('gd_negot'); if(!box) return;
     if(!me()){ box.innerHTML=''; return; }
     const g=Store.find('goods',gid);
-    if(!g||!g.cloudId){ box.innerHTML=''; return; }
+    if(!g){ box.innerHTML=''; return; }
+    if(!g.cloudId){
+      box.innerHTML='<div class="card card-pad muted">该闲置是本地演示数据，未同步到云端，暂不支持出价还价、面交确认与互评。请打开列表中云端商品，或发布一件新闲置后再试。</div>';
+      return;
+    }
     if(!(window.API&&API.isOnline())){ box.innerHTML='<div class="card card-pad muted">还价 / 面交确认 / 互评需联网后使用。</div>'; return; }
     if(!silent) box.innerHTML='<div class="card card-pad muted">协商状态加载中…</div>';
     S.Goods.negotiation(gid).then(function(r){

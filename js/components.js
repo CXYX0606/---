@@ -231,7 +231,7 @@ window.Components = (function(){
       <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
       <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
-      <div class="between mt8"><span class="muted">收藏 ${g.collectCount||0}</span>${U.statusTag(g.status)}</div>
+      <div class="between mt8"><span class="muted">收藏 ${g.collectCount||0}</span><span>${!g.cloudId?'<span class="tag tag-gray">演示</span> ':''}${U.statusTag(g.status)}</span></div>
     </div>`; }
 
   /* ============ 分页（加载更多） ============ */
