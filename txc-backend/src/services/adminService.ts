@@ -241,7 +241,7 @@ export async function getOrders(
   if (isGoods) {
     const data = await query(
       `SELECT g.id, g.order_no, g.seller_id, g.title, g.description, g.category, g.quality,
-              g.price, g.origin, g.location, g.contact, g.status, g.buyer_id, g.sold_at, g.created_at,
+              g.price, g.origin, g.location, g.location_area, g.location_detail, g.contact, g.status, g.buyer_id, g.sold_at, g.created_at,
               ps.name as seller_name, ps.sid as seller_sid, pb.name as buyer_name, pb.sid as buyer_sid
        FROM goods g
        LEFT JOIN profiles ps ON ps.id = g.seller_id

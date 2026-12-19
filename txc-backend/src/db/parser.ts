@@ -18,6 +18,7 @@ const ALLOWED_COLUMNS = new Set<string>([
   "publisher_id", "accepted_by", "order_no", "category", "price", "deadline", "frozen",
   "pickup_area", "pickup_detail", "dropoff_area", "dropoff_detail", "urgent",
   "seller_id", "buyer_id", "quality", "origin", "location", "contact", "bargainable", "sold_at",
+  "location_area", "location_detail",
   "commission_id", "quote", "note", "score", "from_user", "to_user", "amount", "balance_after",
   "follower_id", "followee_id",
   "reporter_id", "reason", "handled_by", "handled_at", "verify_status",

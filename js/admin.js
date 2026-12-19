@@ -282,7 +282,7 @@ window.Admin = (function(){
         ['成色', row.quality||''],
         ['价格', U.money(row.price)],
         ['原价', row.origin?U.money(row.origin):'无'],
-        ['位置', row.location||''],
+        ['位置', row.location || (row.locationArea ? row.locationArea+(row.locationDetail?'（'+row.locationDetail+'）':'') : '未设置')],
         ['联系方式', row.contact||''],
         ['状态', row.status||''],
         ['发布时间', row.createdAt?U.fmtTime(row.createdAt):'-']

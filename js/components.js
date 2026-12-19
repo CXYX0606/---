@@ -226,11 +226,15 @@ window.Components = (function(){
     </div>`; }
   function goodsItem(g){
     const img = (g.images && g.images[0]) || '';
+    const loc = g.locationArea
+      ? Campus.shortArea(g.locationArea)+(g.locationDetail?'（'+g.locationDetail+'）':'')
+      : (g.location||'未设置');
     return `<div class="card goods-card" onclick="Router.go('/goods/${g.id}')">
       <div class="goods-ph">${img?`<img src="${U.safeImg(img)}" alt="${U.esc(g.title)}" loading="lazy">`:`<span>${U.esc(g.category)}</span>`}</div>
       <b class="ellipsis" style="display:block;margin-top:6px">${U.esc(g.title)}</b>
       <div class="between mt8"><span class="price">${U.money(g.price)}</span><span class="orig">${g.origin?U.money(g.origin):''}</span></div>
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
+      <div class="muted ellipsis">${U.esc(loc)}</div>
       <div class="between mt8"><span class="muted">收藏 ${g.collectCount||0}</span><span>${!g.cloudId?'<span class="tag tag-gray">演示</span> ':''}${U.statusTag(g.status)}</span></div>
     </div>`; }
 

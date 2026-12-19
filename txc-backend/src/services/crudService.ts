@@ -342,6 +342,14 @@ function assertCommissionAreas(body: Record<string, unknown>): void {
   }
 }
 
+function assertGoodsLocation(body: Record<string, unknown>): void {
+  const value = body.locationArea ?? body.location_area;
+  if (value === undefined || value === null || value === "") return;
+  if (!isCampusArea(String(value))) {
+    throw new ApiError("VALIDATION_ERROR", "交易地点不在校园区域配置内", 400);
+  }
+}
+
 // POST 创建
 export async function crudCreate(table: string, body: Record<string, unknown>, user: CurrentUser | null): Promise<Record<string, unknown>> {
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
@@ -349,6 +357,7 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
   if (ADMIN_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可写", 403);
   if (table === "commissions") assertCommissionAreas(body);
+  if (table === "goods") assertGoodsLocation(body);
 
   const dbBody = toSnakeCase(body);
 
@@ -380,6 +389,7 @@ export async function crudUpdate(table: string, id: string, patch: Record<string
   assertProfilesWritable(table, "update");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
   if (table === "commissions") assertCommissionAreas(patch);
+  if (table === "goods") assertGoodsLocation(patch);
 
   const dbPatch = toSnakeCase(patch);
 

@@ -759,7 +759,8 @@ window.S = (function(){
       const price=Number(data.price);
       if(!isFinite(price) || !(price>0) || price>10000) return {ok:false,msg:'价格需为 0–10000 之间的正数'};
       const g={ id:U.uid('g'), sellerId:data.sellerId, title:data.title, desc:data.desc, category:data.category,
-        quality:data.quality, price:price, origin:Number(data.origin)||0, location:data.location, contact:data.contact||'',
+        quality:data.quality, price:price, origin:Number(data.origin)||0, location:data.location,
+        locationArea:data.locationArea||'', locationDetail:data.locationDetail||'', contact:data.contact||'',
         bargainable:!!data.bargainable, status:'在售', orderNo:genOrderNo('GD'),
         images:(data.images&&data.images.length)?data.images:[U.placeholder(data.title.slice(0,4),300,300)], collectCount:0, collectors:[],
         buyerId:null, soldAt:null, createdAt:now(), updatedAt:now() };
@@ -768,6 +769,7 @@ window.S = (function(){
       if(window.API && API.isOnline()){
         API.restCreate('goods', { sellerId:data.sellerId, title:data.title, description:data.desc, category:data.category,
           quality:data.quality, price:Number(data.price), origin:Number(data.origin)||0, location:data.location||'',
+          locationArea:data.locationArea||'', locationDetail:data.locationDetail||'',
           contact:data.contact||'', orderNo:g.orderNo, status:'在售' })
           .then(remote=>{ if(remote&&remote.id){ Store.update('goods', g.id, {cloudId:remote.id}); Store.save(); } })
           .catch(e=>toastSyncError('Goods.create', e, '发布', '闲置已发布，但仅保存在本机'));

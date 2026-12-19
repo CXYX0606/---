@@ -660,7 +660,7 @@ window.Store = (function(){
       }
       /* 拉闲置（upsert） */
       const goods = await API.rest('goods', {
-        select:'id,seller_id,title,description,category,quality,price,origin,location,contact,order_no,status,buyer_id,sold_at,created_at,updated_at',
+        select:'id,seller_id,title,description,category,quality,price,origin,location,location_area,location_detail,contact,order_no,status,buyer_id,sold_at,created_at,updated_at',
         order:'created_at.desc', limit:100, noCache:true
       });
       if(Array.isArray(goods)){
@@ -672,7 +672,7 @@ window.Store = (function(){
             return {
               sellerId:g.sellerId, title:g.title||'', desc:g.desc||'', category:g.category||'',
               quality:g.quality||'', price:Number(g.price)||0, origin:Number(g.origin)||0,
-              location:g.location||'', contact:g.contact||'', bargainable:false,
+              location:g.location||'', locationArea:g.locationArea||'', locationDetail:g.locationDetail||'', contact:g.contact||'', bargainable:false,
               status:g.status||'在售', orderNo:g.orderNo||'',
               buyerId:g.buyerId||null, soldAt:g.soldAt||null,
               collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt
@@ -882,7 +882,7 @@ window.Store = (function(){
     /* 7. my goods（卖家=该用户） */
     try{
       var myGoods = await API.rest('goods', {
-        select:'id,seller_id,title,description,category,quality,price,origin,location,contact,order_no,status,buyer_id,sold_at,created_at,updated_at',
+        select:'id,seller_id,title,description,category,quality,price,origin,location,location_area,location_detail,contact,order_no,status,buyer_id,sold_at,created_at,updated_at',
         filters:{ seller_id:'eq.'+userId },
         order:'created_at.desc', limit:200, noCache:true
       });
@@ -891,7 +891,7 @@ window.Store = (function(){
           upsertByCloudId('goods', rg, function(g){
             return { sellerId:g.sellerId, title:g.title||'', desc:g.desc||'', category:g.category||'',
               quality:g.quality||'', price:Number(g.price)||0, origin:Number(g.origin)||0,
-              location:g.location||'', contact:g.contact||'', bargainable:false,
+              location:g.location||'', locationArea:g.locationArea||'', locationDetail:g.locationDetail||'', contact:g.contact||'', bargainable:false,
               status:g.status||'在售', orderNo:g.orderNo||'',
               buyerId:g.buyerId||null, soldAt:g.soldAt||null,
               collectCount:0, collectors:[], createdAt:g.createdAt, updatedAt:g.updatedAt||g.createdAt };

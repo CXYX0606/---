@@ -67,7 +67,7 @@ window.GoodsPage = (function(){
         <div class="field"><label>成色</label><select id="g_quality">${S.Goods.QUALITY.map(q=>`<option>${q}</option>`).join('')}</select></div>
         <div class="field"><label>售价（¥）</label><input id="g_price" type="number"></div>
         <div class="field"><label>原价（¥，可选）</label><input id="g_origin" type="number"></div>
-        <div class="field"><label>交易地点</label><div class="row gap8"><input id="g_loc" placeholder="如 校内面交" style="flex:1"><button type="button" class="btn btn-sm btn-line" onclick="GoodsPage._pickLoc()">定位</button></div></div>
+        ${_locFields()}
         <div class="field"><label>联系方式</label><input id="g_contact" placeholder="手机号/微信（选填）"></div>
         <div class="field"><label class="row between"><span>支持小刀</span><span class="switch"><input type="checkbox" id="g_barg"><span class="sl"></span></span></label></div>
         <div class="field"><label>图片（从相册选择）</label><div id="g_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="GoodsPage._addImg()">＋ 添加图片</button></div>
@@ -75,6 +75,26 @@ window.GoodsPage = (function(){
         <p class="muted mt8">说明：演示模拟交易，不涉及真实支付。</p>
       </div>
     </div>`;
+  }
+  /* 两级区域选择：大区 + 具体地点，复用 Campus 的委托区域配置 */
+  function _locFields(){
+    return `<div class="field"><label>交易地点</label>
+      <div class="area-selects">
+        <select id="g_loc_group" onchange="GoodsPage._locGroup()">${Campus.groupOptionsHtml('dorm')}</select>
+        <select id="g_loc_area">${Campus.areaOptionsHtml('dorm','','请选择')}</select>
+      </div>
+      <input id="g_loc_detail" placeholder="楼栋/门牌/具体位置（选填）" style="margin-top:6px">
+    </div>`;
+  }
+  function _locGroup(){
+    const group=document.getElementById('g_loc_group');
+    const area=document.getElementById('g_loc_area');
+    if(group&&area) area.innerHTML=Campus.areaOptionsHtml(group.value,'','请选择');
+  }
+  function _locText(g){
+    if(!g) return '未设置';
+    if(g.locationArea) return Campus.shortArea(g.locationArea)+(g.locationDetail?'（'+g.locationDetail+'）':'');
+    return g.location||'未设置';
   }
   let _imgs=[];
   function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
@@ -86,11 +106,14 @@ window.GoodsPage = (function(){
     const desc=document.getElementById('g_desc').value.trim();
     const category=document.getElementById('g_cat').value, quality=document.getElementById('g_quality').value;
     const price=Number(document.getElementById('g_price').value), origin=Number(document.getElementById('g_origin').value)||0;
-    const location=document.getElementById('g_loc').value.trim(), contact=document.getElementById('g_contact').value.trim();
+    const locationArea=document.getElementById('g_loc_area').value;
+    const locationDetail=document.getElementById('g_loc_detail').value.trim();
+    const location=locationArea?(Campus.shortArea(locationArea)+(locationDetail?'（'+locationDetail+'）':'')):'';
+    const contact=document.getElementById('g_contact').value.trim();
     const bargainable=document.getElementById('g_barg').checked;
-    const err=U.validate([{label:'标题',value:title,rules:['required']},{label:'描述',value:desc,rules:['required']},{label:'售价',value:price,rules:['price']},{label:'地点',value:location,rules:['required']}]);
+    const err=U.validate([{label:'标题',value:title,rules:['required']},{label:'描述',value:desc,rules:['required']},{label:'售价',value:price,rules:['price']},{label:'交易地点',value:locationArea,rules:['required']}]);
     if(err){ U.toastError(err); return; }
-    const r=S.Goods.create({sellerId:u.id,title,desc,category,quality,price,origin,location,contact,bargainable,images:_imgs.slice()});
+    const r=S.Goods.create({sellerId:u.id,title,desc,category,quality,price,origin,location,locationArea,locationDetail,contact,bargainable,images:_imgs.slice()});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
     _imgs=[]; U.toastSuccess('发布成功'); Router.go('/goods');
   }
@@ -112,7 +135,7 @@ window.GoodsPage = (function(){
         <div class="row between"><span style="color:var(--danger);font-size:20px;font-weight:600">${U.money(g.price)}</span>${g.origin?`<span class="muted" style="text-decoration:line-through">原价 ${U.money(g.origin)}</span>`:''}</div>
         <div class="mt8"><span class="tag tag-gray">${U.esc(g.quality)}</span><span class="tag tag-gray">${U.esc(g.category)}</span>${g.bargainable?'<span class="tag">可小刀</span>':''}${U.statusTag(g.status)}</div>
         ${g.status==='已预订'?'<div class="muted mt8">预订保留 24 小时，超时未支付将自动释放并重新上架。</div>':''}
-        <div class="muted mt8">交易地点：${U.esc(g.location)} · 订单号 ${U.esc(g.orderNo||g.id)}</div>
+        <div class="muted mt8">交易地点：${U.esc(_locText(g))} · 订单号 ${U.esc(g.orderNo||g.id)}</div>
         <div style="margin:10px 0;white-space:pre-wrap">${U.esc(g.desc)}</div>
       </div>
       <div class="card card-pad">
@@ -414,24 +437,6 @@ window.GoodsPage = (function(){
       }}] });
   }
 
-  /* 地图定位占位：地图 SDK 需后端配置 key，当前手动输入楼栋级地址兜底 */
-  function _pickLoc(){
-    U.modal({ title:'选择位置', html:`
-      <div style="text-align:center;padding:16px 0">
-        <div style="background:#f0eaff;border-radius:12px;padding:32px 16px;margin-bottom:12px">
-          <svg class="ic-svg" style="width:40px;height:40px"><use href="#ic-pin"/></svg>
-          <p class="muted mt8" style="font-size:13px">地图定位需接入地图 SDK</p>
-          <p class="muted" style="font-size:13px">当前为手动输入模式，请输入楼栋级地址</p>
-        </div>
-        <input id="loc_input" placeholder="如：教学楼A栋3楼" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:16px">
-      </div>`,
-      buttons:[
-        {text:'取消',cls:'btn-line'},
-        {text:'确认',handler:()=>{ const v=document.getElementById('loc_input').value.trim(); if(!v){ U.toast('请输入地址'); return false; } const el=document.getElementById('g_loc'); if(el) el.value=v; U.toastSuccess('已设置位置'); }}
-      ]
-    });
-  }
-
-  return { list, newGoods, detail, afterRender, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _pickLoc, _applyPrice, _clearPrice,
+  return { list, newGoods, detail, afterRender, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _locGroup, _applyPrice, _clearPrice,
     _offer, _offerCounter, _offerAccept, _offerReject, _confirmTrade, _openTrade, _review };
 })();
