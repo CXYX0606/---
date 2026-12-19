@@ -288,7 +288,11 @@ window.GoodsPage = (function(){
       +'<div class="muted mt8" style="font-size:11px">好评 +信用分，差评 -信用分（按 credit_rules 配置），中评不加减分。</div></div>';
   }
   function negotiationHtml(gid, d){
-    const role=d.myRole||'visitor';
+    let role=d.myRole||'visitor';
+    const myId=me()?me().id:'';
+    /* 兼容旧后端：在售商品上未识别出角色时，按潜在买家展示出价入口 */
+    const isSeller=role==='seller'||(!!myId&&d.sellerId===myId);
+    if(role!=='admin') role=isSeller?'seller':(d.goodsStatus==='在售'?'buyer':role);
     if(role==='visitor') return '';
     const offers=d.offers||[];
     let html='';

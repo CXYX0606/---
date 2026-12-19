@@ -495,7 +495,10 @@ export async function getNegotiation(goodsId: string, user: CurrentUser): Promis
 
   const visibleTrade = trade && (isTradeParty || isAdmin) ? tradeDto(trade) : null;
   let role = callerRole({ ...goods, buyer_id: trade?.buyer_id ?? goods.buyer_id }, user);
-  if (!role && !isSeller && !isAdmin && offersResult.rows.length > 0) role = "buyer";
+  /* 在售商品上任何登录的非卖家都是潜在买家，否则前端拿不到出价入口 */
+  if (!role && !isSeller && !isAdmin && (goods.status === "在售" || offersResult.rows.length > 0)) {
+    role = "buyer";
+  }
 
   return {
     goodsId,
