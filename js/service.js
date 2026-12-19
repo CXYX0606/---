@@ -283,6 +283,64 @@ window.S = (function(){
       if(window.API&&API.isOnline()) API.restDelete('follows',{follower_id:'eq.'+from,followee_id:'eq.'+to}).catch(e=>console.warn('[unfollow]云端失败',e&&e.message));
       Store.save(); return {ok:true};
     },
+    /* 是否已关注某个学院（学院关注单独存 collegeFollows，不混进用户关注列表） */
+    isFollowingCollege(userId, collegeId){
+      if(!userId||!collegeId) return false;
+      return Store.all('collegeFollows').some(r=>r && r.userId===userId && r.collegeId===collegeId);
+    },
+    /* 关注/取消关注学院：本地即时生效；在线时写 college_follows 表，刷新与换设备都能保持 */
+    async toggleCollegeFollow(userId, collegeId){
+      const gu=canWrite(userId,false); if(!gu.ok) return gu;
+      if(!Store.find('colleges',collegeId)) return {ok:false,msg:'学院不存在'};
+      const online = !!(window.API && API.isOnline());
+      const rec = Store.all('collegeFollows').find(r=>r && r.userId===userId && r.collegeId===collegeId);
+      if(rec){
+        Store.remove('collegeFollows', rec.id);
+        if(online && rec.cloudId){
+          try{ await API.restDelete('college_follows',{id:rec.cloudId}); }
+          catch(e){
+            Store.insert('collegeFollows', rec);
+            return {ok:false,msg:'取消关注失败：'+((e&&e.message)||'网络异常，请稍后重试')};
+          }
+        }
+        Store.audit('取消关注学院','college='+collegeId,userId);
+        return {ok:true, following:false, offline:!online};
+      }
+      const local={id:U.uid('cf'),userId,collegeId,ts:Date.now()};
+      Store.insert('collegeFollows', local);
+      if(online){
+        try{
+          const row=await API.restCreate('college_follows',{userId,collegeId});
+          if(row&&row.id) Store.update('collegeFollows',local.id,{cloudId:row.id});
+        }catch(e){
+          if(e && e.status===409){
+            /* 云端已有该关注关系（其他设备已关注）：补齐 cloudId，按已关注处理 */
+            try{
+              const rows=await API.rest('college_follows',{select:'id,college_id',filters:{user_id:'eq.'+userId,college_id:'eq.'+collegeId},noCache:true});
+              const r0=Array.isArray(rows)?rows[0]:null;
+              if(r0&&r0.id) Store.update('collegeFollows',local.id,{cloudId:r0.id});
+            }catch(e2){ /* 查询失败不影响本地状态 */ }
+          }else{
+            Store.remove('collegeFollows',local.id);
+            return {ok:false,msg:'关注失败：'+((e&&e.message)||'网络异常，请稍后重试')};
+          }
+        }
+      }
+      Store.audit('关注学院','college='+collegeId,userId);
+      return {ok:true, following:true, offline:!online};
+    },
+    /* 统一切换关注：to 为 'col_<学院id>' 时切换学院关注，否则切换用户关注 */
+    toggleFollow(from, to){
+      if(typeof to!=='string' || !to) return {ok:false,msg:'缺少关注对象'};
+      if(to.indexOf('col_')===0) return User.toggleCollegeFollow(from, to.slice(4));
+      const gu=canWrite(from,false); if(!gu.ok) return gu;
+      const fu=Store.find('users',from);
+      if(!Store.find('users',to)) return {ok:false,msg:'用户不存在'};
+      if((fu.follows||[]).includes(to)){ User.unfollow(from,to); return {ok:true,following:false}; }
+      const r=User.follow(from,to);
+      if(r&&r.ok===false) return r;
+      return {ok:true,following:true};
+    },
     reviews(userId){ return T('reviews').filter(r=>r.to===userId); },
     credit(userId){ return Store.find('users',userId)?.credit||0; },
     /* 字段白名单：对外展示只返回公开字段，不含实名字段 */

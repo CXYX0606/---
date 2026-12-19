@@ -15,7 +15,7 @@ window.Store = (function(){
   const SEED_USER_IDS = ['u_admin','u1','u2','u3','u4','u5','u6','u7'];
 
   function defaultDB(){ return {
-    users:[], posts:[], comments:[], likes:[], follows:[], collections:[],
+    users:[], posts:[], comments:[], likes:[], follows:[], collegeFollows:[], collections:[],
     commissions:[], bids:[], goods:[], goodsWants:[], transactions:[], reviews:[],
     notifications:[], messages:[], reports:[], aiKnowledge:[], wallets:[], auditLogs:[],
     colleges:[], creditRules:[], creditLogs:[], creditConfig:{initial:100,min:0,max:100}, meta:{ ver:1 }
@@ -845,7 +845,7 @@ window.Store = (function(){
    */
   async function syncUserData(userId){
     if(!userId || !window.API || !API.isOnline()) return;
-    var synced = { profile:false, notifications:0, collections:0, likes:0, follows:0, posts:0, commissions:0, goods:0, reviews:0, transactions:0 };
+    var synced = { profile:false, notifications:0, collections:0, likes:0, follows:0, collegeFollows:0, posts:0, commissions:0, goods:0, reviews:0, transactions:0 };
 
     /* 1. profile + wallet（经 API.me 拉取，含余额） */
     try{
@@ -960,6 +960,29 @@ window.Store = (function(){
         synced.follows = validFollows.length;
       }
     }catch(e){ console.warn('[syncUserData] follows 失败', e&&e.message); }
+
+    /* 4.5 college follows（关注学院：独立表 college_follows，多设备一致） */
+    try{
+      var colFollows = await API.rest('college_follows', {
+        select:'id,user_id,college_id,created_at',
+        filters:{ user_id:'eq.'+userId },
+        order:'created_at.desc', limit:200, noCache:true
+      });
+      if(Array.isArray(colFollows)){
+        var cloudCollegeKeys = {};
+        colFollows.forEach(function(rf2){
+          if(!rf2 || !rf2.collegeId) return;
+          cloudCollegeKeys[rf2.collegeId] = 1;
+          var exist2 = all('collegeFollows').find(x=>x.cloudId===rf2.id || (x.userId===userId && x.collegeId===rf2.collegeId));
+          var rec2 = { userId:userId, collegeId:rf2.collegeId, ts:rf2.createdAt, cloudId:rf2.id };
+          if(exist2) update('collegeFollows', exist2.id, rec2);
+          else insert('collegeFollows', Object.assign({ id:'cloud_'+rf2.id }, rec2));
+        });
+        /* 云端为准：清掉本机残留（其他设备已取消关注） */
+        all('collegeFollows').filter(x=>x.userId===userId && !cloudCollegeKeys[x.collegeId]).forEach(x=>remove('collegeFollows', x.id));
+        synced.collegeFollows = colFollows.length;
+      }
+    }catch(e){ console.warn('[syncUserData] college_follows 失败', e&&e.message); }
 
     /* 5. my posts（作者=该用户） */
     try{

@@ -13,7 +13,7 @@ import { isCampusArea } from "../config/campusAreas.js";
 
 // 允许通过 CRUD 通道访问的表白名单
 export const CRUD_TABLES = new Set([
-  "posts", "comments", "likes", "collections", "follows",
+  "posts", "comments", "likes", "collections", "follows", "college_follows",
   "commissions", "bids", "goods", "wants", "messages",
   "notifications", "transactions", "reviews", "reports",
   "wallets", "profiles", "colleges", "feature_flags",
@@ -22,7 +22,7 @@ export const CRUD_TABLES = new Set([
 
 // 需要登录的表
 const AUTH_REQUIRED_TABLES = new Set([
-  "wallets", "sessions", "likes", "collections", "follows",
+  "wallets", "sessions", "likes", "collections", "follows", "college_follows",
   "bids", "wants", "messages", "notifications", "transactions",
   "reports", "audit_logs", "migration_runs", "legacy_map",
   "credit_logs", "profiles",

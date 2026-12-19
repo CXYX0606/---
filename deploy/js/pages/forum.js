@@ -76,14 +76,14 @@ window.ForumPage = (function(){
     posts = posts.filter(p=>!p.isNotice);  // 学院帖子列表只显示普通帖子
     if(sort==='hot') posts=U.sortBy(posts,'hot','desc'); else posts=U.sortBy(posts,'created','desc');
     const notices = U.sortBy(S.Post.list({notice:true, college: cid}),'created','desc');
-    const followed = u && (u.follows||[]).includes('col_'+cid);
+    const followed = u && S.User.isFollowingCollege(u.id, cid);
     const postList = posts.length? Components.paged('colposts_'+cid, posts, Components.postItem, 6) : Components.empty('📭','本学院暂无帖子，来发第一帖吧');
     return `${Components.navbar(col.name,{back:true,right:Components.topRight()})}
     <div class="page">
       <div class="college-hero">
         <div class="ch-icon">${col.icon||'📚'}</div>
         <div class="ch-info"><b>${U.esc(col.name)}</b><div class="muted">${U.esc(col.desc||'')}</div></div>
-        ${u?`<button class="btn btn-sm ${followed?'btn-line':''}" onclick="ForumPage._followCol('${cid}')">${followed?'已关注':'关注学院'}</button>`:''}
+        ${u?`<button class="btn btn-sm ${followed?'btn-line':''}" onclick="ForumPage._followCol(this,'${cid}')">${followed?'已关注':'关注学院'}</button>`:''}
       </div>
       ${notices.length?`<div class="card notice-card"><div class="notice-title">${U.esc(col.name)} · 活动通知</div>${notices.map(n=>`<div class="notice-item" onclick="Router.go('/forum/${n.id}')"><span class="nc-badge">通知</span><div class="grow"><div class="ellipsis">${U.esc(n.title)}</div><div class="muted">${U.fromNow(n.createdAt)}${n.noticeMeta?' · '+U.esc(n.noticeMeta.location||''):''}</div></div></div>`).join('')}</div>`:''}
       <div class="between mb8"><b>学院帖子</b><span><a class="${sort==='new'?'':'muted'}" onclick="Router.go('/forum/college/${cid}/sort/new')">最新</a> · <a class="${sort==='hot'?'':'muted'}" onclick="Router.go('/forum/college/${cid}/sort/hot')">最热</a></span></div>
@@ -91,7 +91,22 @@ window.ForumPage = (function(){
       ${u?`<button class="btn btn-block" onclick="ForumPage._newInCol('${cid}')">在 ${U.esc(col.name)} 发帖</button>`:''}
     </div>${Components.tabbar('/forum')}`;
   }
-  function _followCol(cid){ const u=me(); if(!u) return; S.User.toggleFollow(u.id, 'col_'+cid); U.toastSuccess('已操作'); Router.go('/forum/college/'+cid); }
+  async function _followCol(btn, cid){
+    const u=me(); if(!u){ U.toast('请先登录'); Router.go('/login'); return; }
+    const col=(Store.find('colleges',cid)||{}).name||'该学院';
+    if(btn) btn.disabled=true;
+    try{
+      const r=await S.User.toggleFollow(u.id,'col_'+cid);
+      if(!r || r.ok===false){ U.toastError((r&&r.msg)||'操作失败，请稍后重试'); return; }
+      if(r.offline) U.toast((r.following?'已关注 ':'已取消关注 ')+col+'（离线模式，仅本机生效）');
+      else U.toastSuccess(r.following?('已关注 '+col):('已取消关注 '+col));
+      Router.go('/forum/college/'+cid);
+    }catch(e){
+      U.toastError('操作失败：'+((e&&e.message)||'请稍后重试'));
+    }finally{
+      if(btn) btn.disabled=false;
+    }
+  }
   function _newInCol(cid){ sessionStorage.setItem('prefill_college', cid); Router.go('/forum/new'); }
 
   /* ============ 通知列表页 ============ */
