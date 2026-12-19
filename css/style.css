@@ -152,17 +152,25 @@ ul{list-style:none;padding:0;margin:0;}
 #bell .dot{position:absolute;top:-4px;right:-6px;background:var(--danger);color:#fff;font-size:10px;min-width:16px;height:16px;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:0 3px;}
 
 /* 通知下拉面板 */
-#notif-panel{position:fixed;top:calc(var(--header-h) + 4px);right:max(8px,calc(50% - 240px));width:300px;max-width:92vw;background:#fff;border-radius:14px;box-shadow:var(--shadow-strong);z-index:9600;overflow:hidden;}
-.notif-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--tag);}
-.notif-list{max-height:320px;overflow-y:auto;}
+#notif-panel{position:fixed;top:calc(var(--header-h) + 4px);right:max(8px,calc(50% - 240px));width:300px;max-width:92vw;max-height:calc(100vh - var(--header-h) - 16px);background:#fff;border-radius:14px;box-shadow:var(--shadow-strong);z-index:9600;overflow:hidden;display:flex;flex-direction:column;}
+.notif-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--tag);flex-shrink:0;}
+.notif-head b{font-size:13px;}
+.notif-head .notif-cur{color:var(--primary);margin-left:6px;}
+.notif-catsel{position:relative;padding:8px 12px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.notif-catbtn{display:flex;align-items:center;gap:6px;max-width:100%;padding:4px 12px;border-radius:999px;background:#f5f5f7;color:#4b4b5a;font-size:12px;cursor:pointer;border:none;transition:.2s;}
+.notif-catbtn:hover{background:#e8e8ea;}
+.notif-catbtn .caret{font-size:10px;color:var(--text-light);}
+.notif-menu{display:none;position:absolute;left:12px;right:12px;top:calc(100% - 2px);z-index:2;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 24px rgba(60,40,120,.18);overflow-y:auto;max-height:min(44vh,260px);-webkit-overflow-scrolling:touch;}
+.notif-menu.open{display:block;}
+.notif-mi{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;font-size:13px;color:#4b4b5a;cursor:pointer;}
+.notif-mi:hover{background:#faf7ff;}
+.notif-mi.active{color:var(--primary);font-weight:600;}
+.notif-mi .ck{color:var(--primary);font-size:13px;}
+.notif-list{max-height:320px;overflow-y:auto;flex:1 1 auto;min-height:0;}
 .notif-item{padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer;}
 .notif-item.unread{background:#faf7ff;}
 .notif-item b{font-size:13px;}
-  .notif-foot{text-align:center;padding:10px;color:var(--primary);font-size:13px;cursor:pointer;}
-  .notif-tabs{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none;}
-  .notif-tabs::-webkit-scrollbar{display:none;}
-  .notif-tabs .f{padding:3px 10px;border-radius:999px;background:#f5f5f7;color:#666;font-size:11px;white-space:nowrap;cursor:pointer;transition:.2s;border:none;}
-  .notif-tabs .f.active{background:#7b61ff;color:#fff;}
+  .notif-foot{text-align:center;padding:10px;color:var(--primary);font-size:13px;cursor:pointer;flex-shrink:0;}
 
 /* AI 悬浮窗 */
 #ai-fab{position:fixed;left:12px;top:10px;z-index:80;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#7b61ff,#9b7eff);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 16px rgba(124,92,255,.45);cursor:pointer;transition:transform .25s,box-shadow .25s;animation:aiPulse 3s ease-in-out infinite;}

@@ -274,31 +274,20 @@ window.MinePage = (function(){
     </div>`; }
 
   let _notifType='all';
-  const NOTIF_CATS=[['all','全部'],['互动','互动'],['交易','交易'],['系统','系统'],['私信','私信']];
-  const NOTIF_INTERACTION=['点赞','评论','回复','关注'];
-  const NOTIF_TRADE=['接单申请','接单','订单状态','闲置预订','闲置售出'];
-  /* 私信通知：类型为「私信」，或迁移未新增枚举值时用「系统」+ dm_conversation_id 区分 */
-  function _isDmNotif(n){ return n && (n.type==='私信' || !!n.dmConversationId); }
-  function _notifCat(n){ if(_isDmNotif(n)) return '私信'; return NOTIF_INTERACTION.includes(n.type)?'互动':(NOTIF_TRADE.includes(n.type)?'交易':'系统'); }
-  function _filterNotif(ns,cat){ if(cat==='all') return ns; return ns.filter(n=>_notifCat(n)===cat); }
-  function _notifItem(n){ return `<div class="card row ${n.read?'':'notif-unread'}" onclick="MinePage._openNotif('${n.id}','${n.refType}','${n.refId}','${n.type}')"><div class="grow"><b>${U.esc(n.type)}</b> ${n.read?'':'<span class="tag tag-red">未读</span>'}<div class="muted">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div></div>`; }
-  function notifications(){ const u=me(); const all=S.Notif.list(u.id); const ns=_filterNotif(all,_notifType);
-    const groups=['互动','交易','系统'].map(g=>({g,items:all.filter(n=>_notifCat(n)===g)})).filter(x=>x.items.length);
-    const dmNotifs=all.filter(n=>_notifCat(n)==='私信');
-    /* 私信分类：直接列出会话与未读数（服务端为准），点击进入对应会话 */
-    const dmPanel='<div class="card card-pad" id="dm_conv_list"><div class="loading"><div class="spinner"></div><div class="muted" style="margin-top:6px">加载会话…</div></div></div>';
-    const body=_notifType==='all'
-      ? groups.map(x=>`<b class="mt8" style="display:block">${x.g}（${x.items.length}）</b>${x.items.map(_notifItem).join('')}`).join('')
-        +(dmNotifs.length?`<b class="mt8" style="display:block">私信（${dmNotifs.length}）</b>${dmNotifs.map(_notifItem).join('')}`:'')
-      : (_notifType==='私信' ? dmPanel : (ns.map(_notifItem).join('')||Components.empty('🔔','暂无通知')));
+  /* 分类口径与铃铛面板一致（Components.notifCats / filterNotif）：私信 = 「私信」类型或带 dm_conversation_id */
+  function _notifItem(n){ return `<div class="card row ${n.read?'':'notif-unread'}" onclick="MinePage._openNotif('${n.id}','${n.refType||''}','${n.refId||''}','${n.type}','${n.dmConversationId||''}')"><div class="grow"><b>${U.esc(n.type)}</b> ${n.read?'':'<span class="tag tag-red">未读</span>'}<div class="muted">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div></div>`; }
+  function notifications(){ const u=me(); const all=S.Notif.list(u.id); const cats=Components.notifCats(all);
+    if(!cats.some(c=>c[0]===_notifType)) _notifType='all';
+    const ns=Components.filterNotif(all,_notifType);
     return `${Components.navbar('消息通知',{back:true,right:'<button class="btn btn-sm btn-line" onclick="MinePage._readAll()">全部已读</button>'})}<div class="page">
-      <div class="filter-bar">${NOTIF_CATS.map(c=>`<span class="f ${_notifType===c[0]?'active':''}" onclick="MinePage._setNotifType('${c[0]}')">${c[1]}</span>`).join('')}</div>
-      ${body}
+      <div class="filter-bar">${cats.map(c=>`<span class="f ${_notifType===c[0]?'active':''}" onclick="MinePage._setNotifType('${c[0]}')">${c[1]}</span>`).join('')}</div>
+      ${ns.length?ns.map(_notifItem).join(''):Components.empty('🔔','暂无通知')}
     </div>`; }
   function _setNotifType(t){ _notifType=t; Router.go('/notifications'); }
   function _readAll(){ S.Notif.readAll(me().id); U.toastSuccess('已全部已读'); Router.go('/notifications'); }
-  async function _openNotif(id,refType,refId,type){ S.Notif.read(id);
-    if(type==='私信') { Router.go('/dm/'+refId); return; }
+  async function _openNotif(id,refType,refId,type,dmConvId){ S.Notif.read(id);
+    /* 私信通知：refId 是发送者（/dm/:id 的规范参数），仅有会话 id 时也能打开会话 */
+    if(type==='私信'||dmConvId) { Router.go('/dm/'+(refId||dmConvId)); return; }
     if(refType==='post'){
       /* refId 可能是云端 UUID：先按本地/cloudId 找，仍没有则拉一次云端，再用本地 id 打开 */
       let p=S.Post.get(refId);

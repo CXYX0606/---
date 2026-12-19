@@ -27,7 +27,8 @@
 /* 闲置 */
 .goods-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
 .goods-grid-wrap{}
-.goods-grid-item{}
+/* min-width:0：避免长标题（nowrap）把网格列撑出视口 */
+.goods-grid-item{min-width:0;}
 .goods-card{margin-bottom:0;}
 .goods-card .cover{width:100%;aspect-ratio:1;border-radius:12px;background:var(--tag);object-fit:cover;}
 .goods-card b.ellipsis{line-height:1.35;}
@@ -108,7 +109,7 @@
 
 .info-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px;}
 .info-row span{color:var(--text-light);}
-#pl_goodslist{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+#pl_goodslist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 
 /* ============ 后台 ============ */
 .admin-login{padding:80px 16px 20px;}

@@ -71,26 +71,47 @@ window.Components = (function(){
     const c=S.Notif.unreadCount(u.id);
     return `<span id="bell" onclick="Components.toggleNotif(event)">🔔${c?`<span class="dot">${c>99?'99+':c}</span>`:''}</span>`;
   }
-  /* 消息分类 */
+  /* 消息分类：面板与「消息通知」页共用同一套口径。
+   * 私信通知可能是「私信」类型，也可能是「系统」+ dm_conversation_id（枚举/迁移降级写入）。 */
   let _notifFilter='all';
-  const NOTIF_CATS=[['all','全部'],['点赞','点赞'],['评论','评论'],['关注','关注'],['委托','委托'],['闲置','闲置']];
-  function _filterNotif(ns,cat){
-    if(cat==='all') return ns;
-    if(cat==='评论') return ns.filter(n=>n.type==='评论'||n.type==='回复');
-    if(cat==='委托') return ns.filter(n=>n.type==='接单申请'||n.type==='接单'||n.type==='订单状态');
-    if(cat==='闲置') return ns.filter(n=>n.type==='闲置预订'||n.type==='闲置售出');
-    return ns.filter(n=>n.type===cat);
+  const NOTIF_CATS=[['all','全部'],['点赞','点赞'],['评论','评论'],['关注','关注'],['委托','委托'],['闲置','闲置'],['私信','私信']];
+  function isDmNotif(n){ return !!n && (n.type==='私信' || !!n.dmConversationId); }
+  function notifCat(n){
+    if(isDmNotif(n)) return '私信';
+    const t=n&&n.type;
+    if(t==='点赞') return '点赞';
+    if(t==='评论'||t==='回复') return '评论';
+    if(t==='关注') return '关注';
+    if(t==='接单申请'||t==='接单'||t==='订单状态') return '委托';
+    if(t==='闲置预订'||t==='闲置售出') return '闲置';
+    return '系统';
   }
-  function _setNotifFilter(cat){ _notifFilter=cat; const old=document.getElementById('notif-panel'); if(old) old.remove(); renderNotif(); }
+  /* 系统类别只在真的存在系统通知时出现 */
+  function notifCats(ns){
+    const cats=NOTIF_CATS.slice();
+    if((ns||[]).some(n=>notifCat(n)==='系统')) cats.push(['系统','系统']);
+    return cats;
+  }
+  function filterNotif(ns,cat){ if(!cat||cat==='all') return ns||[]; return (ns||[]).filter(n=>notifCat(n)===cat); }
+  function notifLabel(cat,ns){ const hit=notifCats(ns).find(c=>c[0]===cat); return hit?hit[1]:'全部'; }
+  function _setNotifFilter(cat){ _notifFilter=cat; renderNotif(); }
+  function toggleNotifMenu(e){ if(e) e.stopPropagation(); const m=document.getElementById('notif-menu'); if(m) m.classList.toggle('open'); }
   function toggleNotif(e){ if(e) e.stopPropagation(); const old=document.getElementById('notif-panel');
-    if(old){ old.remove(); return; } renderNotif(); }
+    if(old){ old.remove(); return; } _notifFilter='all'; renderNotif(); }
   function renderNotif(){ const u=me(); if(!u) return;
     const all=S.Notif.list(u.id);
-    const list=_filterNotif(all,_notifFilter).slice(0,10);
+    const cats=notifCats(all);
+    if(!cats.some(c=>c[0]===_notifFilter)) _notifFilter='all';
+    const label=notifLabel(_notifFilter,all);
+    const list=filterNotif(all,_notifFilter).slice(0,10);
+    const old=document.getElementById('notif-panel'); if(old) old.remove();
     const panel=document.createElement('div'); panel.id='notif-panel';
-    panel.innerHTML=`<div class="notif-head"><b>消息通知</b><span class="muted" onclick="Components._readAllNotif()" style="cursor:pointer">全部已读</span></div>
-      <div class="notif-tabs">${NOTIF_CATS.map(c=>`<span class="f ${_notifFilter===c[0]?'active':''}" onclick="Components._setNotifFilter('${c[0]}')">${c[1]}</span>`).join('')}</div>
-      <div class="notif-list">${list.length?list.map(n=>`<div class="notif-item ${n.read?'':'unread'}" onclick="Components.openNotif('${n.id}','${n.refType}','${n.refId}','${n.type}')"><b>${U.esc(n.type)}</b><div class="muted ellipsis2">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div>`).join(''):'<div class="empty" style="padding:20px"><span class="ic">🔔</span>暂无通知</div>'}</div>
+    panel.innerHTML=`<div class="notif-head"><b>消息通知<span class="notif-cur">${U.esc(label)}</span></b><span class="muted" onclick="Components._readAllNotif()" style="cursor:pointer">全部已读</span></div>
+      <div class="notif-catsel">
+        <button class="notif-catbtn" onclick="Components.toggleNotifMenu(event)"><span>${U.esc(label)}</span><span class="caret">▾</span></button>
+        <div class="notif-menu" id="notif-menu">${cats.map(c=>`<div class="notif-mi${c[0]===_notifFilter?' active':''}" onclick="Components._setNotifFilter('${c[0]}')"><span>${c[1]}</span>${c[0]===_notifFilter?'<span class="ck">✓</span>':''}</div>`).join('')}</div>
+      </div>
+      <div class="notif-list">${list.length?list.map(n=>`<div class="notif-item ${n.read?'':'unread'}" onclick="Components.openNotif('${n.id}','${n.refType||''}','${n.refId||''}','${n.type}','${n.dmConversationId||''}')"><b>${U.esc(n.type)}</b><div class="muted ellipsis2">${U.esc(n.content)}</div><div class="muted">${U.fromNow(n.ts)}</div></div>`).join(''):'<div class="empty" style="padding:20px"><span class="ic">🔔</span>暂无通知</div>'}</div>
       <div class="notif-foot" onclick="Router.go('/notifications');Components.closeNotif()">查看全部</div>`;
     document.body.appendChild(panel);
     setTimeout(()=>{ document.addEventListener('click', closeNotif, {once:true}); },0);
@@ -98,8 +119,9 @@ window.Components = (function(){
   }
   function closeNotif(){ const p=document.getElementById('notif-panel'); if(p) p.remove(); }
   function _readAllNotif(){ const u=me(); if(u) S.Notif.readAll(u.id); closeNotif(); Router.go('/notifications'); }
-  function openNotif(id, refType, refId, type){ S.Notif.read(id); closeNotif();
-    if(type==='私信') Router.go('/dm/'+refId);
+  function openNotif(id, refType, refId, type, dmConvId){ S.Notif.read(id); closeNotif();
+    /* 私信通知：refId 是发送者（/dm/:id 的规范参数），仅有会话 id 时也能打开会话 */
+    if(type==='私信'||dmConvId) Router.go('/dm/'+(refId||dmConvId));
     else if(refType==='post') Router.go('/forum/'+refId);
     else if(refType==='commission') Router.go('/commission/'+refId);
     else if(refType==='goods') Router.go('/goods/'+refId);
@@ -205,7 +227,7 @@ window.Components = (function(){
     const col = p.college?((Store.find('colleges',p.college)||{}).name||''):'';
     const av = isAnon?`<div class="avatar">匿</div>`:avatar(u);
     return `<div class="card post-item ${p.isNotice?'post-notice-bg':''}" onclick="Router.go('/forum/${p.id}')">
-      <div class="row">${av}<div class="grow"><b class="ellipsis">${U.esc(p.title)}</b><div class="muted">${U.esc(name)}${isAnon?' · 匿名':''}${col?' · '+U.esc(col):''} · ${U.fromNow(p.createdAt)}</div></div>${p.isNotice?'<span class="nc-badge">通知</span>':''}</div>
+      <div class="row">${av}<div class="grow"><b class="ellipsis" style="display:block">${U.esc(p.title)}</b><div class="muted">${U.esc(name)}${isAnon?' · 匿名':''}${col?' · '+U.esc(col):''} · ${U.fromNow(p.createdAt)}</div></div>${p.isNotice?'<span class="nc-badge">通知</span>':''}</div>
       <div class="summary">${U.esc((p.content||'').slice(0,90))}</div>
       ${p.images&&p.images[0]?`<img class="cover" src="${U.safeImg(p.images[0])}" alt="">`:''}
       <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">赞 ${(p.likes||[]).length} · 评论 ${p.commentCount||0} · 收藏 ${(p.collects||[]).length}</span></div>
@@ -268,6 +290,7 @@ window.Components = (function(){
   }
 
   return { navbar, topRight, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,
+    toggleNotifMenu, notifCat, notifCats, filterNotif, isDmNotif,
     searchBox, _onSearch,
     aiFab, toggleAI, maxAI, aiSend, clearAI, closeAI, afterRender,
     avatarUpload, creditBadge, _pickAvatar, _onAvatarPick,

@@ -863,9 +863,17 @@ window.Store = (function(){
     /* 2. notifications（该用户的通知） */
     try{
       var notifs = await API.rest('notifications', {
-        select:'id,user_id,type,content,ref_type,ref_id,is_read,created_at',
+        select:'id,user_id,type,content,ref_type,ref_id,is_read,created_at,dm_conversation_id',
         filters:{ user_id:'eq.'+userId },
         order:'created_at.desc', limit:200, noCache:true
+      }).catch(function(e1){
+        /* 线上库还没加 dm_conversation_id（022 迁移未执行）时退回原查询，避免整块通知同步失败 */
+        console.warn('[syncUserData] notifications 不带 dm_conversation_id 重试', e1&&e1.message);
+        return API.rest('notifications', {
+          select:'id,user_id,type,content,ref_type,ref_id,is_read,created_at',
+          filters:{ user_id:'eq.'+userId },
+          order:'created_at.desc', limit:200, noCache:true
+        });
       });
       if(Array.isArray(notifs)){
         notifs.forEach(function(rn){
@@ -875,6 +883,7 @@ window.Store = (function(){
             || (!n.cloudId && n.userId===rn.userId && n.type===rn.type && n.content===(rn.content||'') && Math.abs((n.ts||0)-cts)<180000));
           var rec = { userId:rn.userId, type:rn.type, content:rn.content||'', refType:rn.refType||null,
             refId:toLocalRefId(rn.refType, rn.refId) || rn.refId || null, refCloudId:rn.refId||null,
+            dmConversationId:rn.dmConversationId||null,
             read:!!(rn.isRead||rn.read), ts:cts, cloudId:rn.id };
           if(exist) update('notifications', exist.id, rec);
           else insert('notifications', Object.assign({ id:'cloud_'+rn.id }, rec));

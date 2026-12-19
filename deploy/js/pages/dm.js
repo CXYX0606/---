@@ -49,12 +49,27 @@ window.DMPage = (function(){
     if(path==='/notifications') mountConversationList();
   }
 
+  /* 兼容 /dm/<conversationId>：通知里只带会话 id 时，先换成对方用户 id（/dm/:id 的规范参数） */
+  async function resolvePeer(id){
+    if(!id || S.User.get(id) || !online()) return id;
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
+    try{
+      const r=await API.dmConversations();
+      const hit=((r&&r.conversations)||[]).find(c=>c.id===id);
+      if(hit&&hit.peerId) return hit.peerId;
+    }catch(e){ /* 解析失败按原参数处理，由后端返回错误提示 */ }
+    return id;
+  }
+
   async function mount(peerId){
     const u=me();
     if(!u) return;
     const listEl=document.getElementById('dm_list');
     if(!listEl) return;
     if(!online()){ setUnavailable(); return; }
+
+    peerId = await resolvePeer(peerId);
+    if(!document.getElementById('dm_list')) return;
 
     if(_peerId!==peerId){ _peerId=peerId; _conv=null; _msgs=[]; _lastTs=0; _draft=''; }
     restoreDraft();
