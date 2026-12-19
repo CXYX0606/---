@@ -555,6 +555,7 @@ window.Store = (function(){
       tags:p.tags||[], college:p.collegeId, images:p.images||[],
       anonymous:!!p.anonymous, isNotice:!!p.isNotice,
       commentCount:p.commentCount||0, reportCount:0,
+      likes:[], collects:[],
       createdAt:p.createdAt, updatedAt:p.updatedAt||p.createdAt, noticeMeta:null };
   }
   /* 通知里的 ref_id 可能是云端 UUID，尽量映射成本地 id */

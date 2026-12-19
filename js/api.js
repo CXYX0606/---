@@ -511,7 +511,7 @@ window.API = (function () {
   }
 
   function health() {
-    return request({ path: '/api/health', auth: false, cache: false, timeout: 5000 });
+    return request({ path: '/api/health', auth: false, cache: false, timeout: 12000 });
   }
 
   function maskIdCardNo(value) {

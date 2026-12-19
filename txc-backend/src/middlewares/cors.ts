@@ -19,6 +19,17 @@ const CORS_ALLOWED_HEADERS = [
   "x-request-id",
 ];
 
+/* 静态托管默认来源：本项目文档站固定在 GitHub Pages，主站可能发布到 Netlify / Pages。
+ * 线上 ALLOWED_ORIGINS 一旦漏配，浏览器会直接 CORS 403，前端表现为全部接口“网络异常”；
+ * 这里把项目实际使用的托管域名作为内置兜底，与环境变量白名单取并集。 */
+const BUILTIN_ORIGIN_PATTERNS = [
+  "https://cxyx0606.github.io",
+  "https://*.netlify.app",
+  "https://*.pages.dev",
+  "http://localhost:*",
+  "http://127.0.0.1:*",
+];
+
 function patternToRegExp(pattern: string): RegExp {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
   return new RegExp(`^${escaped}$`, "i");
@@ -45,7 +56,7 @@ export function originAllowed(origin: string | null, req?: FastifyRequest): bool
   if (allowedOrigins.length === 0) {
     return req ? isSameOrigin(origin, req) : false;
   }
-  return allowedOrigins.some((pattern) =>
+  return [...allowedOrigins, ...BUILTIN_ORIGIN_PATTERNS].some((pattern) =>
     pattern === "*" ? true : patternToRegExp(pattern).test(origin),
   );
 }

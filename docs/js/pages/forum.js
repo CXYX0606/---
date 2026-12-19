@@ -154,8 +154,8 @@ window.ForumPage = (function(){
   function detail(ctx){
     const u=me(); const p=S.Post.get(ctx.params.id);
     if(!p) return `${Components.navbar('帖子详情',{back:true})}<div class="page">${Components.empty('🚫','帖子不存在或已删除')}</div>`;
-    const liked = u? p.likes.includes(u.id):false;
-    const collected = u? p.collects.includes(u.id):false;
+    const liked = u? (p.likes||[]).includes(u.id):false;
+    const collected = u? (p.collects||[]).includes(u.id):false;
     const comments = S.Comment.list(p.id);
     const isOwner = u && p.authorId===u.id;
     const author = p.anonymous?{name:'匿名用户',avatar:U.placeholder('匿',64,64)}:S.User.get(p.authorId);
@@ -175,8 +175,8 @@ window.ForumPage = (function(){
         <div class="divider"></div>
         <div class="row between">
           <span>
-            <button class="btn btn-sm ${liked?'':'btn-line'}" onclick="ForumPage._like('${p.id}')">赞 ${p.likes.length}</button>
-            <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="ForumPage._collect('${p.id}')">收藏 ${p.collects.length}</button>
+            <button class="btn btn-sm ${liked?'':'btn-line'}" onclick="ForumPage._like('${p.id}')">赞 ${(p.likes||[]).length}</button>
+            <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="ForumPage._collect('${p.id}')">收藏 ${(p.collects||[]).length}</button>
           </span>
           <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span>
         </div>

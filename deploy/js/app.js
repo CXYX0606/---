@@ -15,12 +15,16 @@
     if(!cfg.backend){
       if(!cfg.demo) showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
     }else{
-      /* 在线模式：健康检查 + 会话校验 */
+      /* 在线模式：健康检查 + 会话校验。
+       * 健康检查只做提示，不用它切换只读模式：后端冷启动/瞬时超时如果被误判为 degraded，
+       * 会连带跳过 syncFromCloud / syncUserData，页面只剩本机缓存，表现为"服务不可用"。 */
+      if(window.Sess && Sess.mode==='degraded') Sess.patch({mode:'online'});
+      const staleBanner=document.querySelector('[data-degraded-banner]');
+      if(staleBanner) staleBanner.remove();
       try{
         if(window.API) await API.health();
       }catch(e){
-        showDegradedBanner('服务暂不可用，当前为只读降级模式');
-        if(window.Sess) Sess.patch({mode:'degraded'});
+        console.warn('[health] 健康检查未通过，等待实际请求重试', e&&e.message);
       }
       /* 会话恢复 + 多设备互通：从云端全量同步该用户个人数据，使本机数据与云端一致 */
       if(window.Sess && Sess.isLogin() && Sess.user){
@@ -51,6 +55,7 @@
   function showDegradedBanner(text){
     const app=document.getElementById('app'); if(!app) return;
     const bar=document.createElement('div');
+    bar.setAttribute('data-degraded-banner','1');
     bar.className='card'; bar.style.cssText='background:#fff7e0;border:1px solid #ffe0b3;color:#b07b1a;padding:10px 12px;margin:8px 12px;font-size:12px;border-radius:12px;';
     bar.textContent=text;
     app.parentNode.insertBefore(bar, app);

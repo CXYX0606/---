@@ -32,6 +32,9 @@ node_modules/
 .vscode/
 .idea/
 
+# 演示数据脚本运行状态（含动态交易单号/课表 id，不入库）
+tools/.demo-seed-state.json
+
 # wrangler files
 .wrangler
 .dev.vars*

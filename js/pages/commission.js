@@ -126,38 +126,48 @@ window.CommPage = (function(){
     Router.go(Router.current||'/commission');
   }
   function _clearPrice(){ sessionStorage.removeItem('cm_price'); Router.go(Router.current||'/commission'); }
-  function _new(){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } Router.go('/commission/new'); }
+  function _new(){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } _aiDraft=null; _incomingDraft=null; _incomingSource=null; Router.go('/commission/new'); }
 
   function newComm(){
     const u=me(); if(!u) return AuthPage.login();
     const prefill=sessionStorage.getItem('ai_prefill_comm')||''; sessionStorage.removeItem('ai_prefill_comm');
     /* 论坛帖子转委托：上一步把 AI 草稿写进 sessionStorage，这里取一次并预填 */
     const incoming=_takeIncomingDraft();
-    if(incoming){ _incomingDraft=incoming; _incomingSource=incoming.source||null; }
+    if(incoming){ _incomingDraft=incoming; _incomingSource=incoming.source||null; _aiDraft=null; }
+    /* 帖子转委托的草稿直接写进首屏 HTML，避免路由重渲染把 setTimeout 预填结果覆盖掉 */
+    const d=(_incomingDraft&&_incomingDraft.draft)?_incomingDraft.draft:null;
+    const titleVal=d&&d.title?U.esc(d.title):'';
+    const descBase=(d&&(d.desc||d.description))||prefill||'';
+    const descVal=U.esc(descBase+(descBase&&_incomingSource&&_incomingSource.title?'\n':'')+(_incomingSource&&_incomingSource.title?'来源：论坛帖子《'+_incomingSource.title+'》':''));
+    const priceVal=d&&d.price!=null?U.esc(d.price):'';
+    const catVal=d&&d.category?d.category:'';
+    const deadlineVal=(d&&_draftTs(d.deadline))?_localInput(new Date(_draftTs(d.deadline))):'';
+    const urgentChecked=d&&d.urgent?'checked':'';
     const sourceTip=(_incomingDraft&&_incomingSource&&_incomingSource.title)
       ? `<div class="notice-bar">本委托来自论坛帖子《${U.esc(_incomingSource.title)}》，AI 已预填草稿，请核对后发布</div>` : '';
     const verifyTip = !u.verified ? `<div class="notice-bar" style="margin-bottom:10px">发布前请先完成实名认证 <a onclick="Router.go('/mine/verify')">去认证</a></div>` : '';
+    const catOptions=S.Comm.CATS.map(c=>`<option${c===catVal?' selected':''}>${c}</option>`).join('');
     const html = `${Components.navbar('发布委托',{back:true})}
     <div class="page">
       ${verifyTip}
       ${sourceTip}
       ${_aiDraftCard()}
       <div class="card card-pad" id="comm_form">
-        <div class="field"><label>标题</label><input id="m_title" placeholder="如：帮取菜鸟驿站快递"></div>
-        <div class="field"><label>详细描述</label><textarea id="m_desc" rows="4" placeholder="说清楚要点、时间、要求">${U.esc(prefill)}</textarea></div>
-        <div class="field"><label>分类</label><select id="m_cat">${S.Comm.CATS.map(c=>`<option>${c}</option>`).join('')}</select></div>
-        <div class="field"><label>期望价格（¥）</label><input id="m_price" type="number" placeholder="大于0，如 10"></div>
-        ${_locFields('m_pickup','取件地点','dorm')}
-        ${_locFields('m_dropoff','送达地点','teach')}
+        <div class="field"><label>标题</label><input id="m_title" placeholder="如：帮取菜鸟驿站快递" value="${titleVal}"></div>
+        <div class="field"><label>详细描述</label><textarea id="m_desc" rows="4" placeholder="说清楚要点、时间、要求">${descVal}</textarea></div>
+        <div class="field"><label>分类</label><select id="m_cat">${catOptions}</select></div>
+        <div class="field"><label>期望价格（¥）</label><input id="m_price" type="number" placeholder="大于0，如 10" value="${priceVal}"></div>
+        ${_locFields('m_pickup','取件地点','dorm',d&&d.pickupArea,d&&d.pickupDetail)}
+        ${_locFields('m_dropoff','送达地点','teach',d&&d.dropoffArea,d&&d.dropoffDetail)}
         <div class="field"><label>截止时间</label>
           <div class="row gap8" style="flex-wrap:wrap;margin-bottom:8px">
             <button type="button" class="btn btn-sm btn-line" onclick="CommPage._setDeadline(30)">30 分钟内</button>
             <button type="button" class="btn btn-sm btn-line" onclick="CommPage._setDeadline('today')">今天</button>
             <button type="button" class="btn btn-sm btn-line" onclick="CommPage._setDeadline('week')">这周</button>
           </div>
-          <input id="m_deadline" type="datetime-local">
+          <input id="m_deadline" type="datetime-local" value="${deadlineVal}">
         </div>
-        <div class="field"><label class="row between"><span>急单（可被一键直接接单）</span><span class="switch"><input type="checkbox" id="m_urgent"><span class="sl"></span></span></label></div>
+        <div class="field"><label class="row between"><span>急单（可被一键直接接单）</span><span class="switch"><input type="checkbox" id="m_urgent" ${urgentChecked}><span class="sl"></span></span></label></div>
         <div class="field"><label>联系电话 / 备注</label><input id="m_loc" placeholder="如 电话微信 / 取件码"></div>
         <div class="field"><label>图片（选填，最多 3 张）</label><div id="m_imgs" class="img-row">${_imgsHtml()}</div><button class="btn btn-line btn-sm" onclick="CommPage._addImg()">＋ 添加图片</button></div>
         <div class="field"><label class="row between"><span>允许议价</span><span class="switch"><input type="checkbox" id="m_barg"><span class="sl"></span></span></label></div>
@@ -165,12 +175,6 @@ window.CommPage = (function(){
         <p class="muted mt8">急单不走申请流程，其他同学可一键接单，服务端保证同一时刻只有一人成功。AI 只生成草稿，发布前请核对内容。</p>
       </div>
     </div>`;
-    /* DOM 插入后再预填，避免覆盖用户刚看到的内容 */
-    if(_incomingDraft){
-      const draft=_incomingDraft, source=_incomingSource;
-      _incomingDraft=null;
-      setTimeout(function(){ _applyDraftToForm(draft.draft, source); },0);
-    }
     return html;
   }
 
@@ -221,7 +225,7 @@ window.CommPage = (function(){
       <div class="between"><b class="ellipsis">${U.esc(d.title||'（未识别标题）')}</b><span class="comm-price" style="margin:0">${d.price!=null?U.money(d.price):'金额待填'}</span></div>
       <div class="muted mt8">${U.esc(d.category||'其他')} · ${U.esc(deadline)}${d.urgent?' · <span class="tag tag-red">急单</span>':''}</div>
       <div class="muted">${route}</div>
-      ${d.description?`<div class="muted" style="margin-top:6px;white-space:pre-wrap">${U.esc(d.description)}</div>`:''}
+      ${(d.desc||d.description)?`<div class="muted" style="margin-top:6px;white-space:pre-wrap">${U.esc(d.desc||d.description)}</div>`:''}
       ${missing.length?`<div class="muted" style="margin-top:6px;color:var(--danger)">未识别：${U.esc(missing.join('、'))}，请手动补充</div>`:''}
       ${warnings.length?`<div class="muted" style="margin-top:4px">${U.esc(warnings.join('；'))}</div>`:''}
       <div class="row gap8 mt8"><button class="btn btn-sm" onclick="CommPage._useAiDraft()">使用草稿</button><button class="btn btn-sm btn-line" onclick="CommPage._discardAiDraft()">重新输入</button></div>
@@ -280,7 +284,7 @@ window.CommPage = (function(){
     if(!d) return;
     const set=function(id,val){ if(val==null||val==='') return; const el=document.getElementById(id); if(el) el.value=val; };
     set('m_title', d.title);
-    let desc=d.description||'';
+    let desc=d.desc||d.description||'';
     if(source&&source.title) desc=(desc?desc+'\n':'')+'来源：论坛帖子《'+source.title+'》';
     set('m_desc', desc);
     if(d.category){
@@ -309,13 +313,14 @@ window.CommPage = (function(){
     if(detail){ const de=document.getElementById(prefix+'_detail'); if(de) de.value=detail; }
   }
   /* 两级区域选择：大区 + 具体地点 */
-  function _locFields(prefix,label,groupId){
+  function _locFields(prefix,label,groupId,selectedCode,selectedDetail){
+    const group=(selectedCode&&Campus.groupOf(selectedCode))||groupId;
     return `<div class="field"><label>${label}</label>
       <div class="area-selects">
-        <select id="${prefix}_g" onchange="CommPage._locGroup('${prefix}')">${Campus.groupOptionsHtml(groupId)}</select>
-        <select id="${prefix}">${Campus.areaOptionsHtml(groupId,'','请选择')}</select>
+        <select id="${prefix}_g" onchange="CommPage._locGroup('${prefix}')">${Campus.groupOptionsHtml(group)}</select>
+        <select id="${prefix}">${Campus.areaOptionsHtml(group,selectedCode||'','请选择')}</select>
       </div>
-      <input id="${prefix}_detail" placeholder="楼栋/门牌/具体位置（选填）" style="margin-top:6px">
+      <input id="${prefix}_detail" placeholder="楼栋/门牌/具体位置（选填）" style="margin-top:6px" value="${selectedDetail?U.esc(selectedDetail):''}">
     </div>`;
   }
   function _locGroup(prefix){
