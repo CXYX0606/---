@@ -17,9 +17,8 @@ window.AuthPage = (function(){
         <div class="field"><label>学号</label><input id="lg_sid" placeholder="8-12 位学号" autocomplete="username"></div>
         <div class="field"><label>密码</label><input id="lg_pwd" type="password" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')AuthPage.doLogin()"></div>
         <button class="btn btn-block" id="lg_btn" onclick="AuthPage.doLogin()">登录</button>
-        <div class="row gap8" style="margin-top:10px">
-          <button class="btn btn-sm btn-line" style="flex:1" onclick="AuthPage.quickLogin('20210001')">学生演示账号</button>
-          <button class="btn btn-sm btn-line" style="flex:1" onclick="AuthPage.quickLogin('admin','admin123')">管理员</button>
+        <div class="auth-demo-row">
+          <button class="btn btn-sm btn-line" onclick="AuthPage.quickLogin('20210001')">学生演示账号</button>
         </div>
         <div style="text-align:center;margin-top:10px"><a onclick="Router.go('/register')" class="muted">没有账号？去注册</a></div>
         <div style="text-align:center;margin-top:6px"><a onclick="Router.go('/login/reset')" class="muted">忘记密码？</a></div>

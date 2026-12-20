@@ -129,6 +129,9 @@
 .info-row span{color:var(--text-light);}
 #pl_goodslist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 
+/* 登录页 · 学生演示账号（单独一行，水平居中） */
+.auth-demo-row{display:flex;justify-content:center;margin-top:10px;}
+
 /* ============ 后台 ============ */
 .admin-login{padding:80px 16px 20px;}
 .admin-layout{display:flex;min-height:100vh;}
