@@ -60,6 +60,7 @@ window.MinePage = (function(){
         <div class="card">
           <b>设置</b>
           <div class="mt8">
+            <div class="row between setting-line" onclick="Router.go('/mine/schedule')"><span>课表</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/profile')"><span>修改资料</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/password')"><span>修改密码</span><span class="muted">›</span></div>
             <div class="row between setting-line" onclick="Router.go('/mine/verify')"><span>实名认证</span><span class="muted">${isVerified(u)?'已认证':'未认证'} ›</span></div>
