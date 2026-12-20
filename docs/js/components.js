@@ -156,7 +156,7 @@ window.Components = (function(){
           <span onclick="Components.toggleAI()" style="cursor:pointer">✕</span>
         </span>
       </div>
-      <div class="ai-chips">${['/找委托 取快递','/答疑 选课','我周五下午想找人取快递，预算10块以内','我能辅导英语'].map(c=>`<span class="chip" onclick="Components.aiSend('${c.replace(/'/g,"\\'")}')">${c}</span>`).join('')}</div>
+      <div class="ai-chips">${['/找委托 取快递','/答疑 选课','我周五下午想找人取快递，预算10块以内','把我那条求助帖转成委托'].map(c=>`<span class="chip" onclick="Components.aiSend('${c.replace(/'/g,"\\'")}')">${c}</span>`).join('')}</div>
       <div class="ai-body" id="ai-body"></div>
       <div class="ai-foot"><input id="ai-input" placeholder="输入问题或 / 指令…" onkeydown="if(event.key==='Enter')Components.aiSend(this.value)"><button class="btn btn-sm" onclick="Components.aiSend(document.getElementById('ai-input').value)">发送</button></div>`;
     document.body.appendChild(panel);
@@ -180,6 +180,9 @@ window.Components = (function(){
       return `<div class="card ai-card" onclick="Router.go('/commission/${c.id}')"><b>${U.esc(cm.title)}</b><div class="muted">${U.money(cm.price)} · ${cm.category} · ${cm.status}</div>${c.reason?`<div class="muted" style="font-size:11px;color:var(--success)">💡 ${U.esc(c.reason)}</div>`:''}</div>`; }
     if(c.type==='post'){ const p=Store.find('posts',c.id); if(!p) return '';
       return `<div class="card ai-card" onclick="Router.go('/forum/${c.id}')"><b>${U.esc(p.title)}</b></div>`; }
+    /* 我的求助帖候选：点击后立即让 AI 把这条帖子整理成委托草稿 */
+    if(c.type==='myPost'){ const p=Store.find('posts',c.id); if(!p) return '';
+      return `<div class="card ai-card" onclick="Components._aiPickPost('${c.id}')"><b>${U.esc(p.title)}</b><div class="muted">${U.fromNow(p.createdAt)} · 点击转为委托</div></div>`; }
     if(c.type==='goods'){ const g=Store.find('goods',c.id); if(!g) return '';
       return `<div class="card ai-card" onclick="Router.go('/goods/${c.id}')"><b>${U.esc(g.title)}</b><div class="muted">${U.money(g.price)}</div></div>`; }
     return '';
@@ -187,10 +190,45 @@ window.Components = (function(){
   function renderAIAction(a){
     if(a.type==='toPost') return `<button class="btn btn-sm mt8" onclick="Components._aiToPost()">去发帖（已预填文案）</button>`;
     if(a.type==='toCommission') return `<button class="btn btn-sm mt8" onclick="Components._aiToCommission()">去发布委托（已预填）</button>`;
+    if(a.type==='toPostCommission') return `<button class="btn btn-sm mt8" onclick="Components._aiToPostCommission()">去发布委托（已预填草稿）</button>`;
+    if(a.type==='toMyCommission') return `<button class="btn btn-sm mt8" onclick="Components._aiToMyCommission()">去「我的委托」查看</button>`;
     if(a.type==='toGoods') return `<button class="btn btn-sm mt8" onclick="Components._aiToGoods()">去发布闲置（已预填）</button>`;
     return ''; }
   function _aiToPost(){ const last=aiSession[aiSession.length-1]; if(last&&last.action) sessionStorage.setItem('ai_prefill', last.action.content||''); closeAI(); Router.go('/forum/new'); }
   function _aiToCommission(){ const last=aiSession[aiSession.length-1]; if(last&&last.action) sessionStorage.setItem('ai_prefill_comm', last.action.desc||''); closeAI(); Router.go('/commission/new'); }
+  /* 帖子转委托：把 AI 草稿连同来源帖子写入 sessionStorage，复用发布页的预填链路（不自动发布） */
+  function _aiToPostCommission(){
+    const last=aiSession[aiSession.length-1];
+    if(!last||!last.action||!last.action.draft){ U.toastError('草稿已失效，请重新让我整理一次'); return; }
+    try{
+      sessionStorage.setItem('ai_comm_draft', JSON.stringify({
+        draft:last.action.draft, missing:last.action.missing||[], warnings:last.action.warnings||[], source:last.action.source||null
+      }));
+    }catch(e){ /* 隐私模式下无法写 sessionStorage 时仍可跳转，只是不带预填 */ }
+    closeAI(); Router.go('/commission/new');
+  }
+  function _aiToMyCommission(){ closeAI(); Router.go('/mine/commission'); }
+  /* 候选求助帖被点选：调用后端 AI 整理草稿，结果作为新气泡追加 */
+  function _aiPickPost(id){
+    const u=me(); if(!u){ U.toast('请先登录'); return; }
+    if(aiTyping) return;
+    const p=window.S&&S.Post?S.Post.get(id):null;
+    if(!p){ U.toastError('帖子不存在或已删除'); return; }
+    aiTyping=true;
+    aiSession.push({role:'bot',_typing:true});
+    const body=document.getElementById('ai-body'); renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    Promise.resolve(AI.convertMyPost(p, u.id)).then(function(r){
+      aiSession = aiSession.filter(m=>!m._typing);
+      aiSession.push({role:'bot',text:(r&&r.text)||'已生成草稿', action:r&&r.action});
+      saveAiSession(u.id, aiSession); aiTyping=false;
+      renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    }).catch(function(){
+      aiSession = aiSession.filter(m=>!m._typing);
+      aiSession.push({role:'bot',text:'抱歉，转委托草稿生成失败，请稍后再试～'});
+      saveAiSession(u.id, aiSession); aiTyping=false;
+      renderAIBubbles(body); if(body) body.scrollTop=body.scrollHeight;
+    });
+  }
   function _aiToGoods(){ const last=aiSession[aiSession.length-1]; if(last&&last.action) sessionStorage.setItem('ai_prefill_goods', last.action.desc||''); closeAI(); Router.go('/goods/new'); }
   function maxAI(){ aiMax=!aiMax; renderAI(); }
   function aiSend(text){ text=(text||'').trim(); if(!text||aiTyping) return;
@@ -294,6 +332,6 @@ window.Components = (function(){
     aiFab, toggleAI, maxAI, aiSend, clearAI, closeAI, afterRender,
     avatarUpload, creditBadge, _pickAvatar, _onAvatarPick,
     postItem, commItem, goodsItem, paged, loadMore, empty, loadingState,
-    _aiToPost, _aiToCommission, _aiToGoods,
+    _aiToPost, _aiToCommission, _aiToPostCommission, _aiToMyCommission, _aiPickPost, _aiToGoods,
     get aiOpen(){ return aiOpen; } };
 })();

@@ -149,6 +149,85 @@ window.AI = (function(){
 
   function describeNeed(n){ const p=[]; if(n.category)p.push('分类:'+n.category); if(n.budget!=null)p.push('预算¥'+n.budget); if(n.location)p.push('地点:'+n.location); return p.join('，')||'综合'; }
 
+  /* ============ 帖子转委托：识别「把我的某条求助帖转成委托」 ============ */
+  function normTag(t){ return String(t==null?'':t).trim().replace(/^#+/,''); }
+  /* 我的求助帖：线上 tags 存「求助」，本地种子可能存「#求助」，归一化后等值比较 */
+  function myHelpPosts(userId){
+    if(!userId || !window.S) return [];
+    return S.Post.list({author:userId})
+      .filter(p=>!p.isNotice && (p.tags||[]).some(t=>normTag(t)==='求助'))
+      .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  }
+  function isPostConvertIntent(t){
+    if(!/(委托|跑腿|代拿|代取|订单)/.test(t)) return false;
+    if(!/(转|变|改成|发布成|发成|生成|整理)/.test(t)) return false;
+    return /(帖子|贴|那条|这条|我的|最近)/.test(t);
+  }
+  /* 帖子相关度：命中领域关键词加权，标题二字片段命中用户原话兜底 */
+  const POST_KWS=['快递','取件','菜鸟','驿站','代拿','带饭','奶茶','打印','资料','教材','辅导','作业','跑腿','高数','英语','四六级','图书馆','食堂','宿舍','充电','雨伞','钥匙'];
+  function postScore(text, post){
+    const hay=(post.title||'')+' '+(post.content||'');
+    let score=0;
+    POST_KWS.forEach(k=>{ if(text.includes(k) && hay.includes(k)) score+=3; });
+    const title=String(post.title||'').replace(/[【】\[\]（）()：:，,。.!！?？\s]/g,'');
+    for(let i=0;i+2<=title.length;i++){
+      const seg=title.slice(i,i+2);
+      if(seg.length===2 && text.includes(seg)) score+=1;
+    }
+    return score;
+  }
+  function draftText(post, r){
+    const d=(r&&r.draft)||{};
+    const dl=(function(){ const v=d.deadline; if(v==null||v==='') return '待补充';
+      const ts=typeof v==='number'?v:Date.parse(v); return isFinite(ts)&&ts?U.fmtTime(ts):String(v); })();
+    const lines=['好，我找到你的求助帖《'+(post.title||'')+'》，已按帖子内容整理成委托草稿：'];
+    lines.push('· 标题：'+(d.title||'待补充'));
+    lines.push('· 金额：'+(d.price!=null?('¥'+d.price):'待补充'));
+    lines.push('· 分类：'+(d.category||'其他'));
+    lines.push('· 路线：'+(d.pickupAreaName||d.pickupArea||'待补充')+' → '+(d.dropoffAreaName||d.dropoffArea||'待补充'));
+    lines.push('· 截止：'+dl+(d.urgent?'（急单）':''));
+    if(d.desc||d.description) lines.push('· 描述：'+(d.desc||d.description));
+    const missing=(r&&r.missing)||[];
+    const warnings=(r&&r.warnings)||[];
+    if(missing.length) lines.push('· 还需补充：'+missing.map(m=>m&&m.label?m.label:m).join('、'));
+    if(warnings.length) lines.push('提示：'+warnings.join('；'));
+    lines.push('确认无误点下方「去发布委托」进入发布页，字段可再改，最后仍需你点「发布」，我不会自动发布。');
+    return lines.join('\n');
+  }
+  /* 调用后端代理，把指定帖子整理成委托草稿（只返回草稿，不落库不发布） */
+  async function convertMyPost(post, userId){
+    if(!post) return { text:'没有找到可转换的帖子' };
+    if(!window.API || !API.isOnline() || !API.aiCommissionDraft) return { text:'转委托需要联网调用 AI 解析，请检查网络后重试' };
+    try{
+      const r=await API.aiCommissionDraft({
+        text:'',
+        source:{
+          postId:post.cloudId||'',
+          postTitle:post.title||'',
+          postContent:post.content||'',
+          authorName:(S.User.get(post.authorId)||{}).name||'',
+          collegeName:post.college?((Store.find('colleges',post.college)||{}).name||''):''
+        }
+      });
+      if(!r || !r.draft) return { text:'AI 没能把这条帖子整理成草稿，请把帖子里的地点、时间和金额写得更具体一些再试' };
+      return { text:draftText(post,r), action:{ type:'toPostCommission', draft:r.draft, missing:r.missing||[], warnings:r.warnings||[],
+        source:{ localPostId:post.id, cloudPostId:post.cloudId||'', title:post.title||'' } } };
+    }catch(e){
+      if(e && e.code==='DUPLICATE') return { text:'这条帖子已经转成委托了，无需重复创建，可以去「我的委托」查看。', action:{type:'toMyCommission'} };
+      return { text:aiErrorText(e) };
+    }
+  }
+  async function postConvertReply(text, userId){
+    const posts=myHelpPosts(userId);
+    if(!posts.length) return { text:'你还没有带「求助」标签的帖子。先发一条 #求助 帖，我就能直接把它整理成委托草稿。' };
+    if(/最近|最新/.test(text)) return convertMyPost(posts[0], userId);
+    const scored=posts.map(p=>({p, score:postScore(text,p)})).sort((a,b)=>b.score-a.score);
+    const best=scored[0];
+    if(best && best.score>0 && (scored.length===1 || scored[1].score<best.score)) return convertMyPost(best.p, userId);
+    return { text:'你有 '+posts.length+' 条求助帖，想转哪一条？点选下面的帖子，我马上整理成委托草稿。',
+      cards:posts.slice(0,5).map(p=>({type:'myPost', id:p.id})) };
+  }
+
   /* 把后端/网络错误翻译成能指明原因的提示，避免“AI 调用失败”这类无信息兜底 */
   function aiErrorText(e){
     const code = e && e.code;
@@ -171,6 +250,8 @@ window.AI = (function(){
     // 快捷指令、反向推荐仍走本地（保留 cards/action 功能）
     if(t.startsWith('/')) return chat(text, userId);
     if(/我能|我会|可以提供|想接/.test(t)) return chat(text, userId);
+    // 「把我的某条求助帖转成委托」：识别帖子 → 后端 AI 整理草稿 → 引导进入发布页（不自动发布）
+    if(isPostConvertIntent(t)) return postConvertReply(t, userId);
     // 委托筛选意图：本地有推荐卡片就走本地，否则也问后端模型
     if(/找|推荐|筛选|想找|需要|帮忙|预算|取快递|代买|辅导|跑腿/.test(t) && /委托|单|帮|找|预算|取|买|辅导|跑腿/.test(t)){
       const local = chat(text, userId);
@@ -190,5 +271,5 @@ window.AI = (function(){
     }
   }
 
-  return { chat, chatAsync, isConfigured, checkStatus, knowledge, recommendCommissions, recommendForMe, parseNeed, genPostText, genCommissionDesc, genGoodsText, aiErrorText, CONFIG };
+  return { chat, chatAsync, isConfigured, checkStatus, knowledge, recommendCommissions, recommendForMe, parseNeed, genPostText, genCommissionDesc, genGoodsText, aiErrorText, myHelpPosts, isPostConvertIntent, convertMyPost, CONFIG };
 })();

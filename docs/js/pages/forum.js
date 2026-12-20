@@ -195,10 +195,9 @@ window.ForumPage = (function(){
             <button class="btn btn-sm ${liked?'':'btn-line'}" onclick="ForumPage._like('${p.id}')">赞 ${(p.likes||[]).length}</button>
             <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="ForumPage._collect('${p.id}')">收藏 ${(p.collects||[]).length}</button>
           </span>
-          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${(u&&!isOwner&&!p.anonymous)?`<button class="btn btn-sm btn-line" onclick="Router.go('/dm/${p.authorId}')">私信</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}</span>
+          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${(u&&!isOwner&&!p.anonymous)?`<button class="btn btn-sm btn-line" onclick="Router.go('/dm/${p.authorId}')">私信</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}${(u&&_hasHelpTag(p))?`<button class="btn btn-sm btn-line" onclick="ForumPage._toCommission('${p.id}')">${convCommission?'已转委托':'转为委托'}</button>`:''}</span>
         </div>
       </div>
-      ${toCommissionBlock(p,u,convCommission)}
       <div class="card card-pad">
         <b>评论（${comments.length}）</b>
         ${u?`<div class="field mt8"><textarea id="c_content" rows="2" placeholder="友善发言，理性讨论…"></textarea></div><button class="btn btn-sm" onclick="ForumPage._cmt('${p.id}',null)">发表评论</button>`:`<div class="mt8"><button class="btn btn-sm btn-line" onclick="Router.go('/login')">登录后评论</button></div>`}
@@ -220,6 +219,9 @@ window.ForumPage = (function(){
     </div>`;
   }
   /* ============ 帖子转委托（复用后端 AI 解析，人工确认后发布） ============ */
+  /* 标签归一化：线上帖子 tags 存「求助」，前端筛选可能传「#求助」，两边去空白/去开头 # 后再比较 */
+  function _normTag(t){ return String(t==null?'':t).trim().replace(/^#+/,''); }
+  function _hasHelpTag(p){ return ((p&&p.tags)||[]).some(t=>_normTag(t)==='求助'); }
   /* 已转判断：本地委托记录里 sourcePostId 命中帖子本地 id 或云端 id 即视为已转 */
   function _convertedCommission(p,u){
     if(!u) return null;
@@ -229,20 +231,6 @@ window.ForumPage = (function(){
     return S.Comm.list({publisher:u.id}).find(function(c){
       return c.sourcePostId && ids.indexOf(c.sourcePostId)>=0;
     }) || null;
-  }
-  function toCommissionBlock(p,u,conv){
-    if(conv){
-      return `<div class="card card-pad">
-        <div class="between"><b>转成委托</b><span class="tag tag-gray">已转</span></div>
-        <p class="muted mt8">该帖子已经转成委托《${U.esc(conv.title)}》（${U.esc(conv.status)}），不会重复创建。</p>
-        <button class="btn btn-sm" onclick="Router.go('/commission/${U.esc(conv.id)}')">查看委托</button>
-      </div>`;
-    }
-    return `<div class="card card-pad">
-      <div class="between"><b>转成委托</b><span class="muted">AI 预填 · 人工确认</span></div>
-      <p class="muted mt8">把这条帖子的需求转成委托：AI 会按标题和正文填好标题、金额、截止时间与区域，跳到发布页后请核对再发布。</p>
-      <button class="btn btn-sm btn-line" onclick="ForumPage._toCommission('${U.esc(p.id)}')">转成委托</button>
-    </div>`;
   }
   async function _toCommission(postId){
     if(needLogin()) return;
