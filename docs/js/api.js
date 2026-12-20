@@ -614,13 +614,11 @@ window.API = (function () {
   }
 
   /* ============ 后台实名审核 ============ */
+  /* realname-list 是服务端分页接口，响应是 {data:[...],page,pageSize,total} 信封。
+   * 必须带 envelope:true，否则 request 会把信封里的 data 直接解包成「行数组」，
+   * 管理页再读 res.data / res.total 就永远是空列表（所有实名申请都看不到）。 */
   function adminRealNameList(params) {
-    var qs = [];
-    if (params && params.page) qs.push('page=' + params.page);
-    if (params && params.pageSize) qs.push('pageSize=' + params.pageSize);
-    if (params && params.status) qs.push('status=' + encodeURIComponent(params.status));
-    if (params && params.kw) qs.push('kw=' + encodeURIComponent(params.kw));
-    return request({ path: '/api/admin/realname-list' + (qs.length ? '?' + qs.join('&') : ''), method: 'GET' });
+    return request({ path: '/api/admin/realname-list', method: 'GET', query: params || {}, envelope: true, cache: false });
   }
   function adminRealNameDetail(userId) {
     return request({ path: '/api/admin/realname-detail/' + encodeURIComponent(userId), method: 'GET' });

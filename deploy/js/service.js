@@ -1231,8 +1231,10 @@ window.S = (function(){
       const ADMIN_API = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.txcApiBase) && !!(window.API && API.isOnline && API.isOnline());
       if(ADMIN_API && window.API && API.adminRealNameList){
         try{
-          const rows = await API.adminRealNameList({ page:1, pageSize:50, status:(filter&&filter.status)||'', kw:(filter&&filter.kw)||'' });
-          if(Array.isArray(rows)){
+          const res = await API.adminRealNameList({ page:1, pageSize:50, status:(filter&&filter.status)||'', kw:(filter&&filter.kw)||'' });
+          /* 兼容两种返回：分页信封 {data,total} 或直接的行数组 */
+          const rows = Array.isArray(res) ? res : (res && Array.isArray(res.data) ? res.data : null);
+          if(rows){
             return rows.filter(u=>u && u.sid!=='admin').map(u=>({
               id:u.id, name:u.name, sid:u.sid, class:u.class||u.className||'', college:u.college,
               realNameStatus:u.realNameStatus||'未提交', idCardType:u.idCardType||'',
