@@ -698,6 +698,59 @@ window.Store = (function(){
     return true;
   }
 
+  /* 按需校正「我 ↔ 目标用户」的双向关注关系：用户主页渲染时调用。
+   * 本机只同步过与我相关的关系，换设备或刚被对方关注/取关时可能陈旧；
+   * 同一会话同一对用户只拉一次；拉取失败保持本地不动，绝不清空、也不默认成互关。 */
+  var _pairTried = {}, _pairDone = {};
+  function applyFollowPair(from, to, row){
+    var exist = all('follows').find(function(f){ return f && f.from===from && f.to===to; });
+    if(row && row.id){
+      ensureUser(from); ensureUser(to);
+      if(exist){ if(exist.cloudId!==row.id) update('follows', exist.id, {cloudId:row.id}); }
+      else insert('follows', {from:from, to:to, ts:row.createdAt||Date.now(), cloudId:row.id});
+      return true;
+    }
+    if(exist){
+      /* 云端没有这条关系：本机是旧数据（其他设备已取关）。2 分钟内新建且未回包的记录保留 */
+      if(!exist.cloudId && Date.now()-(exist.ts||0) < 120000) return false;
+      remove('follows', exist.id); return true;
+    }
+    return false;
+  }
+  function rebuildPairFollows(ids){
+    var uniqId = function(a){ return a.filter(function(v,i){ return a.indexOf(v)===i; }); };
+    (ids||[]).forEach(function(id){
+      var uu = find('users', id); if(!uu) return;
+      uu.follows = uniqId(all('follows').filter(function(f){ return f.from===id; }).map(function(f){ return f.to; }));
+      uu.fans = uniqId(all('follows').filter(function(f){ return f.to===id; }).map(function(f){ return f.from; }));
+    });
+    save();
+  }
+  async function ensureFollowPair(myId, uid){
+    if(!myId || !uid || myId===uid) return false;
+    if(!window.API || !API.isOnline()) return false;
+    var key = myId+'>'+uid;
+    if(_pairDone[key] || _pairTried[key]) return false;
+    _pairTried[key] = true;
+    try{
+      var res = await Promise.all([
+        API.rest('follows', {select:'id,follower_id,followee_id,created_at', filters:{follower_id:'eq.'+myId, followee_id:'eq.'+uid}, limit:1, noCache:true}),
+        API.rest('follows', {select:'id,follower_id,followee_id,created_at', filters:{follower_id:'eq.'+uid, followee_id:'eq.'+myId}, limit:1, noCache:true})
+      ]);
+      if(!Array.isArray(res[0]) || !Array.isArray(res[1])){ _pairTried[key] = false; return false; }
+      var changed = applyFollowPair(myId, uid, res[0][0]);
+      if(applyFollowPair(uid, myId, res[1][0])) changed = true;
+      if(changed) rebuildPairFollows([myId, uid]);
+      _pairDone[key] = true;
+      if(changed && window.Router) Router.render();
+      return changed;
+    }catch(e){
+      _pairTried[key] = false;
+      console.warn('[ensureFollowPair] 拉取失败', e&&e.message);
+      return false;
+    }
+  }
+
   async function syncFromCloud(){
     if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0,ok:false,offline:true};
     var stats = {newPosts:0, newComms:0, newGoods:0, newComments:0, ok:false};
@@ -955,12 +1008,13 @@ window.Store = (function(){
       }
     }catch(e){ console.warn('[syncUserData] likes 失败', e&&e.message); }
 
-    /* 4. follows（该用户的关注与被关注，用于多设备同步关注列表） */
+    /* 4. follows（该用户的关注与被关注，用于多设备同步关注列表）
+     * 后端 limit 上限 50：不足 50 条说明本次拿到的是「与我相关」的完整关系，可据此清理本机陈旧关系 */
     try{
       var follows = await API.rest('follows', {
         select:'id,follower_id,followee_id,created_at',
         filters:{ or:'(follower_id.eq.'+userId+',followee_id.eq.'+userId+')' },
-        order:'created_at.desc', limit:500, noCache:true
+        order:'created_at.desc', limit:50, noCache:true
       });
       if(Array.isArray(follows)){
         /* 后端 select 白名单若裁掉了字段，这里跳过，避免把本地关注关系清空 */
@@ -975,10 +1029,23 @@ window.Store = (function(){
         /* 用本地 follows 表重建相关用户的 follows/fans 数组（自己与他人主页的关注/粉丝数都靠它）
          * 若后端 select 白名单裁掉字段（validFollows 为空但返回非空）则跳过，避免误清空 */
         if(validFollows.length || follows.length===0){
+          /* 换设备已取关/被取关：云端已不存在、本机仍留着的「与我相关」关系按云端为准删除。
+           * 刚在本地新建、云端回包未到的记录（2 分钟内且无 cloudId）保留，避免误删。 */
+          if(follows.length < 50){
+            var pairKey = {};
+            validFollows.forEach(function(rf){ pairKey[rf.followerId+'|'+rf.followeeId]=1; });
+            all('follows').slice().forEach(function(f){
+              if(!f || (f.from!==userId && f.to!==userId)) return;
+              if(pairKey[f.from+'|'+f.to]) return;
+              if(!f.cloudId && Date.now()-(f.ts||0) < 120000) return;
+              remove('follows', f.id);
+            });
+          }
           var rows = all('follows');
+          var uniqId = function(a){ return a.filter(function(v,i){ return a.indexOf(v)===i; }); };
           all('users').forEach(function(uu){
-            uu.follows = rows.filter(f=>f.from===uu.id).map(f=>f.to);
-            uu.fans = rows.filter(f=>f.to===uu.id).map(f=>f.from);
+            uu.follows = uniqId(rows.filter(f=>f.from===uu.id).map(f=>f.to));
+            uu.fans = uniqId(rows.filter(f=>f.to===uu.id).map(f=>f.from));
           });
         }
         synced.follows = validFollows.length;
@@ -1118,7 +1185,7 @@ window.Store = (function(){
   }
 
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData, ensureCloudPost, ensureCloudOnce,
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData, ensureCloudPost, ensureCloudOnce, ensureFollowPair,
     get saveError(){ return saveError; } };
 })();
 Store.load();

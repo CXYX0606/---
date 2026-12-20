@@ -187,8 +187,11 @@ window.MinePage = (function(){
       return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.loadingState('用户加载中…')}</div>`;
     if(!tu) return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.empty('🚫','用户不存在')}</div>`;
     const isMe=u&&tu.id===u.id;
-    const followed=u?u.follows.includes(tu.id):false;
-    const mutual=followed&&tu.fans.includes(u.id);
+    /* 关注状态统一由 S.User.relation 判定（none/following/mutual/self），文案与按钮样式都由此派生 */
+    const rel=S.User.relation(tu.id);
+    const followed=rel==='following'||rel==='mutual';
+    /* 本机关系可能是其他设备的旧快照：打开主页时按需校正一次（同一会话同一用户只拉一次，失败不改本地） */
+    if(!isMe && u && window.Store && Store.ensureFollowPair) Store.ensureFollowPair(u.id, tu.id);
     const posts=U.sortBy(Store.all('posts').filter(p=>p.authorId===tu.id&&!p.anonymous),'created','desc');
     const goods=Store.all('goods').filter(g=>g.sellerId===tu.id);
     const comms=Store.all('commissions').filter(c=>c.publisherId===tu.id);
@@ -199,7 +202,7 @@ window.MinePage = (function(){
       <div style="font-size:12px;opacity:.92">${U.esc(tu.class)}</div>
       <div style="font-size:12px;opacity:.92">${Components.creditBadge(tu.credit)} · 关注 ${tu.follows.length} · 粉丝 ${tu.fans.length} · ${isVerified(tu)?'已认证':'未认证'}</div></div>
       <div class="page-pad">
-        ${isMe?`<div class="card card-pad"><button class="btn btn-sm btn-line" onclick="Router.go('/mine/profile')">编辑我的资料</button></div>`:`<div class="card card-pad"><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${tu.id}')">${followed?(mutual?'互相关注':'已关注'):'关注'}</button> <button class="btn btn-sm btn-line" onclick="Router.go('/dm/${tu.id}')">私信</button></div>`}
+        ${isMe?`<div class="card card-pad"><button class="btn btn-sm btn-line" onclick="Router.go('/mine/profile')">编辑我的资料</button></div>`:`<div class="card card-pad"><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${tu.id}')">${S.User.relationText(rel)}</button> <button class="btn btn-sm btn-line" onclick="Router.go('/dm/${tu.id}')">私信</button></div>`}
         <div class="card card-pad"><b>发布的帖子（${posts.length}）</b>${posts.length?Components.paged('user_posts_'+tu.id,posts,Components.postItem,4):'<div class="muted">暂无</div>'}</div>
         <div class="card card-pad"><b>发布的委托（${comms.length}）</b>${comms.length?comms.slice(0,4).map(Components.commItem).join(''):'<div class="muted">暂无</div>'}</div>
         <div class="card card-pad"><b>发布的闲置（${goods.length}）</b>${goods.length?`<div class="goods-grid-wrap"><div class="goods-grid">${goods.slice(0,4).map(Components.goodsItem).join('')}</div></div>`:'<div class="muted">暂无</div>'}</div>
@@ -208,16 +211,17 @@ window.MinePage = (function(){
     </div>`;
   }
   function _follow(id){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } const u=me();
-    if(u.follows.includes(id)){ S.User.unfollow(u.id,id); U.toast('已取消关注'); } else { const r=S.User.follow(u.id,id); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('已关注'); }
+    const rel=S.User.relation(id);
+    if(rel==='following'||rel==='mutual'){ S.User.unfollow(u.id,id); U.toast('已取消关注'); } else { const r=S.User.follow(u.id,id); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('已关注'); }
     Router.go('/user/'+id); }
 
   /* 关注 / 粉丝 */
   function follows(){ const u=me(); return userList('我的关注',u.follows); }
   function fans(){ const u=me(); return userList('我的粉丝',u.fans); }
-  function userList(title,ids){ const u=me();
+  function userList(title,ids){
     return `${Components.navbar(title,{back:'/mine'})}<div class="page">
-      ${ids.length?ids.map(id=>{const tu=S.User.get(id); if(!tu) return ''; const followed=u.follows.includes(id); const mutual=followed&&tu.fans.includes(u.id);
-        return `<div class="card row"><div class="grow row" onclick="Router.go('/user/${id}')">${Components.avatar(tu,40)}<div class="grow"><b>${U.esc(tu.name)}</b><div class="muted">${U.esc(tu.class)}${mutual?' · 互相关注':''}</div></div></div><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${id}')">${followed?'已关注':'关注'}</button></div>`;}).join(''):Components.empty('👥','暂无数据')}
+      ${ids.length?ids.map(id=>{const tu=S.User.get(id); if(!tu) return ''; const rel=S.User.relation(id); const followed=rel==='following'||rel==='mutual';
+        return `<div class="card row"><div class="grow row" onclick="Router.go('/user/${id}')">${Components.avatar(tu,40)}<div class="grow"><b>${U.esc(tu.name)}</b><div class="muted">${U.esc(tu.class)}</div></div></div><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${id}')">${S.User.relationText(rel)}</button></div>`;}).join(''):Components.empty('👥','暂无数据')}
     </div>`; }
 
   function likes(){ const u=me(); const ids=Store.all('likes').filter(l=>l.userId===u.id&&l.targetType==='post').map(l=>l.targetId);

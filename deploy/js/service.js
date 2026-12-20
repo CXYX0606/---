@@ -270,9 +270,14 @@ window.S = (function(){
       const fu=Store.find('users',from), tu=Store.find('users',to);
       if(!fu||!tu) return {ok:false,msg:'用户不存在'};
       if(fu.follows.includes(to)) return {ok:false,msg:'已关注'};
-      fu.follows.push(to); tu.fans.push(from); Store.insert('follows',{id:U.uid('f'),from,to,ts:Date.now()});
+      fu.follows.push(to); tu.fans.push(from);
+      const rec=Store.insert('follows',{id:U.uid('f'),from,to,ts:Date.now()});
       Store.save(); notify(to,'关注',fu.name+' 关注了你','user',from);
-      if(window.API&&API.isOnline()) API.restCreate('follows',{followerId:from,followeeId:to}).catch(e=>console.warn('[follow]云端失败',e&&e.message));
+      if(window.API&&API.isOnline()) API.restCreate('follows',{followerId:from,followeeId:to})
+        .then(function(row){ /* 回写云端 id：否则下次同步认不出这条本地记录，会再插一条重复关系 */
+          if(row&&row.id&&rec) Store.update('follows', rec.id, {cloudId:row.id});
+        })
+        .catch(e=>console.warn('[follow]云端失败',e&&e.message));
       return {ok:true};
     },
     unfollow(from,to){
@@ -280,9 +285,36 @@ window.S = (function(){
       if(!fu||!tu) return {ok:false};
       fu.follows = fu.follows.filter(x=>x!==to); tu.fans = tu.fans.filter(x=>x!==from);
       const rec = Store.all('follows').find(f=>f.from===from&&f.to===to); if(rec) Store.remove('follows', rec.id);
-      if(window.API&&API.isOnline()) API.restDelete('follows',{follower_id:'eq.'+from,followee_id:'eq.'+to}).catch(e=>console.warn('[unfollow]云端失败',e&&e.message));
+      if(window.API&&API.isOnline()){
+        /* 后端 DELETE 只按 id 删除（follower_id/followee_id 过滤会被判为「缺少 id」400），
+         * 因此先定位云端这条关系的 id 再删，否则换设备后仍显示「已关注/互相关注」 */
+        const cloudId = rec && rec.cloudId;
+        const delById = function(id){
+          if(!id) return;
+          API.restDelete('follows',{id:'eq.'+id}).catch(e=>console.warn('[unfollow]云端失败',e&&e.message));
+        };
+        if(cloudId) delById(cloudId);
+        else API.rest('follows',{select:'id',filters:{follower_id:'eq.'+from,followee_id:'eq.'+to},limit:1,noCache:true})
+          .then(function(rows){ const r=Array.isArray(rows)?rows[0]:rows; delById(r&&r.id); })
+          .catch(e=>console.warn('[unfollow]云端定位失败',e&&e.message));
+      }
       Store.save(); return {ok:true};
     },
+    /* 我（当前登录用户）与目标用户的关系：none / following / mutual / self
+     * 唯一判定入口：用户名卡片、个人主页、关注/粉丝列表的文案与样式都由此派生，避免各处各自判断再次分叉。
+     * 判定依据是本地已同步的关注关系（users.follows = 他关注的人，users.fans = 关注他的人），
+     * 由 syncUserData 按 follows 表重建；数据缺失时保守返回 following，绝不默认互关。 */
+    relation(uid){
+      const me = Auth.current();
+      if(!me||!uid) return 'none';
+      if(me.id===uid) return 'self';
+      if(!Array.isArray(me.follows)||me.follows.indexOf(uid)<0) return 'none';
+      const tu = Store.find('users',uid);
+      const back = !!(tu && Array.isArray(tu.follows) && tu.follows.indexOf(me.id)>=0);
+      return back ? 'mutual' : 'following';
+    },
+    /* 关系 → 按钮文案（互相关注/已关注/关注） */
+    relationText(rel){ return rel==='mutual' ? '互相关注' : (rel==='following' ? '已关注' : '关注'); },
     /* 是否已关注某个学院（学院关注单独存 collegeFollows，不混进用户关注列表） */
     isFollowingCollege(userId, collegeId){
       if(!userId||!collegeId) return false;
