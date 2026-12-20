@@ -144,6 +144,11 @@
 .admin-table th,.admin-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;font-size:13px;}
 .admin-table th{background:#f6f3ee;white-space:nowrap;}
 .admin-table tr:hover td{background:#faf9fc;}
+/* 后台列表 → 前台详情的可点标题：虚线下划线 + hover 变色 + ↗ 提示 */
+.admin-link{color:var(--primary);text-decoration:none;border-bottom:1px dashed rgba(123,97,255,.5);cursor:pointer;transition:color .15s,border-color .15s;}
+.admin-link:hover{color:var(--primary-dark);border-bottom-color:var(--primary-dark);}
+.admin-link-ic{display:inline-block;margin-left:3px;font-size:11px;opacity:.55;}
+.admin-link:hover .admin-link-ic{opacity:1;}
 .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;}
 .kpi .k{background:#fff;border-radius:12px;padding:14px;box-shadow:var(--shadow);}
 .kpi .k b{font-size:20px;color:var(--primary);display:block;}

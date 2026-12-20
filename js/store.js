@@ -112,7 +112,10 @@ window.Store = (function(){
 
   /* 表访问：非演示模式过滤掉任何残留的种子记录（双保险） */
   function all(t){ const rows=db[t]||[]; return DEMO ? rows : rows.filter(x=>!(x&&x.seed)); }
-  function find(t, id){ return (db[t]||[]).find(x=>x.id===id); }
+  /* 按本地 id 查找；未命中再按云端 id（cloudId）回退。
+   * 后台列表跳转带的是云端 UUID，而同步到本地的记录 id 是 cloud_<uuid>，
+   * 这里统一兼容，让详情页用云端 id 也能打开。 */
+  function find(t, id){ if(id==null) return undefined; const rows=db[t]||[]; return rows.find(x=>x.id===id) || rows.find(x=>x.cloudId===id); }
   function findIdx(t, id){ return (db[t]||[]).findIndex(x=>x.id===id); }
   function insert(t, obj){ (db[t]=db[t]||[]).push(obj); save(); return obj; }
   function update(t, id, patch){ const i=findIdx(t,id); if(i<0) return null; db[t][i]=Object.assign(db[t][i],patch); save(); return db[t][i]; }
@@ -674,6 +677,27 @@ window.Store = (function(){
     }
   }
 
+  /* 详情页兜底：本地还没有该记录时，按云端 id 拉取一次并让调用方重渲染。
+   * 返回 true 表示「已发起拉取，可先显示加载态」；同一 id 只尝试一次，避免反复请求。 */
+  var _cloudTried = {}, _cloudDone = {};
+  function isCloudId(id){ return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id||'')); }
+  function ensureCloudOnce(table, id){
+    if(!id || find(table, id) || !isCloudId(id)) return false;
+    var key = table+':'+id;
+    if(_cloudDone[key]) return false;
+    if(_cloudTried[key]) return true;
+    if(!window.API || !API.isOnline()) return false;
+    _cloudTried[key] = true;
+    var done = function(){ _cloudDone[key] = true; if(window.Router) Router.render(); };
+    if(table==='users'){
+      /* 用户走公开资料接口：loadPublicProfiles 会写入本地 users 表 */
+      loadPublicProfiles([id]).then(done).catch(done);
+      return true;
+    }
+    syncFromCloud().then(done).catch(done);
+    return true;
+  }
+
   async function syncFromCloud(){
     if(!window.API || !API.isOnline()) return {newPosts:0,newComms:0,newGoods:0,newComments:0,ok:false,offline:true};
     var stats = {newPosts:0, newComms:0, newGoods:0, newComments:0, ok:false};
@@ -1094,7 +1118,7 @@ window.Store = (function(){
   }
 
   return { load, save, reset, all, find, findIdx, insert, update, remove, where,
-    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData, ensureCloudPost,
+    setSession, getSession, clearSession, audit, defaultDB, syncFromCloud, syncUserData, ensureCloudPost, ensureCloudOnce,
     get saveError(){ return saveError; } };
 })();
 Store.load();

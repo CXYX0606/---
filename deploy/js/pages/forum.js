@@ -170,6 +170,9 @@ window.ForumPage = (function(){
   /* ============ 帖子详情 ============ */
   function detail(ctx){
     const u=me(); const p=S.Post.get(ctx.params.id);
+    /* 后台列表跳转带云端 UUID：本地尚未同步时先拉一次再渲染 */
+    if(!p && window.Store && Store.ensureCloudOnce && Store.ensureCloudOnce('posts', ctx.params.id))
+      return `${Components.navbar('帖子详情',{back:true})}<div class="page">${Components.loadingState('帖子加载中…')}</div>`;
     if(!p) return `${Components.navbar('帖子详情',{back:true})}<div class="page">${Components.empty('🚫','帖子不存在或已删除')}</div>`;
     const liked = u? (p.likes||[]).includes(u.id):false;
     const collected = u? (p.collects||[]).includes(u.id):false;

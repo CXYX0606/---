@@ -118,6 +118,25 @@ window.Admin = (function(){
   function queryBar(inner){ return `<div class="card card-pad"><div class="row gap8" style="flex-wrap:wrap">${inner}</div></div>`; }
   function inputStyle(){ return 'flex:1;min-width:160px;padding:8px 12px;border:1px solid var(--border);border-radius:10px'; }
   function selectStyle(){ return 'padding:8px 12px;border:1px solid var(--border);border-radius:10px'; }
+  /* 前台详情入口：后台列表数据来自 /api/admin/*（云端 UUID），前台详情页已支持按云端 id 查找。
+   * 用真实 <a target="_blank"> 在新标签页打开，保留当前列表与筛选状态；
+   * 部分移动端 WebView 不支持新标签页时会退化为当前页跳转，浏览器返回即可回到后台。 */
+  const FRONT_ROUTES = { post:'/forum/', commission:'/commission/', goods:'/goods/', user:'/user/' };
+  function frontLink(type, id, text, tip){
+    const route = FRONT_ROUTES[type];
+    if(!route || !id) return U.esc(text||'');
+    return `<a class="admin-link" href="index.html#${route}${encodeURIComponent(id)}" target="_blank" rel="noopener" title="${U.esc(tip||'在新标签页打开前台详情')}">${U.esc(text||'（无标题）')}<span class="admin-link-ic">↗</span></a>`;
+  }
+  /* 举报目标 → 前台入口：帖子/委托/闲置可直接打开；评论没有独立详情页，只展示内容片段 */
+  function reportTarget(r){
+    if(r.targetType==='post' || r.targetType==='commission' || r.targetType==='goods')
+      return frontLink(r.targetType, r.targetId, r.targetTitle||'打开内容', '在新标签页打开被举报内容');
+    if(r.targetType==='user' && r.ownerId)
+      return frontLink('user', r.ownerId, r.ownerName||'用户主页', '在新标签页打开该用户主页');
+    if(r.targetType==='comment')
+      return `${U.esc(r.targetTitle||'已删除')}<span class="muted" style="font-size:11px">（评论无独立详情）</span>`;
+    return U.esc(r.targetTitle||'已删除');
+  }
 
   async function show(p){
     cur = p;
@@ -210,22 +229,22 @@ window.Admin = (function(){
     let table = '';
     if(st.tab==='posts'){
       table = `<table class="admin-table mt8"><tr><th>标题</th><th>真实作者</th><th>学号</th><th>班级</th><th>手机</th><th>匿名</th><th>状态</th><th>时间</th><th>操作</th></tr>
-        ${rows.length?rows.map(p=>`<tr><td><a onclick="Admin._trace('post','${p.id}')" style="cursor:pointer">${U.esc(p.title)}</a></td><td>${U.esc(p.authorName||'')}</td><td>${U.esc(p.authorSid||'')}</td><td>${U.esc(p.class||'')}</td><td>${U.esc(p.phone||'')}</td><td>${p.anonymous?'<span class="tag tag-orange">匿名</span>':''}</td><td>${p.status==='active'?'正常':(p.status==='deleted'?'已删除':'隐藏')}</td><td>${p.createdAt?U.fmtTime(p.createdAt):'-'}</td><td><button class="btn btn-sm btn-danger" onclick="Admin._delPost('${p.id}')">删除</button></td></tr>`).join(''):emptyRow(9,'暂无帖子')}
+        ${rows.length?rows.map(p=>`<tr><td>${frontLink('post',p.id,p.title,'在新标签页打开该帖子的前台详情')}</td><td>${U.esc(p.authorName||'')}</td><td>${U.esc(p.authorSid||'')}</td><td>${U.esc(p.class||'')}</td><td>${U.esc(p.phone||'')}</td><td>${p.anonymous?'<span class="tag tag-orange">匿名</span>':''}</td><td>${p.status==='active'?'正常':(p.status==='deleted'?'已删除':'隐藏')}</td><td>${p.createdAt?U.fmtTime(p.createdAt):'-'}</td><td><button class="btn btn-sm btn-line" onclick="Admin._trace('post','${p.id}')">审计</button> <button class="btn btn-sm btn-danger" onclick="Admin._delPost('${p.id}')">删除</button></td></tr>`).join(''):emptyRow(9,'暂无帖子')}
       </table>`;
     } else if(st.tab==='comments'){
       table = `<table class="admin-table mt8"><tr><th>内容</th><th>真实作者</th><th>学号</th><th>所属帖子</th><th>状态</th><th>时间</th><th>操作</th></tr>
-        ${rows.length?rows.map(c=>`<tr><td><a onclick="Admin._trace('comment','${c.id}')" style="cursor:pointer">${U.esc((c.content||'').slice(0,24))}${(c.content||'').length>24?'…':''}</a></td><td>${U.esc(c.authorName||'')}</td><td>${U.esc(c.authorSid||'')}</td><td>${U.esc(c.postTitle||'已删')}</td><td>${c.status==='active'?'正常':(c.status==='deleted'?'已删除':'隐藏')}</td><td>${c.createdAt?U.fmtTime(c.createdAt):'-'}</td><td><button class="btn btn-sm btn-danger" onclick="Admin._delComment('${c.id}')">删除</button></td></tr>`).join(''):emptyRow(7,'暂无评论')}
+        ${rows.length?rows.map(c=>`<tr><td><a onclick="Admin._trace('comment','${c.id}')" style="cursor:pointer">${U.esc((c.content||'').slice(0,24))}${(c.content||'').length>24?'…':''}</a></td><td>${U.esc(c.authorName||'')}</td><td>${U.esc(c.authorSid||'')}</td><td>${c.postId?frontLink('post',c.postId,c.postTitle||'查看所属帖子','在新标签页打开该评论所属的帖子'):U.esc(c.postTitle||'已删')}</td><td>${c.status==='active'?'正常':(c.status==='deleted'?'已删除':'隐藏')}</td><td>${c.createdAt?U.fmtTime(c.createdAt):'-'}</td><td><button class="btn btn-sm btn-danger" onclick="Admin._delComment('${c.id}')">删除</button></td></tr>`).join(''):emptyRow(7,'暂无评论')}
       </table>`;
     } else if(st.tab==='commissions'){
       table = `<table class="admin-table mt8"><tr><th>标题</th><th>发布人</th><th>学号</th><th>接单人</th><th>金额</th><th>状态</th><th>发布时间</th><th>操作</th></tr>
-        ${rows.length?rows.map(c=>{const off=c.status==='已取消'||c.status==='已过期';return `<tr><td><a onclick="Admin._trace('commission','${c.id}')" style="cursor:pointer">${U.esc(c.title)}</a></td><td>${U.esc(c.publisherName||'')}</td><td>${U.esc(c.publisherSid||'')}</td><td>${U.esc(c.acceptedName||'-')}</td><td>${U.money(c.price)}</td><td>${U.statusTag(c.status)}</td><td>${c.createdAt?U.fmtTime(c.createdAt):'-'}</td><td>${off?'<span class="muted">已关闭</span>':`<button class="btn btn-sm btn-danger" onclick="Admin._offComm('${c.id}')">下架</button>`}</td></tr>`;}).join(''):emptyRow(8,'暂无委托')}
+        ${rows.length?rows.map(c=>{const off=c.status==='已取消'||c.status==='已过期';return `<tr><td>${frontLink('commission',c.id,c.title,'在新标签页打开该委托的前台详情')}</td><td>${U.esc(c.publisherName||'')}</td><td>${U.esc(c.publisherSid||'')}</td><td>${U.esc(c.acceptedName||'-')}</td><td>${U.money(c.price)}</td><td>${U.statusTag(c.status)}</td><td>${c.createdAt?U.fmtTime(c.createdAt):'-'}</td><td><button class="btn btn-sm btn-line" onclick="Admin._trace('commission','${c.id}')">审计</button> ${off?'<span class="muted">已关闭</span>':`<button class="btn btn-sm btn-danger" onclick="Admin._offComm('${c.id}')">下架</button>`}</td></tr>`;}).join(''):emptyRow(8,'暂无委托')}
       </table>`;
     } else {
       table = `<table class="admin-table mt8"><tr><th>标题</th><th>真实卖家</th><th>学号</th><th>价格</th><th>状态</th><th>发布时间</th><th>操作</th></tr>
-        ${rows.length?rows.map(g=>`<tr><td><a onclick="Admin._trace('goods','${g.id}')" style="cursor:pointer">${U.esc(g.title)}</a></td><td>${U.esc(g.sellerName||'')}</td><td>${U.esc(g.sellerSid||'')}</td><td>${U.money(g.price)}</td><td>${U.statusTag(g.status)}</td><td>${g.createdAt?U.fmtTime(g.createdAt):'-'}</td><td>${g.status!=='已下架'?`<button class="btn btn-sm btn-danger" onclick="Admin._offGoods('${g.id}')">下架</button>`:'<span class="muted">已下架</span>'}</td></tr>`).join(''):emptyRow(7,'暂无闲置')}
+        ${rows.length?rows.map(g=>`<tr><td>${frontLink('goods',g.id,g.title,'在新标签页打开该闲置的前台详情')}</td><td>${U.esc(g.sellerName||'')}</td><td>${U.esc(g.sellerSid||'')}</td><td>${U.money(g.price)}</td><td>${U.statusTag(g.status)}</td><td>${g.createdAt?U.fmtTime(g.createdAt):'-'}</td><td><button class="btn btn-sm btn-line" onclick="Admin._trace('goods','${g.id}')">审计</button> ${g.status!=='已下架'?`<button class="btn btn-sm btn-danger" onclick="Admin._offGoods('${g.id}')">下架</button>`:'<span class="muted">已下架</span>'}</td></tr>`).join(''):emptyRow(7,'暂无闲置')}
       </table>`;
     }
-    return `<h2>内容审计 <span class="muted" style="font-size:13px">（匿名帖也显示真实作者）</span></h2>
+    return `<h2>内容审计 <span class="muted" style="font-size:13px">（匿名帖也显示真实作者 · 点击标题在新标签页打开前台详情）</span></h2>
     ${queryBar(`<input id="content_kw" style="${inputStyle()}" placeholder="按真实姓名 / 学号 / 班级 / 手机检索" value="${U.esc(st.kw)}" onkeydown="if(event.key==='Enter')Admin._search('content',this.value)">
       <button class="btn btn-sm" onclick="Admin._search('content',document.getElementById('content_kw').value)">检索</button>
       ${st.kw?`<button class="btn btn-sm btn-line" onclick="Admin._search('content','')">清除</button>`:''}`)}
@@ -315,7 +334,7 @@ window.Admin = (function(){
   function viewUser(res){
     const st=state.user, rows=res.data||[], total=Number(res.total)||0;
     cache.user = rows;
-    return `<h2>用户管理</h2>
+    return `<h2>用户管理 <span class="muted" style="font-size:12px">（点击姓名查看前台个人主页）</span></h2>
     ${queryBar(`<input id="user_kw" style="${inputStyle()}" placeholder="按姓名 / 学号 / 班级 / 手机检索" value="${U.esc(st.kw)}" onkeydown="if(event.key==='Enter')Admin._search('user',this.value)">
       <select style="${selectStyle()}" onchange="Admin._filter('user','status',this.value)">
         ${[['','全部状态'],['normal','正常'],['banned','禁言'],['verified','已实名'],['unverified','未实名']].map(o=>`<option value="${o[0]}" ${st.status===o[0]?'selected':''}>${o[1]}</option>`).join('')}
@@ -323,7 +342,7 @@ window.Admin = (function(){
       <button class="btn btn-sm" onclick="Admin._search('user',document.getElementById('user_kw').value)">搜索</button>
       ${st.kw?`<button class="btn btn-sm btn-line" onclick="Admin._search('user','')">清除</button>`:''}`)}
     <div class="card card-pad"><table class="admin-table"><tr><th>姓名</th><th>学号</th><th>班级</th><th>手机</th><th>认证</th><th>信用</th><th>状态</th><th>操作</th></tr>
-      ${rows.length?rows.map(u=>`<tr><td>${U.esc(u.name)}</td><td>${U.esc(u.sid)}</td><td>${U.esc(u.class||'')}</td><td>${U.esc(u.phone||'')}</td><td>${u.verified?'✅':'❌'}</td><td>${Number(u.credit)||0}</td><td>${u.banned?'<span class="tag tag-red">禁言</span>':'正常'}</td><td><button class="btn btn-sm btn-line" onclick="Admin._credit('${u.id}')">信用</button> <button class="btn btn-sm ${u.banned?'':'btn-danger'}" onclick="Admin._ban('${u.id}',${!u.banned})">${u.banned?'启用':'禁言'}</button></td></tr>`).join(''):emptyRow(8,'暂无用户')}
+      ${rows.length?rows.map(u=>`<tr><td>${frontLink('user',u.id,u.name,'在新标签页打开该用户的前台个人主页')}</td><td>${U.esc(u.sid)}</td><td>${U.esc(u.class||'')}</td><td>${U.esc(u.phone||'')}</td><td>${u.verified?'✅':'❌'}</td><td>${Number(u.credit)||0}</td><td>${u.banned?'<span class="tag tag-red">禁言</span>':'正常'}</td><td><button class="btn btn-sm btn-line" onclick="Admin._credit('${u.id}')">信用</button> <button class="btn btn-sm ${u.banned?'':'btn-danger'}" onclick="Admin._ban('${u.id}',${!u.banned})">${u.banned?'启用':'禁言'}</button></td></tr>`).join(''):emptyRow(8,'暂无用户')}
     </table>${pager(total, res.page||st.page, st.pageSize)}</div>`;
   }
   function _ban(id, ban){
@@ -365,12 +384,12 @@ window.Admin = (function(){
     const tabs=[['commission','委托订单'],['goods','闲置成交']].map(([k,name])=>`<button class="btn btn-sm ${st.type===k?'':'btn-line'}" onclick="Admin._orderTab('${k}')">${name}</button>`).join('');
     const table = isGoods
       ? `<table class="admin-table mt8"><tr><th>物品</th><th>卖家</th><th>买家</th><th>金额</th><th>状态</th><th>售出时间</th><th>订单号</th></tr>
-          ${rows.length?rows.map(g=>`<tr><td>${U.esc(g.title)}</td><td>${U.esc(g.sellerName||'')}</td><td>${U.esc(g.buyerName||'-')}</td><td>${U.money(g.price)}</td><td>${U.statusTag(g.status)}</td><td>${g.soldAt?U.fmtTime(g.soldAt):'-'}</td><td>${U.esc(g.orderNo||'-')}</td></tr>`).join(''):emptyRow(7,'暂无闲置订单')}
+          ${rows.length?rows.map(g=>`<tr><td>${frontLink('goods',g.id,g.title,'在新标签页打开该闲置的前台详情')}</td><td>${U.esc(g.sellerName||'')}</td><td>${U.esc(g.buyerName||'-')}</td><td>${U.money(g.price)}</td><td>${U.statusTag(g.status)}</td><td>${g.soldAt?U.fmtTime(g.soldAt):'-'}</td><td>${U.esc(g.orderNo||'-')}</td></tr>`).join(''):emptyRow(7,'暂无闲置订单')}
         </table>`
       : `<table class="admin-table mt8"><tr><th>标题</th><th>发布人</th><th>接单人</th><th>金额</th><th>状态</th><th>订单号</th><th>时间</th></tr>
-          ${rows.length?rows.map(c=>`<tr><td>${U.esc(c.title)}</td><td>${U.esc(c.publisherName||'')}</td><td>${U.esc(c.acceptedName||'-')}</td><td>${U.money(c.price)}</td><td>${U.statusTag(c.status)}</td><td>${U.esc(c.orderNo||'-')}</td><td>${c.createdAt?U.fmtTime(c.createdAt):'-'}</td></tr>`).join(''):emptyRow(7,'暂无委托订单')}
+          ${rows.length?rows.map(c=>`<tr><td>${frontLink('commission',c.id,c.title,'在新标签页打开该委托的前台详情')}</td><td>${U.esc(c.publisherName||'')}</td><td>${U.esc(c.acceptedName||'-')}</td><td>${U.money(c.price)}</td><td>${U.statusTag(c.status)}</td><td>${U.esc(c.orderNo||'-')}</td><td>${c.createdAt?U.fmtTime(c.createdAt):'-'}</td></tr>`).join(''):emptyRow(7,'暂无委托订单')}
         </table>`;
-    return `<h2>订单管理</h2>
+    return `<h2>订单管理 <span class="muted" style="font-size:12px">（点击标题查看前台详情）</span></h2>
     ${queryBar(`<input id="order_kw" style="${inputStyle()}" placeholder="按标题 / 订单号 / 发布人检索" value="${U.esc(st.kw)}" onkeydown="if(event.key==='Enter')Admin._search('order',this.value)">
       <select style="${selectStyle()}" onchange="Admin._filter('order','status',this.value)">
         <option value="">全部状态</option>
@@ -386,7 +405,7 @@ window.Admin = (function(){
   function viewReport(res){
     const st=state.report, rows=res.data||[], total=Number(res.total)||0;
     cache.report = rows;
-    return `<h2>举报处理</h2>
+    return `<h2>举报处理 <span class="muted" style="font-size:12px">（点击目标查看被举报内容；评论类举报暂无可跳转的前台详情）</span></h2>
     ${queryBar(`<input id="report_kw" style="${inputStyle()}" placeholder="按举报人 / 原因 / 目标标题检索" value="${U.esc(st.kw)}" onkeydown="if(event.key==='Enter')Admin._search('report',this.value)">
       <select style="${selectStyle()}" onchange="Admin._filter('report','status',this.value)">
         ${[['','全部状态'],['待处理','待处理'],['已处理','已处理']].map(o=>`<option value="${o[0]}" ${st.status===o[0]?'selected':''}>${o[1]}</option>`).join('')}
@@ -397,7 +416,7 @@ window.Admin = (function(){
       <button class="btn btn-sm" onclick="Admin._search('report',document.getElementById('report_kw').value)">搜索</button>
       ${st.kw?`<button class="btn btn-sm btn-line" onclick="Admin._search('report','')">清除</button>`:''}`)}
     <div class="card card-pad"><table class="admin-table"><tr><th>类型</th><th>目标</th><th>被举报人</th><th>举报人</th><th>原因</th><th>状态</th><th>时间</th><th>操作</th></tr>
-      ${rows.length?rows.map(r=>`<tr><td>${U.esc(r.targetType)}</td><td>${U.esc(r.targetTitle||'已删除')}</td><td>${U.esc(r.ownerName||'-')}</td><td>${U.esc(r.reporterName||'')}</td><td>${U.esc(r.reason||'')}</td><td>${U.statusTag(r.status)}</td><td>${r.createdAt?U.fmtTime(r.createdAt):'-'}</td><td>${r.status==='待处理'?`<button class="btn btn-sm" onclick="Admin._handleReport('${r.id}')">处理</button>`:'<span class="muted">已处理</span>'}</td></tr>`).join(''):emptyRow(8,'暂无举报')}
+      ${rows.length?rows.map(r=>`<tr><td>${U.esc(r.targetType)}</td><td>${reportTarget(r)}</td><td>${U.esc(r.ownerName||'-')}</td><td>${U.esc(r.reporterName||'')}</td><td>${U.esc(r.reason||'')}</td><td>${U.statusTag(r.status)}</td><td>${r.createdAt?U.fmtTime(r.createdAt):'-'}</td><td>${r.status==='待处理'?`<button class="btn btn-sm" onclick="Admin._handleReport('${r.id}')">处理</button>`:'<span class="muted">已处理</span>'}</td></tr>`).join(''):emptyRow(8,'暂无举报')}
     </table>${pager(total, res.page||st.page, st.pageSize)}</div>`;
   }
   function _handleReport(id){

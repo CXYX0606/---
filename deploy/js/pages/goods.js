@@ -120,6 +120,9 @@ window.GoodsPage = (function(){
 
   function detail(ctx){
     const u=me(); const g=S.Goods.get(ctx.params.id);
+    /* 后台列表跳转带云端 UUID：本地尚未同步时先拉一次再渲染 */
+    if(!g && window.Store && Store.ensureCloudOnce && Store.ensureCloudOnce('goods', ctx.params.id))
+      return `${Components.navbar('闲置详情',{back:true})}<div class="page">${Components.loadingState('物品加载中…')}</div>`;
     if(!g) return `${Components.navbar('闲置详情',{back:true})}<div class="page">${Components.empty('🚫','物品不存在或已删除')}</div>`;
     const uid=u?u.id:'';
     const isSeller=g.sellerId===uid; const collected=u?g.collectors.includes(uid):false;

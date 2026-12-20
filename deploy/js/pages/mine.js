@@ -181,7 +181,11 @@ window.MinePage = (function(){
   }
 
   /* 他人主页 */
-  function user(ctx){ const u=me(); const tu=S.User.get(ctx.params.id); if(!tu) return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.empty('🚫','用户不存在')}</div>`;
+  function user(ctx){ const u=me(); const tu=S.User.get(ctx.params.id);
+    /* 后台用户列表跳转带云端 UUID：本地没有该用户时先拉一次公开资料再渲染 */
+    if(!tu && window.Store && Store.ensureCloudOnce && Store.ensureCloudOnce('users', ctx.params.id))
+      return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.loadingState('用户加载中…')}</div>`;
+    if(!tu) return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.empty('🚫','用户不存在')}</div>`;
     const isMe=u&&tu.id===u.id;
     const followed=u?u.follows.includes(tu.id):false;
     const mutual=followed&&tu.fans.includes(u.id);

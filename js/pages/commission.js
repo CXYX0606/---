@@ -375,6 +375,9 @@ window.CommPage = (function(){
 
   function detail(ctx){
     const u=me(); const c=S.Comm.get(ctx.params.id);
+    /* 后台列表跳转带云端 UUID：本地尚未同步时先拉一次再渲染 */
+    if(!c && window.Store && Store.ensureCloudOnce && Store.ensureCloudOnce('commissions', ctx.params.id))
+      return `${Components.navbar('订单详情',{back:true})}<div class="page">${Components.loadingState('委托加载中…')}</div>`;
     if(!c) return `${Components.navbar('订单详情',{back:true})}<div class="page">${Components.empty('🚫','订单不存在或已删除')}</div>`;
     const uid=u?u.id:'';
     const isPub=uid===c.publisherId, isAcc=uid===c.acceptedBy;
