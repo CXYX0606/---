@@ -24,7 +24,7 @@ window.AuthPage = (function(){
         <div style="text-align:center;margin-top:6px"><a onclick="Router.go('/login/reset')" class="muted">忘记密码？</a></div>
       </div>
       <div style="text-align:center;margin-top:6px"><a class="muted" onclick="Router.go('/forum')">先随便逛逛（游客浏览）›</a></div>
-      <p class="muted" style="text-align:center;font-size:11px;margin-top:10px">演示账号：张明 20210001 / 123456 · 管理员 admin / admin123</p>
+      <p class="muted" style="text-align:center;font-size:11px;margin-top:10px">演示账号：张明 20210001 / 123456</p>
     </div>`;
   }
   /* 演示用一键登录：不走输入框，避免现场手打学号 */
