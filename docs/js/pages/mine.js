@@ -187,8 +187,9 @@ window.MinePage = (function(){
       return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.loadingState('用户加载中…')}</div>`;
     if(!tu) return `${Components.navbar('个人主页',{back:true})}<div class="page">${Components.empty('🚫','用户不存在')}</div>`;
     const isMe=u&&tu.id===u.id;
-    /* 关注状态统一由 S.User.relation 判定（none/following/mutual/self），文案与按钮样式都由此派生 */
+    /* 关注状态统一由 S.User.relation 判定（none/following/followedBy/mutual/self），文案与按钮样式都由此派生 */
     const rel=S.User.relation(tu.id);
+    /* btn-line（描边）用于「已建立关系」：已关注/互相关注；回关仍是待执行动作，用主按钮 */
     const followed=rel==='following'||rel==='mutual';
     /* 本机关系可能是其他设备的旧快照：打开主页时按需校正一次（同一会话同一用户只拉一次，失败不改本地） */
     if(!isMe && u && window.Store && Store.ensureFollowPair) Store.ensureFollowPair(u.id, tu.id);

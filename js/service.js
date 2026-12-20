@@ -300,7 +300,7 @@ window.S = (function(){
       }
       Store.save(); return {ok:true};
     },
-    /* 我（当前登录用户）与目标用户的关系：none / following / mutual / self
+    /* 我（当前登录用户）与目标用户的关系：none / following / followedBy / mutual / self
      * 唯一判定入口：用户名卡片、个人主页、关注/粉丝列表的文案与样式都由此派生，避免各处各自判断再次分叉。
      * 判定依据是本地已同步的关注关系（users.follows = 他关注的人，users.fans = 关注他的人），
      * 由 syncUserData 按 follows 表重建；数据缺失时保守返回 following，绝不默认互关。 */
@@ -308,13 +308,20 @@ window.S = (function(){
       const me = Auth.current();
       if(!me||!uid) return 'none';
       if(me.id===uid) return 'self';
-      if(!Array.isArray(me.follows)||me.follows.indexOf(uid)<0) return 'none';
-      const tu = Store.find('users',uid);
+      const tu = Store.find('users',''+uid);
+      const mine = Array.isArray(me.follows) && me.follows.indexOf(uid)>=0;
       const back = !!(tu && Array.isArray(tu.follows) && tu.follows.indexOf(me.id)>=0);
-      return back ? 'mutual' : 'following';
+      if(mine) return back ? 'mutual' : 'following';
+      /* 他关注我、我还没关注他 → 回关 */
+      return back ? 'followedBy' : 'none';
     },
-    /* 关系 → 按钮文案（互相关注/已关注/关注） */
-    relationText(rel){ return rel==='mutual' ? '互相关注' : (rel==='following' ? '已关注' : '关注'); },
+    /* 关系 → 按钮文案（互相关注/已关注/回关/关注） */
+    relationText(rel){
+      if(rel==='mutual') return '互相关注';
+      if(rel==='following') return '已关注';
+      if(rel==='followedBy') return '回关';
+      return '关注';
+    },
     /* 是否已关注某个学院（学院关注单独存 collegeFollows，不混进用户关注列表） */
     isFollowingCollege(userId, collegeId){
       if(!userId||!collegeId) return false;
