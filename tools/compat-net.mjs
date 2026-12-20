@@ -19,6 +19,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -187,6 +188,9 @@ const SCENARIOS = [
     patchFn: (base) => `window.__CAMPUSHUB_OVERRIDE__={txcApiBase:'${base}/mockapi',net:{healthTimeout:2000,bannerGraceMs:1200,bannerFailures:2,retryAttempts:1}};`,
     expect: (s) => s.banner && s.bannerKind === "timeout", hint: "文案为请求超时",
     then: { after: 1500, mock: "ok", wait: 20000, expect: (s) => !s.banner, hint: "服务恢复后横幅自动消失" } },
+  /* http 打开时必须先跳到同地址 https，且跳转前不发出任何 API 请求 */
+  { id: "http-redirect", title: "http 域名自动跳 https", host: "demo.localhost", expectHttpsRedirect: true, wait: 1,
+    expect: () => true, hint: "观察 https 跳转且无 API 请求" },
 ];
 
 async function runScenario(base, scenario) {
@@ -196,6 +200,7 @@ async function runScenario(base, scenario) {
   const { proc, version } = await launchEdge(port, userDir);
   const cdp = await Cdp.connect(version.webSocketDebuggerUrl);
   const consoleErrors = [];
+  const requested = [];
   let sessionId;
   try {
     let list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -214,6 +219,10 @@ async function runScenario(base, scenario) {
       const d = p && p.exceptionDetails;
       consoleErrors.push(String(d && (d.exception ? d.exception.description : d.text) || "").split("\n")[0].slice(0, 160));
     });
+    cdp.on("Network.requestWillBeSent", (p) => {
+      const u = p && p.request && p.request.url;
+      if (u) requested.push(u);
+    });
     if (scenario.ua) await cdp.send("Emulation.setUserAgentOverride", { userAgent: scenario.ua }, sessionId);
     if (scenario.patch) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: scenario.patch }, sessionId);
     if (scenario.patchFn) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: scenario.patchFn(base) }, sessionId);
@@ -222,7 +231,20 @@ async function runScenario(base, scenario) {
     if (scenario.net && !scenario.netAfterLoad) await cdp.send("Network.emulateNetworkConditions", scenario.net, sessionId);
     if (scenario.blocks) await cdp.send("Network.setBlockedURLs", { urls: scenario.blocks }, sessionId);
 
-    await cdp.send("Page.navigate", { url: `${base}/index.html#/forum` }, sessionId);
+    const pageBase = scenario.host ? base.replace("127.0.0.1", scenario.host) : base;
+    await cdp.send("Page.navigate", { url: `${pageBase}/index.html#/forum` }, sessionId);
+    /* http 域名站点：必须在任何 API 请求之前跳到同路径 https */
+    if (scenario.expectHttpsRedirect) {
+      let httpsNav = null;
+      for (let i = 0; i < 40 && !httpsNav; i++) {
+        await sleep(250);
+        httpsNav = requested.find((u) => u.startsWith("https://")) || null;
+      }
+      const apiCalls = requested.filter((u) => u.includes("sh.run.tcloudbase.com"));
+      const snap = { hasApi: false, banner: false, cards: 0, errBar: false, netKind: "", bannerText: "", appText: "" };
+      const ok = !!httpsNav && apiCalls.length === 0;
+      return { first: { ok, snap, stage: "http→https", httpsNav, apiCalls: apiCalls.slice(0, 3), requested: requested.slice(0, 8) }, second: null, expand: null, consoleErrors };
+    }
     /* 部分场景要「先正常打开页面，再劣化网络」，否则连 HTML/JS 都下不来，测不到横幅逻辑 */
     let preloaded = null;
     if (scenario.netAfterLoad) {
@@ -272,6 +294,26 @@ async function poll(cdp, sessionId, ms, predicate) {
   return snap;
 }
 
+/* ---------- index.html 的 HTTPS 跳转条件（纯逻辑，不依赖浏览器） ---------- */
+async function checkGuardLogic() {
+  const html = await readFile(path.join(SITE_DIR, "index.html"), "utf8");
+  const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const guard = blocks.find((s) => s.includes("location.protocol"));
+  if (!guard) return { ok: false, detail: "index.html 未找到 HTTPS 跳转脚本" };
+  const run = (loc) => {
+    const calls = [];
+    const ctx = { location: Object.assign({}, loc, { replace: (u) => calls.push(u) }), String, RegExp };
+    vm.runInNewContext(guard, ctx);
+    return calls[0] || null;
+  };
+  const a = run({ protocol: "http:", hostname: "hidden-emu-x.tcloudbaseapp.com", host: "hidden-emu-x.tcloudbaseapp.com", pathname: "/index.html", search: "?a=1", hash: "#/forum" });
+  const b = run({ protocol: "http:", hostname: "localhost", host: "localhost:8080", pathname: "/", search: "", hash: "" });
+  const c = run({ protocol: "https:", hostname: "hidden-emu-x.tcloudbaseapp.com", host: "hidden-emu-x.tcloudbaseapp.com", pathname: "/", search: "", hash: "" });
+  const d = run({ protocol: "http:", hostname: "192.168.1.9", host: "192.168.1.9:8080", pathname: "/", search: "", hash: "" });
+  const ok = a === "https://hidden-emu-x.tcloudbaseapp.com/index.html?a=1#/forum" && b === null && c === null && d === null;
+  return { ok, detail: `http 域名→${a || "未跳转"}；localhost=${b ? "跳转(错)" : "保持 http"}；https=${c ? "跳转(错)" : "保持"}；局域网 IP=${d ? "跳转(错)" : "保持 http"}` };
+}
+
 /* ---------- 主流程 ---------- */
 (async () => {
   const { server, port } = await startServer();
@@ -279,6 +321,10 @@ async function poll(cdp, sessionId, ms, predicate) {
   const picked = ONLY.length ? SCENARIOS.filter((s) => ONLY.includes(s.id)) : SCENARIOS;
   const rows = [];
   console.log(`静态站点：${SITE_DIR}\n本地地址：${base}\n`);
+  const guard = await checkGuardLogic();
+  rows.push({ id: "guard-logic", title: "index.html 跳转条件", ok: guard.ok, detail: guard.detail });
+  console.log(`${guard.ok ? "PASS" : "FAIL"}  ${"guard-logic".padEnd(20)} index.html 跳转条件`);
+  console.log(`      ${guard.detail}`);
   for (const scenario of picked) {
     const startedAt = Date.now();
     let result;
@@ -297,6 +343,10 @@ async function poll(cdp, sessionId, ms, predicate) {
       expand: result.expand, consoleErrors: (result.consoleErrors || []).slice(0, 3), crash: result.crash });
     console.log(`${ok ? "PASS" : "FAIL"}  ${scenario.id.padEnd(20)} ${scenario.title}`);
     console.log(`      横幅=${snap.banner ? "显示" : "无"} 原因=${snap.netKind || "-"} 内容卡片=${snap.cards} 启动错误条=${snap.errBar ? "有" : "无"} 耗时=${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
+    if (result.first && result.first.httpsNav) {
+      console.log(`      http 首跳：${result.first.httpsNav}`);
+      console.log(`      跳转前 API 请求数：${(result.first.apiCalls || []).length}`);
+    }
     if (result.first && result.first.preloaded) console.log(`      预载快照：api=${result.first.preloaded.hasApi} 卡片=${result.first.preloaded.cards} 文案=${(result.first.preloaded.appText || "").slice(0, 60)}`);
     if (snap.banner) console.log(`      横幅文案：${snap.bannerText}`);
     if (result.expand) console.log(`      诊断展开：${result.expand.visible ? "有" : "无"} ${result.expand.detailText ? "| " + result.expand.detailText.slice(0, 160) : ""}`);

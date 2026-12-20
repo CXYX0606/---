@@ -2,6 +2,23 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<!-- 强制 HTTPS：http 页面在跨域请求时 Origin 是 http://，而后端 CORS 只允许 https 来源，
+     会导致所有接口被 403（浏览器表现为 NetworkError）。这里在任何脚本/请求发出前先跳到同地址 https。
+     localhost / 127.0.0.1 / 局域网 IP / *.local 保留 http，便于本地调试。
+     说明：没有使用 CSP upgrade-insecure-requests，因为它会把本地 http 调试页的 css/js 也升级到 https，
+     反而打断本地开发；服务器侧强制 HTTPS（见部署说明）才是根治手段。 -->
+<script>
+(function(){
+  try{
+    if(location.protocol !== 'http:') return;
+    var h = (location.hostname || '').toLowerCase();
+    if(!h || h === 'localhost' || h === '127.0.0.1' || h === '[::1]') return;
+    if(/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return;
+    if(/\.local$/.test(h)) return;
+    location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+  }catch(e){ /* 跳转失败时保持原页面，至少能显示本机缓存 */ }
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>校园帮 CampusHub — 论坛·委托·闲置·AI 助手</title>
 <meta name="description" content="校园内「问答论坛 + 任务委托交易 + 闲置出物 + AI 助手」一体化平台。零依赖单页应用，双击即运行；可选接入自建后端（CloudBase PostgreSQL）实现多用户共享与多设备会话同步。">
