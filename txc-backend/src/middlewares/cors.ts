@@ -26,6 +26,8 @@ const BUILTIN_ORIGIN_PATTERNS = [
   "https://cxyx0606.github.io",
   "https://*.netlify.app",
   "https://*.pages.dev",
+  /* CloudBase 静态托管默认域名（前端当前发布在 *.tcloudbaseapp.com） */
+  "https://*.tcloudbaseapp.com",
   "http://localhost:*",
   "http://127.0.0.1:*",
 ];
@@ -51,6 +53,17 @@ function isSameOrigin(origin: string, req: FastifyRequest): boolean {
 export function originAllowed(origin: string | null, req?: FastifyRequest): boolean {
   // 无 Origin：非浏览器跨域场景，直接放行
   if (!origin) return true;
+  /* 微信/夸克等 WebView 在隐私模式、沙箱或被代理改写时会发送 "Origin: null"，
+   * 浏览器随后按 ACAO: null 校验，白名单里没有它就会整站 403。
+   * 这里只对只读请求（GET/HEAD 及其预检）放行，写请求仍走白名单，避免跨站写入。 */
+  if (origin === "null") {
+    if (!req) return false;
+    if (req.method === "OPTIONS") {
+      const acrm = String(req.headers["access-control-request-method"] ?? "").toUpperCase();
+      return acrm === "GET" || acrm === "HEAD";
+    }
+    return req.method === "GET" || req.method === "HEAD";
+  }
   const { allowedOrigins } = loadConfig();
   // 白名单为空：只允许同源，不退化为全放行
   if (allowedOrigins.length === 0) {

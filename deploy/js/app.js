@@ -8,24 +8,211 @@
   // 需要登录：未登录跳登录页，并记录目标
   function requireLogin(fn){ return (ctx)=>{ const u=cur(); if(!u){ sessionStorage.setItem('after_login', location.hash.slice(1)||'/forum'); return AuthPage.login(); } return fn(ctx); }; }
 
+  /* ============ 网络健康、降级横幅与诊断 ============
+   * 判定原则（弱网 / 旧内核不误报）：
+   * 1) 单次失败不提示：连续 N 次失败且持续超过 X 秒才显示横幅（config.js 可调）；
+   * 2) 文案按原因区分：超时 / 离线 / 被拦截或跨域 / 无法到达 / 服务端异常；
+   * 3) 任一请求成功即自动隐藏，并在后台继续重试，无需刷新页面；
+   * 4) 横幅可展开诊断（目标域名、HTTP 状态、错误名、耗时、浏览器能力），也可手动重试。
+   */
+  var NET = { failures:0, firstFailAt:0, shown:false, graceTimer:null, retryTimer:null, retryStep:0, last:null };
+
+  function netCfg(){
+    const c = window.CAMPUSHUB_CONFIG||{};
+    return {
+      failures: Number(c.bannerFailures)||2,
+      graceMs: Number(c.bannerGraceMs)||8000,
+      backoff: (c.healthRetryBackoff && c.healthRetryBackoff.length) ? c.healthRetryBackoff : [4000,8000,15000,30000,60000]
+    };
+  }
+  function apiDiag(){ try{ return (window.API && API.diagnostics) ? API.diagnostics() : null; }catch(e){ return null; } }
+  function diagLast(){ const d=apiDiag(); return d && d.last ? d.last : null; }
+  function originText(){ try{ return location.origin; }catch(e){ return ''; } }
+  function uaText(){ try{ return navigator.userAgent||''; }catch(e){ return ''; } }
+  function timeText(ts){ try{ return new Date(ts||Date.now()).toLocaleString(); }catch(e){ return ''; } }
+  function mark(v){ return (v===undefined||v===null) ? '?' : (v ? '✓' : '✗'); }
+
+  function bannerTextFor(diag, status){
+    const kind = diag && diag.kind;
+    if(kind==='timeout') return '云端响应较慢（请求超时）：先显示本机缓存，网络好转后会自动同步';
+    if(kind==='offline') return '当前设备没有联网：先显示本机缓存，联网后会自动同步';
+    if(kind==='blocked') return '云端请求被浏览器拦截（跨域限制或拦截插件）：先显示本机缓存，可点「查看原因」排查';
+    if(kind==='unsupported') return '当前浏览器缺少必要的网络接口：先显示本机缓存';
+    if(kind==='http' || status) return '云端服务暂时异常（HTTP ' + (status || (diag && diag.status) || '?') + '）：先显示本机缓存，正在自动重试';
+    return '暂时连不上云端（网络或浏览器拦截）：先显示本机缓存，正在自动重试';
+  }
+
+  function detailText(){
+    const diag = diagLast() || {};
+    const caps = (apiDiag()||{}).caps || {};
+    return [
+      '目标域名：' + (diag.host || '未记录'),
+      '请求地址：' + (diag.url || '未记录'),
+      '失败原因：' + (diag.reason || '未知') + (diag.kind ? '（'+diag.kind+'）' : ''),
+      'HTTP 状态：' + (diag.status || 0) + '　错误名：' + (diag.errorName || '-'),
+      '耗时：' + (diag.elapsed===undefined||diag.elapsed===null ? '-' : diag.elapsed+' ms') + '　发生时间：' + timeText(diag.at),
+      '可达性探测：' + (diag.probe===true ? '主机可达（跨域/拦截层失败）' : diag.probe===false ? '未拿到响应（请求没有出去）' : '未执行'),
+      '页面来源：' + originText(),
+      '浏览器能力：fetch=' + mark(caps.fetch) + '  XHR=' + mark(caps.xhr) + '  AbortController=' + mark(caps.abortController),
+      'UA：' + uaText()
+    ].join('\n');
+  }
+
+  /* 横幅：一个 div + 汇总文案 + 「重试」「查看原因」按钮 + 可展开的诊断块 */
+  function ensureBanner(){
+    let bar = document.querySelector('[data-degraded-banner]');
+    if(bar) return bar;
+    const app = document.getElementById('app'); if(!app || !app.parentNode) return null;
+    bar = document.createElement('div');
+    bar.setAttribute('data-degraded-banner','1');
+    bar.className='card';
+    bar.style.cssText='background:#fff7e0;border:1px solid #ffe0b3;color:#8a6413;padding:10px 12px;margin:8px 12px;font-size:12px;border-radius:12px;line-height:1.5;cursor:pointer;';
+    bar.innerHTML = '<div data-net-summary></div>'
+      + '<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">'
+      +   '<button type="button" data-net-retry style="border:1px solid #e7c98a;background:#fff;color:#8a6413;border-radius:999px;padding:3px 10px;font-size:12px;">重试</button>'
+      +   '<button type="button" data-net-toggle style="border:1px solid #e7c98a;background:#fff;color:#8a6413;border-radius:999px;padding:3px 10px;font-size:12px;">查看原因</button>'
+      + '</div>'
+      + '<pre data-net-detail hidden style="white-space:pre-wrap;word-break:break-all;margin:8px 0 0;font-size:11px;color:#6b5310;background:#fffdf5;border-radius:8px;padding:8px;max-height:220px;overflow:auto;"></pre>';
+    bar.addEventListener('click', function(ev){
+      const t = ev.target;
+      const hit = function(sel){ return t && t.closest ? t.closest(sel) : null; };
+      if(hit('[data-net-retry]')){ ev.preventDefault(); retryNow(); return; }
+      if(hit('[data-net-toggle]')){ ev.preventDefault(); toggleDetail(); return; }
+      if(hit('[data-net-detail]')) return;
+      toggleDetail();
+    });
+    app.parentNode.insertBefore(bar, app);
+    return bar;
+  }
+
+  function showDegradedBanner(text, opts){
+    opts = opts || {};
+    const bar = ensureBanner(); if(!bar) return;
+    const summary = bar.querySelector('[data-net-summary]');
+    if(summary) summary.textContent = text;
+    bar.setAttribute('data-net-kind', opts.kind || (diagLast() && diagLast().kind) || 'unknown');
+    const detail = bar.querySelector('[data-net-detail]');
+    if(detail && !detail.hidden) detail.textContent = detailText();
+    const actions = bar.querySelectorAll('[data-net-retry],[data-net-toggle]');
+    for(let i=0;i<actions.length;i++) actions[i].style.display = (opts.retry===false) ? 'none' : '';
+    NET.shown = true;
+  }
+  function removeDegradedBanner(){
+    const bar = document.querySelector('[data-degraded-banner]');
+    /* 离线模式（未配置后端）的常驻提示不随网络恢复移除 */
+    if(bar && bar.getAttribute('data-net-kind')!=='offline-mode') bar.remove();
+    NET.shown = false;
+  }
+  function toggleDetail(){
+    const bar = document.querySelector('[data-degraded-banner]'); if(!bar) return;
+    const detail = bar.querySelector('[data-net-detail]'); if(!detail) return;
+    if(detail.hidden){ detail.textContent = detailText(); detail.hidden = false; }
+    else detail.hidden = true;
+  }
+
+  async function retryNow(){
+    const bar = document.querySelector('[data-degraded-banner]');
+    const summary = bar && bar.querySelector('[data-net-summary]');
+    if(summary) summary.textContent = '正在重试…';
+    try{
+      if(window.API) await API.health();
+      noteNetSuccess();
+      if(window.Store && Store.syncFromCloud){
+        const st = await Store.syncFromCloud();
+        if(st && st.ok && window.Router) Router.render();
+      }
+    }catch(e){
+      noteNetFailure('manual', e);
+    }
+  }
+
+  function armGrace(){
+    clearTimeout(NET.graceTimer);
+    NET.graceTimer = setTimeout(function(){
+      if(NET.failures>0 && !NET.shown && NET.failures >= netCfg().failures){
+        showDegradedBanner(bannerTextFor(diagLast()||NET.last));
+      }
+    }, netCfg().graceMs);
+  }
+
+  function noteNetFailure(source, err){
+    NET.failures += 1;
+    if(!NET.firstFailAt){ NET.firstFailAt = Date.now(); armGrace(); }
+    const diag = diagLast() || NET.last;
+    NET.last = diag;
+    const conf = netCfg();
+    /* 连续失败达到 N 次且持续超过 X 秒才提示；已显示的横幅只刷新文案，不叠加 */
+    if(NET.shown || (NET.failures >= conf.failures && (Date.now()-NET.firstFailAt) >= conf.graceMs)){
+      showDegradedBanner(bannerTextFor(diag, err && err.status));
+    }
+    /* 只要还在失败就保持一个后台探测（4s 起退避），既加快判定也加快恢复 */
+    if(!NET.retryTimer) scheduleHealthRetry();
+  }
+
+  function noteNetSuccess(){
+    const wasFailing = NET.failures>0 || NET.shown;
+    NET.failures = 0; NET.firstFailAt = 0; NET.retryStep = 0; NET.last = null;
+    clearTimeout(NET.graceTimer);
+    if(NET.retryTimer){ clearTimeout(NET.retryTimer); NET.retryTimer = null; }
+    if(wasFailing) removeDegradedBanner();
+  }
+
+  /* 后台自愈：健康检查失败后按指数退避重试；横幅在显示期间最多 10s 重试一次 */
+  function scheduleHealthRetry(){
+    if(NET.retryTimer || !window.API) return;
+    const backoff = netCfg().backoff;
+    let delay = backoff[Math.min(NET.retryStep, backoff.length-1)];
+    NET.retryStep += 1;
+    if(NET.shown) delay = Math.min(delay, 10000);
+    NET.retryTimer = setTimeout(async function(){
+      NET.retryTimer = null;
+      if(!window.API) return;
+      try{
+        await API.health();
+        noteNetSuccess();
+        if(window.Store && Store.syncFromCloud){
+          Store.syncFromCloud().then(function(){ if(window.Router) Router.render(); }).catch(function(){});
+        }
+      }catch(e){
+        noteNetFailure('health-retry', e);
+        scheduleHealthRetry();
+      }
+    }, delay);
+  }
+
+  /* 系统网络恢复事件：立即重试一次，不用等退避 */
+  window.addEventListener('online', function(){ if(NET.failures>0 && window.API) retryNow(); });
+
+  /* 手动诊断入口：控制台执行 CampusHubDiag() 可拿到最近失败明细 */
+  window.CampusHubDiag = function(){
+    const diag = apiDiag() || {};
+    const report = {
+      时间: timeText(), 页面: originText(), UA: uaText(),
+      横幅是否显示: NET.shown, 连续失败次数: NET.failures,
+      最近失败: diag.last || null, 历史: diag.history || [], 能力: diag.caps || null
+    };
+    try{ console.log('[CampusHubDiag]', report); }catch(e){}
+    return report;
+  };
+
   /* ============ bootstrap：健康检查 + 会话恢复 + 降级横幅 ============ */
   async function bootstrap(){
     const cfg = window.CAMPUSHUB_CONFIG||{};
     /* 降级横幅：仅在"配了后端却连不上"时提示；演示模式/纯离线不打扰 */
     if(!cfg.backend){
-      if(!cfg.demo) showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）');
+      if(!cfg.demo) showDegradedBanner('离线模式 · 数据仅存本机，不跨设备共享（填写 js/config.js 可启用在线多用户共享）', {kind:'offline-mode', retry:false});
     }else{
-      /* 在线模式：健康检查 + 会话校验。
-       * 健康检查只做提示，不用它切换只读模式：后端冷启动/瞬时超时如果被误判为 degraded，
-       * 会连带跳过 syncFromCloud / syncUserData，页面只剩本机缓存，表现为"服务不可用"。 */
+      /* 在线模式：健康检查只做提示，不用它切换只读模式；失败在后台重试，不阻塞首屏。 */
       if(window.Sess && Sess.mode==='degraded') Sess.patch({mode:'online'});
       const staleBanner=document.querySelector('[data-degraded-banner]');
       if(staleBanner) staleBanner.remove();
       try{
         if(window.API) await API.health();
+        noteNetSuccess();
       }catch(e){
-        console.warn('[health] 健康检查未通过，等待实际请求重试', e&&e.message);
-        showDegradedBanner('暂时无法连接云端：当前只显示本机已缓存内容，恢复网络后会自动同步');
+        console.warn('[health] 健康检查未通过，转入后台自动重试', e&&e.message);
+        noteNetFailure('health', e);
+        scheduleHealthRetry();
       }
       /* 会话恢复 + 多设备互通：从云端全量同步该用户个人数据，使本机数据与云端一致 */
       if(window.Sess && Sess.isLogin() && Sess.user){
@@ -49,15 +236,15 @@
           }
         }
       }
-      /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享 */
+      /* 云端数据同步：拉帖子填充本地 Store，实现多用户共享；失败只累计次数，不立即改文案 */
       try{
         if(window.Store && Store.syncFromCloud){
           const st = await Store.syncFromCloud();
-          if(st && st.ok) removeDegradedBanner();
-          else showDegradedBanner('云端数据暂时拉取失败：当前只显示本机已缓存内容，恢复后会自动刷新');
+          if(st && st.ok) noteNetSuccess();
+          else if(st && !st.offline) noteNetFailure('sync', null);
           if(window.Router) Router.render();
         }
-      }catch(e){ console.warn('[syncFromCloud]', e); }
+      }catch(e){ console.warn('[syncFromCloud]', e); noteNetFailure('sync', e); }
       /* 校园区域以服务端配置为准；登录后拉取课表与推荐，保证多设备一致 */
       try{
         if(window.Campus){
@@ -68,17 +255,6 @@
       }catch(e){ console.warn('[campus]', e); }
     }
   }
-  function showDegradedBanner(text){
-    const app=document.getElementById('app'); if(!app) return;
-    const old=document.querySelector('[data-degraded-banner]');
-    if(old){ old.textContent=text; return; }
-    const bar=document.createElement('div');
-    bar.setAttribute('data-degraded-banner','1');
-    bar.className='card'; bar.style.cssText='background:#fff7e0;border:1px solid #ffe0b3;color:#b07b1a;padding:10px 12px;margin:8px 12px;font-size:12px;border-radius:12px;';
-    bar.textContent=text;
-    app.parentNode.insertBefore(bar, app);
-  }
-  function removeDegradedBanner(){ const bar=document.querySelector('[data-degraded-banner]'); if(bar) bar.remove(); }
 
   /* ============ 被踢出检测：本机会话被其他设备吊销时强制登出 ============ */
   let _kickedChecking = false;
@@ -132,26 +308,27 @@
     document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ _lastSyncAt=0; tick(); } /* 切回前台立即同步一次 */ });
   }
 
-  /* ============ 云端定时同步：每 4s 拉帖子/委托/闲置，有新增才刷新 ============ */
-  let _cloudSyncTimer=null;
+  /* ============ 云端定时同步：正常每 4s；失败后退避到 20s，避免弱网下连环失败 ============ */
+  let _cloudSyncTimer=null, _cloudNextAt=0;
   function startCloudSync(){
     if(_cloudSyncTimer) return;
     if(!(window.API && API.isOnline())) return;
     const tick=async ()=>{
       if(document.hidden) return;
+      if(Date.now() < _cloudNextAt) return;
       try{
         if(window.Store && Store.syncFromCloud){
           const stats = await Store.syncFromCloud();
-          if(stats && stats.ok) removeDegradedBanner();
-          else if(stats && stats.offline===false) showDegradedBanner('云端数据暂时拉取失败：当前只显示本机已缓存内容，恢复后会自动刷新');
+          if(stats && stats.ok){ noteNetSuccess(); _cloudNextAt = Date.now()+4000; }
+          else { if(stats && !stats.offline) noteNetFailure('sync', null); _cloudNextAt = Date.now()+20000; }
           if(stats && (stats.newPosts||stats.newComms||stats.newGoods||stats.newComments) && window.Router){
             Router.render();
           }
         }
-      }catch(e){ /* ignore */ }
+      }catch(e){ noteNetFailure('sync', e); _cloudNextAt = Date.now()+20000; }
     };
     _cloudSyncTimer=setInterval(tick, 4000);
-    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tick(); });
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ _cloudNextAt=0; tick(); } });
   }
 
   // 根路径：默认进入论坛

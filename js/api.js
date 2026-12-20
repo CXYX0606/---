@@ -1,12 +1,54 @@
 /* api.js —— 唯一出网口：腾讯云后端 REST / 认证
- * 职责：拼地址、注入令牌、超时重试、401 单飞刷新、DTO 映射、GET 缓存、降级标记。
+ * 职责：拼地址、注入令牌、超时重试、401 单飞刷新、DTO 映射、GET 缓存、能力降级与网络诊断。
  */
 window.API = (function () {
   var cache = Object.create(null);
   var refreshing = null;
-  var consecutiveFailures = 0;
+  var lastFailure = null;
+  var failureHistory = [];
 
   function cfg() { return window.CAMPUSHUB_CONFIG || {}; }
+
+  /* ============ 环境能力探测（老内核降级用） ============
+   * 微信 X5 旧内核、夸克等定制内核可能缺 fetch / AbortController；
+   * 能力只做「有则用、无则退」，任何探测失败都不允许让关键路径抛异常。 */
+  var CAPS = (function () {
+    var caps = {
+      fetch: false, xhr: false, abortController: false, abortSignal: false, promiseAny: false,
+      replaceAll: false, arrayAt: false, randomUUID: false, structuredClone: false, resizeObserver: false
+    };
+    function probe(fn) { try { return !!fn(); } catch (e) { return false; } }
+    caps.fetch = probe(function () { return typeof window.fetch === 'function'; });
+    caps.xhr = probe(function () { return typeof window.XMLHttpRequest === 'function'; });
+    caps.abortController = probe(function () { return typeof window.AbortController === 'function'; });
+    caps.abortSignal = caps.abortController && probe(function () { return !!new window.AbortController().signal; });
+    caps.promiseAny = probe(function () { return typeof Promise.any === 'function'; });
+    caps.replaceAll = probe(function () { return typeof String.prototype.replaceAll === 'function'; });
+    caps.arrayAt = probe(function () { return typeof Array.prototype.at === 'function'; });
+    caps.randomUUID = probe(function () { return !!(window.crypto && typeof window.crypto.randomUUID === 'function'); });
+    caps.structuredClone = probe(function () { return typeof window.structuredClone === 'function'; });
+    caps.resizeObserver = probe(function () { return typeof window.ResizeObserver === 'function'; });
+    return caps;
+  })();
+
+  /* 网络诊断：最后一次失败 + 最近若干次，供横幅展开页 / window.CampusHubDiag() 使用 */
+  function recordFailure(info) {
+    lastFailure = info;
+    failureHistory.push(info);
+    if (failureHistory.length > 10) failureHistory.shift();
+    try { window.__CAMPUSHUB_NET__ = { last: info, history: failureHistory.slice(-5), caps: CAPS }; } catch (e) { /* ignore */ }
+    return info;
+  }
+
+  function targetHost(url) {
+    try { return (new URL(url)).host; } catch (e) { return String(url || '').split('/')[2] || ''; }
+  }
+
+  function pageOrigin() { try { return location.origin; } catch (e) { return ''; } }
+
+  function diagnostics() {
+    return { last: lastFailure, history: failureHistory.slice(-5), caps: CAPS, origin: pageOrigin() };
+  }
 
   function apiError(code, message, status, details) {
     var err = new Error(message || code || 'REQUEST_FAILED');
@@ -16,13 +58,143 @@ window.API = (function () {
     return err;
   }
 
+  /* ============ 超时与传输层 ============ */
+  /* 老内核没有 AbortController 时返回 signal:null，由 raceTimeout 兜底，绝不抛 ReferenceError */
   function timeoutSignal(ms) {
-    var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, ms || cfg().requestTimeout || 15000);
-    return { signal: controller.signal, clear: function () { clearTimeout(timer); } };
+    var wait = Number(ms) || Number(cfg().requestTimeout) || 15000;
+    if (!CAPS.abortController) return { signal: null, supported: false, clear: function () {} };
+    try {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { try { controller.abort(); } catch (e) { /* ignore */ } }, wait);
+      return { signal: controller.signal, supported: true, clear: function () { clearTimeout(timer); } };
+    } catch (e) {
+      return { signal: null, supported: false, clear: function () {} };
+    }
+  }
+
+  function raceTimeout(promise, ms, onTimeout) {
+    var wait = Number(ms) || 15000;
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        try { if (onTimeout) onTimeout(); } catch (e) { /* ignore */ }
+        var err = new Error('请求超时');
+        err.name = 'AbortError';
+        reject(err);
+      }, wait);
+      promise.then(function (v) { if (done) return; done = true; clearTimeout(timer); resolve(v); },
+        function (e) { if (done) return; done = true; clearTimeout(timer); reject(e); });
+    });
   }
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* XHR 响应垫片：与 fetch 的 Response 保持同一套调用面（ok/status/json/text/headers） */
+  function xhrResponse(xhr) {
+    var text = '';
+    try { text = xhr.responseText || ''; } catch (e) { text = ''; }
+    return {
+      ok: xhr.status >= 200 && xhr.status < 300,
+      status: xhr.status,
+      statusText: xhr.statusText || '',
+      url: xhr.responseURL || '',
+      headers: { get: function (name) { try { return xhr.getResponseHeader(name); } catch (e) { return null; } } },
+      text: function () { return Promise.resolve(text); },
+      json: function () {
+        try { return Promise.resolve(text ? JSON.parse(text) : null); } catch (e) { return Promise.reject(e); }
+      }
+    };
+  }
+
+  function xhrSend(url, options) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      var headers = options.headers || {};
+      try { xhr.open(options.method || 'GET', url, true); } catch (e) { reject(e); return; }
+      Object.keys(headers).forEach(function (key) {
+        if (headers[key] === undefined || headers[key] === null) return;
+        try { xhr.setRequestHeader(key, headers[key]); } catch (e) { /* 老内核忽略不认识的请求头 */ }
+      });
+      xhr.timeout = Number(options.timeout) || Number(cfg().requestTimeout) || 15000;
+      xhr.onload = function () { resolve(xhrResponse(xhr)); };
+      xhr.onerror = function () { var e = new Error('网络请求失败'); e.name = 'NetworkError'; reject(e); };
+      xhr.ontimeout = function () { var e = new Error('请求超时'); e.name = 'AbortError'; reject(e); };
+      xhr.onabort = function () { var e = new Error('请求被中断'); e.name = 'AbortError'; reject(e); };
+      try { xhr.send(options.body === undefined ? null : options.body); } catch (e) { reject(e); }
+    });
+  }
+
+  function fetchSend(url, options) {
+    var timer = timeoutSignal(options.timeout);
+    var request;
+    try {
+      request = fetch(url, {
+        method: options.method || 'GET',
+        headers: options.headers || {},
+        body: options.body,
+        signal: timer.signal || undefined
+      });
+    } catch (e) { timer.clear(); return Promise.reject(e); }
+    if (!timer.supported) {
+      return raceTimeout(request, Number(options.timeout) || Number(cfg().requestTimeout) || 15000, null)
+        .then(function (res) { timer.clear(); return res; }, function (e) { timer.clear(); throw e; });
+    }
+    return request.then(function (res) { timer.clear(); return res; }, function (e) { timer.clear(); throw e; });
+  }
+
+  function isIdempotent(method) { return /^(GET|HEAD|OPTIONS)$/i.test(method || 'GET'); }
+
+  /* 单次发送：优先 fetch；缺 fetch 或 fetch 在只读请求上直接抛错时回退 XHR。
+   * 写请求（POST/PATCH/DELETE）不做跨通道重放，避免重复提交。 */
+  function sendOnce(url, options) {
+    if (CAPS.fetch) {
+      return fetchSend(url, options).catch(function (err) {
+        var aborted = err && err.name === 'AbortError';
+        if (CAPS.xhr && isIdempotent(options.method) && !aborted) return xhrSend(url, options);
+        throw err;
+      });
+    }
+    if (CAPS.xhr) return xhrSend(url, options);
+    var e = new Error('当前浏览器不支持 fetch / XMLHttpRequest');
+    e.name = 'NotSupportedError';
+    return Promise.reject(e);
+  }
+
+  /* 可达性探测：no-cors 请求只要拿到响应（哪怕 403/404）就会 resolve。
+   * resolve ⇒ 主机可达，问题在跨域/拦截层；reject ⇒ 请求根本没出去（断网/域名被屏蔽/被拦截）。 */
+  function probeReachable(url) {
+    if (!CAPS.fetch) return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) { if (done) return; done = true; resolve(v); }
+      var timer = setTimeout(function () { finish(null); }, 5000);
+      var init = { mode: 'no-cors', method: 'GET', cache: 'no-store' };
+      if (CAPS.abortController) {
+        try {
+          var ctrl = new AbortController();
+          init.signal = ctrl.signal;
+          setTimeout(function () { try { ctrl.abort(); } catch (e) { /* ignore */ } }, 4500);
+        } catch (e) { /* ignore */ }
+      }
+      try {
+        fetch(url, init).then(function () { clearTimeout(timer); finish(true); },
+          function () { clearTimeout(timer); finish(false); });
+      } catch (e) { clearTimeout(timer); finish(null); }
+    });
+  }
+
+  /* 失败归类：超时 / 离线 / 被拦截或跨域 / 不可达 / 能力缺失，供横幅给出不同文案 */
+  function classifyFailure(err, probe) {
+    var name = (err && err.name) || 'Error';
+    var online = (typeof navigator === 'undefined' || navigator.onLine !== false);
+    if (name === 'AbortError') return { kind: 'timeout', reason: '请求超时（网络较慢或服务器响应慢）' };
+    if (!online) return { kind: 'offline', reason: '设备当前没有联网' };
+    if (name === 'NotSupportedError') return { kind: 'unsupported', reason: '当前浏览器不支持必要的网络接口' };
+    if (probe === true) return { kind: 'blocked', reason: '请求被浏览器跨域策略或拦截插件阻止' };
+    return { kind: 'unreachable', reason: '请求没有到达服务器（网络中断、域名被屏蔽或被浏览器拦截）' };
+  }
 
   /* ============ DTO 映射 ============ */
   var KEY_ALIAS = {
@@ -100,30 +272,25 @@ window.API = (function () {
     var base = (c.txcApiBase || '').replace(/\/+$/, '');
     if (!token || !base) throw apiError('UNAUTHORIZED', '登录已过期', 401);
 
-    var timer = timeoutSignal();
-    try {
-      /* 腾讯云后端：POST /api/auth/refresh {refreshToken}，返回 {data:{accessToken,expiresIn}} */
-      var res = await fetch(base + '/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: token }),
-        signal: timer.signal
-      });
-      var body = await res.json().catch(function () { return null; });
-      var data = body && body.data;
-      var accessToken = data && data.accessToken;
-      if (!res.ok || !accessToken) {
-        throw apiError('UNAUTHORIZED', '登录已过期，请重新登录', 401);
-      }
-      Sess.patch({
-        accessToken: accessToken,
-        refreshToken: token,
-        expiresAt: Date.now() + (Number(data && data.expiresIn) || 3600) * 1000 - 30000
-      });
-      return accessToken;
-    } finally {
-      timer.clear();
+    /* 腾讯云后端：POST /api/auth/refresh {refreshToken}，返回 {data:{accessToken,expiresIn}} */
+    var res = await sendOnce(base + '/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: token }),
+      timeout: Number(c.requestTimeout) || 15000
+    });
+    var body = await res.json().catch(function () { return null; });
+    var data = body && body.data;
+    var accessToken = data && data.accessToken;
+    if (!res.ok || !accessToken) {
+      throw apiError('UNAUTHORIZED', '登录已过期，请重新登录', 401);
     }
+    Sess.patch({
+      accessToken: accessToken,
+      refreshToken: token,
+      expiresAt: Date.now() + (Number(data && data.expiresIn) || 3600) * 1000 - 30000
+    });
+    return accessToken;
   }
 
   function ensureRefresh() {
@@ -159,31 +326,36 @@ window.API = (function () {
     return res;
   }
 
-  /* ============ 底层请求 ============ */
+  /* ============ 底层请求（带超时/重试/失败归类） ============ */
   async function fetchWithRetry(url, options) {
+    var startedAt = Date.now();
+    var limit = options.retries === undefined
+      ? Math.max(0, (Number(cfg().retryAttempts) || 3) - 1)
+      : Math.max(0, Number(options.retries) || 0);
     var attempt = 0;
-    var maxRetry = 2;
     while (true) {
-      var timer = timeoutSignal(options.timeout);
+      var attemptAt = Date.now();
       try {
-        var res = await fetch(url, {
-          method: options.method,
-          headers: options.headers,
-          body: options.body,
-          signal: timer.signal
-        });
-        timer.clear();
+        var res = await sendOnce(url, options);
         return res;
       } catch (err) {
-        timer.clear();
         attempt += 1;
-        var isAbort = err && err.name === 'AbortError';
-        if (attempt > maxRetry) {
-          consecutiveFailures += 1;
-          if (consecutiveFailures >= 3 && window.Sess) Sess.patch({ mode: 'degraded' });
-          throw apiError('NETWORK_ERROR', isAbort ? '请求超时' : '网络异常', 0);
+        var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+        if (attempt > limit || offline) {
+          var probe = (offline || (err && err.name === 'AbortError')) ? null : await probeReachable(url);
+          var verdict = classifyFailure(err, probe);
+          var info = recordFailure({
+            kind: verdict.kind, reason: verdict.reason, url: url, host: targetHost(url),
+            method: options.method || 'GET', status: 0, errorName: (err && err.name) || 'Error',
+            errorMessage: (err && err.message) || '', elapsed: Date.now() - attemptAt,
+            totalElapsed: Date.now() - startedAt, online: !offline, probe: probe,
+            at: Date.now(), origin: pageOrigin()
+          });
+          var netErr = apiError('NETWORK_ERROR', verdict.reason, 0, info);
+          netErr.kind = verdict.kind;
+          throw netErr;
         }
-        await sleep(attempt === 1 ? 300 : 900);
+        await sleep(attempt === 1 ? (Number(cfg().retryDelay) || 500) : 1500);
       }
     }
   }
@@ -223,32 +395,39 @@ window.API = (function () {
     var payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
 
     var res = await withAuthRetry(function () {
-      var headers = { 'Content-Type': 'application/json' };
+      /* 只读请求不带 Content-Type 时属于「简单请求」，浏览器不会发 OPTIONS 预检；
+       * 部分 WebView（微信 X5 / 夸克）对预检的缓存与拦截很容易把整站请求判死，故按需下发。 */
+      var headers = {};
+      if (payload !== undefined) headers['Content-Type'] = 'application/json';
       if (useAuth && Sess.accessToken) headers['Authorization'] = 'Bearer ' + Sess.accessToken;
       if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
       return fetchWithRetry(url, {
         method: opts.method || 'GET',
         headers: headers,
         body: payload,
-        timeout: opts.timeout
+        timeout: opts.timeout,
+        retries: opts.retries
       });
     }, { enabled: useAuth, clearOnRefreshFail: true });
 
     var body = await res.json().catch(function () { return null; });
 
     if (!res.ok) {
-      if (res.status >= 500) {
-        consecutiveFailures += 1;
-        if (consecutiveFailures >= 3 && window.Sess) Sess.patch({ mode: 'degraded' });
-      }
       var code = body && body.code ? body.code : 'HTTP_' + res.status;
       var message = body && body.message ? body.message : '请求失败';
+      if (res.status >= 500 || res.status === 403) {
+        recordFailure({
+          kind: 'http', reason: '云端返回 HTTP ' + res.status + (message ? '：' + message : ''),
+          url: url, host: targetHost(url), method: opts.method || 'GET', status: res.status,
+          errorName: code, errorMessage: message, elapsed: 0, online: true, probe: null,
+          at: Date.now(), origin: pageOrigin()
+        });
+      }
       var failure = apiError(code, message, res.status, body ? body.details : null);
       if (res.status === 429 && body && body.details) failure.details = body.details;
       throw failure;
     }
 
-    consecutiveFailures = 0;
     if (window.Sess && Sess.mode !== 'online' && (cfg().txcApiBase || cfg().restBase)) Sess.patch({ mode: 'online' });
 
     /* envelope=true：保留后端分页信封 {data,page,pageSize,total}，供后台列表使用 */
@@ -281,7 +460,9 @@ window.API = (function () {
 
     var key = c.cloudbaseKey || '';
     var token = window.Sess && Sess.accessToken ? Sess.accessToken : key;
-    var readHeaders = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+    /* 无令牌时不发 Authorization：避免无意义的预检，也避免部分内核把空 Bearer 当非法头 */
+    var readHeaders = {};
+    if (token) readHeaders.Authorization = 'Bearer ' + token;
     if (key) readHeaders.apikey = key;
     var url = c.restBase.replace(/\/+$/, '') + '/' + table + '?' + toQuery(query);
     var res = await fetchWithRetry(url, {
@@ -291,8 +472,16 @@ window.API = (function () {
 
     var body = await res.json().catch(function () { return null; });
     if (!res.ok) {
-      throw apiError(body && body.code ? body.code : 'HTTP_' + res.status,
-        (body && (body.message || body.hint)) || '查询失败', res.status);
+      var restMsg = (body && (body.message || body.hint)) || '查询失败';
+      if (res.status >= 500 || res.status === 403) {
+        recordFailure({
+          kind: 'http', reason: '云端返回 HTTP ' + res.status + (restMsg ? '：' + restMsg : ''),
+          url: url, host: targetHost(url), method: 'GET', status: res.status,
+          errorName: (body && body.code) || ('HTTP_' + res.status), errorMessage: restMsg,
+          elapsed: 0, online: true, probe: null, at: Date.now(), origin: pageOrigin()
+        });
+      }
+      throw apiError(body && body.code ? body.code : 'HTTP_' + res.status, restMsg, res.status);
     }
 
     var mapped = mapDto(body);
@@ -329,7 +518,8 @@ window.API = (function () {
   function restHeaders(){
     var c=cfg(); var key=c.cloudbaseKey||'';
     var token = window.Sess&&Sess.accessToken ? Sess.accessToken : key;
-    var headers = { Authorization:'Bearer '+token, 'Content-Type':'application/json', Prefer:'return=representation' };
+    var headers = { 'Content-Type':'application/json', Prefer:'return=representation' };
+    if(token) headers.Authorization = 'Bearer '+token;
     if(key) headers.apikey = key;
     return headers;
   }
@@ -383,8 +573,9 @@ window.API = (function () {
     invalidate('rest:'+table);
     return { ok:true };
   }
-  /* 是否在线模式（后端基址生效且会话未降级） */
-  function isOnline(){ var c=cfg(); return !!(c.apiBase && c.restBase && window.Sess && Sess.mode!=='degraded'); }
+  /* 是否在线模式：只看是否配置了后端基址。
+   * 不再参考 Sess.mode（旧版本网络连续失败会把它置为 degraded，导致同步永久停摆、横幅再也下不来）。 */
+  function isOnline(){ var c=cfg(); return !!(c.apiBase && c.restBase); }
 
   /* ============ 会话校验（登录态被吊销检测） ============ */
   /* 检查当前 session 是否已被吊销（被其他设备踢出），返回 true 表示已被踢出 */
@@ -511,7 +702,12 @@ window.API = (function () {
   }
 
   function health() {
-    return request({ path: '/api/health', auth: false, cache: false, timeout: 12000 });
+    /* 单次短超时：失败交给 app.js 的后台重试循环，避免一次冷启动/弱网就叠加重试把首屏拖死 */
+    return request({
+      path: '/api/health', auth: false, cache: false,
+      timeout: Number(cfg().healthTimeout) || 8000,
+      retries: 0
+    });
   }
 
   function maskIdCardNo(value) {
@@ -715,6 +911,8 @@ window.API = (function () {
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,
-    apiError: apiError
+    apiError: apiError,
+    diagnostics: diagnostics,
+    caps: CAPS
   };
 })();

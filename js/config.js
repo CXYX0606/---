@@ -77,8 +77,25 @@
     features: Object.assign({ write: true, ai: true, upload: true, invite: false }, override.features || {}),
     pollInterval: 30000,
     cacheTTL: { list: 60, detail: 120, dict: 86400 },
-    requestTimeout: 15000
+    /* 网络超时与重试（移动端弱网可调大；横幅判定见 banner* 两项）
+     * requestTimeout：普通接口单次超时
+     * healthTimeout：健康检查单次超时（不重试，失败由 app.js 后台循环接管）
+     * retryAttempts：网络层失败时的总尝试次数（含首次），仅用于传输层错误
+     * bannerFailures / bannerGraceMs：连续失败 N 次且持续 X 毫秒才显示降级横幅，避免弱网误报
+     * healthRetryBackoff：横幅显示前后台自动重试的退避序列（毫秒） */
+    requestTimeout: 15000,
+    healthTimeout: 8000,
+    retryAttempts: 3,
+    retryDelay: 500,
+    bannerFailures: 2,
+    bannerGraceMs: 8000,
+    healthRetryBackoff: [4000, 8000, 15000, 30000, 60000]
   };
+
+  /* 允许通过 window.__CAMPUSHUB_OVERRIDE__.net 覆盖上面的网络参数（现场排障用） */
+  if (override.net && typeof override.net === 'object') {
+    Object.assign(window.CAMPUSHUB_CONFIG, override.net);
+  }
 
   if (!apiBase) {
     if (demo) console.log('[CampusHub] 演示模式：本地演示数据，零网络请求（改 config.js 中 demo 可切换后端）');
