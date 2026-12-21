@@ -200,7 +200,7 @@ ul{list-style:none;padding:0;margin:0;}
 
 /* 响应式 */
 @media(min-width:768px){
-  .goods-grid{grid-template-columns:repeat(3,1fr);}
+  .goods-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
   .grid4{grid-template-columns:repeat(4,1fr);}
 }
 @media(max-width:360px){

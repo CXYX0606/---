@@ -43,11 +43,20 @@
 .filter-bar .f.active:hover{background:#6b55e0;}
 
 /* 闲置 */
-.goods-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
+/* minmax(0,1fr) 而不是 1fr：1fr 的自动最小尺寸是 min-content，
+   卡片标题（.ellipsis → white-space:nowrap）的 min-content 等于整行文字宽度，
+   会把两列轨道一起撑宽（实测两列 820px + 641px），整页横向溢出。 */
+.goods-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .goods-grid-wrap{}
-/* min-width:0：避免长标题（nowrap）把网格列撑出视口 */
-.goods-grid-item{min-width:0;}
-.goods-card{margin-bottom:0;}
+/* 网格子项允许被压缩到轨道宽度，长标题才会按 ellipsis 省略而不是撑开列 */
+.goods-grid>*{min-width:0;}
+.goods-card{margin-bottom:0;min-width:0;}
+/* 卡片内的编辑/删除操作行：不换行、按内容宽度排列 */
+.goods-card .row.gap8{flex-wrap:nowrap;}
+.goods-card .row.gap8 .btn{white-space:nowrap;flex:0 0 auto;}
+/* 卡片底部「收藏数 + 标签」行：两组各自的文字不被拆行，空间不够时整组换到下一行 */
+.goods-card .between.mt8{flex-wrap:wrap;row-gap:2px;}
+.goods-card .between.mt8>span{white-space:nowrap;}
 .goods-card .cover{width:100%;aspect-ratio:1;border-radius:12px;background:var(--tag);object-fit:cover;}
 .goods-card b.ellipsis{line-height:1.35;}
 .goods-card .price{color:var(--danger);font-weight:700;font-size:15px;}
@@ -144,6 +153,11 @@
 .admin-main{flex:1;padding:16px;overflow-y:auto;min-width:0;}
 .admin-main h2{margin:0 0 14px;font-size:18px;}
 .admin-table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;}
+/* 窄屏：含表格的卡片按表格内容宽度撑开（不小于容器），整块在 .admin-main 里横向滚动。
+   这样表格白底始终覆盖整张表，不会出现「表格溢出白卡、右侧内容悬空」；桌面端保持原样。 */
+@media(max-width:768px){
+  .admin-main .card:has(.admin-table){width:max-content;min-width:100%;}
+}
 .admin-table th,.admin-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;font-size:13px;}
 .admin-table th{background:#f6f3ee;white-space:nowrap;}
 .admin-table tr:hover td{background:#faf9fc;}
