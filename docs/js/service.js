@@ -1004,6 +1004,7 @@ window.S = (function(){
       const actor=actorId||Store.getSession();
       if(!actor) return {ok:false,msg:'请先登录'};
       if(c.publisherId!==actor && c.acceptedBy!==actor) return {ok:false,msg:'只有委托双方可以申请仲裁'};
+      if(c.status==='待接单') return {ok:false,msg:'待接单的委托不能申请仲裁，请使用撤销委托'};
       if(['已完成','已取消','已过期'].indexOf(c.status)>=0) return {ok:false,msg:'当前状态（'+this.statusLabel(c.status)+'）不可申请仲裁'};
       const rs=String(reason||'').trim();
       if(!rs) return {ok:false,msg:'请填写仲裁说明'};

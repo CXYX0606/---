@@ -490,6 +490,9 @@ export async function requestArbitration(
   const result = await withTx(async (client) => {
     const commission = await loadCommission(client, commissionId, true);
     assertParticipant(commission, user.id);
+    if (commission.status === "待接单") {
+      throw new ApiError("INVALID_STATE", "待接单的委托不能申请仲裁，请使用撤销委托", 409);
+    }
     if (!(COMMISSION_FLOW_STATUS as readonly string[]).includes(commission.status)) {
       throw new ApiError("INVALID_STATE", `当前状态（${commission.status}）不可申请仲裁`, 409);
     }

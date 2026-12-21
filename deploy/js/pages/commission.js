@@ -476,7 +476,7 @@ window.CommPage = (function(){
     if((isPub||isAcc)&&['已接单','进行中','待验收'].indexOf(c.status)>=0&&!pc){
       b.push(`<button class="btn btn-line" onclick="CommPage._requestCancel('${c.id}')">申请取消</button>`);
     }
-    if((isPub||isAcc)&&['待接单','已接单','进行中','待验收'].indexOf(c.status)>=0&&!pa){
+    if((isPub||isAcc)&&['已接单','进行中','待验收'].indexOf(c.status)>=0&&!pa){
       b.push(`<button class="btn btn-line" onclick="CommPage._arbitrate('${c.id}')">申请仲裁</button>`);
     }
     return b.length?b.join(''):'<span class="muted">当前状态暂无待办操作</span>';
