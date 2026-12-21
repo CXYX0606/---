@@ -6,7 +6,7 @@ window.AuthPage = (function(){
     if(S.Auth.current()){ Router.go('/forum'); return Components.loadingState(); }
     const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     return `<div class="navbar"><div class="back"></div><div class="title">校园帮 · 登录</div><div class="right"></div></div>
-    <div class="page">
+    <div class="page" data-form="1">
       <div style="text-align:center;padding:20px 0">
         <div style="font-size:48px">🎓</div>
         <h2 style="margin:8px 0">校园帮 CampusHub</h2>
@@ -56,7 +56,7 @@ window.AuthPage = (function(){
   function register(){
     const online = !!(window.CAMPUSHUB_CONFIG && CAMPUSHUB_CONFIG.backend);
     return `${Components.navbar('注册',{back:true})}
-    <div class="page">
+    <div class="page" data-form="1">
       <div class="card card-pad">
         <div class="field"><label>姓名</label><input id="rg_name" placeholder="真实姓名"></div>
         <div class="field"><label>学号</label><input id="rg_sid" placeholder="8-12 位数字"></div>
@@ -74,7 +74,7 @@ window.AuthPage = (function(){
   /* 找回/修改密码（未登录）：学号 + 手机号核验身份 → 设置新密码 */
   function reset(){
     return `${Components.navbar('找回密码',{back:true})}
-    <div class="page">
+    <div class="page" data-form="1">
       <div style="text-align:center;padding:14px 0 4px">
         <div style="font-size:36px">🔑</div>
         <h2 style="margin:6px 0">找回密码</h2>

@@ -105,7 +105,8 @@ window.CommPage = (function(){
     _campusSyncing=true;
     Campus.ensureSchedule().catch(function(){}).then(function(){
       _campusSyncing=false; _campusSynced=true;
-      if(String(Router.current||'').indexOf('/commission')===0) Router.render();
+      /* 后台刷新：正在填发布/编辑表单时跳过，避免清空未提交输入 */
+      if(String(Router.current||'').indexOf('/commission')===0 && window.Router) Router.refresh();
     });
   }
   async function _setArea(code){
@@ -148,7 +149,7 @@ window.CommPage = (function(){
     const verifyTip = !u.verified ? `<div class="notice-bar" style="margin-bottom:10px">发布前请先完成实名认证 <a onclick="Router.go('/mine/verify')">去认证</a></div>` : '';
     const catOptions=S.Comm.CATS.map(c=>`<option${c===catVal?' selected':''}>${c}</option>`).join('');
     const html = `${Components.navbar('发布委托',{back:true})}
-    <div class="page">
+    <div class="page" data-form="1">
       ${verifyTip}
       ${sourceTip}
       ${_aiDraftCard()}
@@ -369,7 +370,7 @@ window.CommPage = (function(){
       sourcePostId:_incomingSource?_incomingSource.localPostId:'',
       sourcePostCloudId:_incomingSource?_incomingSource.cloudPostId:''});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
-    _imgs=[]; _aiDraft=null; _incomingDraft=null; _incomingSource=null;
+    _imgs=[]; _aiDraft=null; _incomingDraft=null; _incomingSource=null; Router.markSubmitted();
     U.toastSuccess(urgent?'急单发布成功，等待同学一键接单':'发布成功'); Router.go('/commission');
   }
 
@@ -545,8 +546,15 @@ window.CommPage = (function(){
       S.Comm.applyFlow(c.id,data);
       const fresh=Store.find('commissions',c.id);
       if(!fresh) return;
-      /* 状态被对方推进时整页重渲染（顶部状态/时间线一并更新），否则只刷新流程区 */
-      if(fresh.status!==prevStatus||fresh.acceptedBy!==prevAccepted){ Router.render(); return; }
+      /* 状态被对方推进时整页刷新（顶部状态/时间线一并更新），否则只刷新流程区。
+       * 后台刷新走 Router.refresh()：用户正在填写（留言/接单申请）时不会清空输入。 */
+      if(fresh.status!==prevStatus||fresh.acceptedBy!==prevAccepted){
+        if(!(window.Router && Router.refresh && Router.refresh())){
+          const box=document.getElementById('cm_flow');
+          if(box) box.innerHTML=flowSection(fresh,me());
+        }
+        return;
+      }
       const box=document.getElementById('cm_flow');
       if(box) box.innerHTML=flowSection(fresh,me());
     }).catch(function(e){ console.warn('[commission] 流程同步失败', e&&e.message); })
@@ -726,14 +734,14 @@ window.CommPage = (function(){
   }
   function _bid(id){ const q=Number(document.getElementById('b_quote').value),n=document.getElementById('b_note').value.trim();
     const reapply=!!Store.all('bids').find(b=>b.commissionId===id&&b.userId===me().id&&b.status==='未选中');
-    const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess(reapply?'已重新提交接单申请':'已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
+    const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess(reapply?'已重新提交接单申请':'已提交接单申请'); Router.markSubmitted(); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
   /* 「重新申请」入口：定位到上方的接单申请表单 */
   function _focusBid(){ const el=document.getElementById('b_quote'); if(el){ if(el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'center'}); el.focus(); } }
   function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后委托进入「进行中」，双方会收到通知并自动建好聊天会话',()=>{ const r=S.Comm.acceptBid(cid,bid,me()?me().id:null); if(r.ok){ U.toastSuccess('已选定接单人，委托进入进行中'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _urge(cid){ const c=S.Comm.get(cid); if(!c||!c.acceptedBy){ U.toastError('暂无接单人'); return; }
     Store.insert('notifications',{id:U.uid('n'),userId:c.acceptedBy,type:'订单状态',content:'发布人催单：《'+c.title+'》，请尽快完成',refType:'commission',refId:cid,read:false,ts:Date.now()});
     U.toastSuccess('已催单，接单人会收到提醒'); Router.go('/commission/'+cid); }
-  function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
+  function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.markSubmitted(); Router.go('/commission/'+cid); }
   /* 接单者撤回自己尚未被选中的接单申请 */
   function _withdrawBid(bidId){ U.confirm('确认取消这条接单申请？',()=>{
     const b=Store.find('bids',bidId);
@@ -747,7 +755,7 @@ window.CommPage = (function(){
   function _setStar(n){ _star=n; const el=document.getElementById('rv_star'); if(el) el.innerHTML=[1,2,3,4,5].map(i=>`<span class="${i<=n?'on':''}" onclick="CommPage._setStar(${i})">${i<=n?'★':'☆'}</span>`).join(''); }
   function _review(cid){ const v=document.getElementById('rv_content').value.trim(); if(!_star){ U.toast('请选择评分'); return; }
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
-    const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
+    const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.markSubmitted(); Router.go('/commission/'+cid); }
 
   return { list, newComm, detail, afterRender, flowSection,
     _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancelDirect, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge, _edit,

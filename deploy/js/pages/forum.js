@@ -134,14 +134,14 @@ window.ForumPage = (function(){
     const colleges=Store.all('colleges');
     const verifyTip = !u.verified ? `<div class="notice-bar" style="margin-bottom:10px">发布前请先完成实名认证 <a onclick="Router.go('/mine/verify')">去认证</a></div>` : '';
     return `${Components.navbar('发帖',{back:true})}
-    <div class="page">
+    <div class="page" data-form="1">
       ${verifyTip}
       <div class="card card-pad">
         <div class="field"><label>标题</label><input id="p_title" placeholder="一句话说明主题"></div>
         <div class="field"><label>正文</label><textarea id="p_content" rows="6" placeholder="分享你的内容…">${U.esc(prefill)}</textarea></div>
         <div class="field"><label>话题标签（逗号分隔，如 #求助,#高数）</label><input id="p_tags" placeholder="#求助"></div>
         <div class="field"><label>所属学院</label><select id="p_college"><option value="">全校通用</option>${colleges.map(c=>`<option value="${c.id}" ${prefillCol===c.id?'selected':''}>${U.esc(c.name)}</option>`).join('')}</select></div>
-        <div class="field"><label>图片（从相册选择）</label><div id="p_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="ForumPage._addImg()">＋ 添加图片</button></div>
+        <div class="field"><label>图片（从相册选择）</label><div id="p_imgs" class="img-row">${_imgsHtml()}</div><button class="btn btn-line btn-sm" onclick="ForumPage._addImg()">＋ 添加图片</button></div>
         <div class="field"><label class="row between"><span>匿名发布（前台匿名，后台实名留痕）</span><span class="switch"><input type="checkbox" id="p_anon"><span class="sl"></span></span></label></div>
         <div class="field"><label class="row between"><span>标记为学院活动通知</span><span class="switch"><input type="checkbox" id="p_notice"><span class="sl"></span></span></label></div>
         <button class="btn btn-block" onclick="ForumPage._submit()">发布</button>
@@ -149,9 +149,10 @@ window.ForumPage = (function(){
     </div>`;
   }
   let _imgs=[];
+  /* 图片预览按当前 _imgs 直接渲染进首屏 HTML：路由重绘/离开再回来时已选图片不会被清空 */
+  function _imgsHtml(){ return _imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev" alt=""><span class="img-del" onclick="ForumPage._rmImg(${i})">×</span></span>`).join(''); }
   function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
-  function _renderImgs(){ const w=document.getElementById('p_imgs'); if(!w) return;
-    w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev" alt=""><span class="img-del" onclick="ForumPage._rmImg(${i})">×</span></span>`).join(''); }
+  function _renderImgs(){ const w=document.getElementById('p_imgs'); if(!w) return; w.innerHTML=_imgsHtml(); }
   function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }
   function _submit(){
     const u=me(); const title=document.getElementById('p_title').value.trim();
@@ -164,7 +165,7 @@ window.ForumPage = (function(){
     if(err){ U.toastError(err); return; }
     const r=S.Post.create({authorId:u.id,title,content,tags,college,anonymous:anonymous,isNotice,images:_imgs.slice()});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
-    _imgs=[]; U.toastSuccess('发布成功'); Router.go('/forum');
+    _imgs=[]; Router.markSubmitted(); U.toastSuccess('发布成功'); Router.go('/forum');
   }
 
   /* ============ 帖子详情 ============ */
@@ -329,7 +330,7 @@ window.ForumPage = (function(){
     U.toastSuccess('报名成功，已加入活动名单'); Router.go('/forum/'+id);
   }
   function _cmt(postId,parent){ if(needLogin()) return; const box=document.getElementById('c_content'); const v=box?box.value.trim():''; if(!v){ U.toast('请输入评论'); return; }
-    const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:parent}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评论成功'); Router.go('/forum/'+postId); }
+    const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:parent}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评论成功'); Router.markSubmitted(); Router.go('/forum/'+postId); }
   function _reply(cid){ if(needLogin()) return; U.prompt('回复内容',v=>{ if(!v) return; const postId=Router.current.split('/')[2]; const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:cid}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('已回复'); Router.go('/forum/'+postId); }); }
   function _likeCmt(id){ if(needLogin()) return; S.Comment.like(id,me().id); const postId=Router.current.split('/')[2]; Router.go('/forum/'+postId); }
 

@@ -693,7 +693,7 @@ window.Store = (function(){
     if(_cloudTried[key]) return true;
     if(!window.API || !API.isOnline()) return false;
     _cloudTried[key] = true;
-    var done = function(){ _cloudDone[key] = true; if(window.Router) Router.render(); };
+    var done = function(){ _cloudDone[key] = true; if(window.Router) Router.refresh(); };
     if(table==='users'){
       /* 用户走公开资料接口：loadPublicProfiles 会写入本地 users 表 */
       loadPublicProfiles([id]).then(done).catch(done);
@@ -747,7 +747,7 @@ window.Store = (function(){
       if(applyFollowPair(uid, myId, res[1][0])) changed = true;
       if(changed) rebuildPairFollows([myId, uid]);
       _pairDone[key] = true;
-      if(changed && window.Router) Router.render();
+      if(changed && window.Router) Router.refresh();
       return changed;
     }catch(e){
       _pairTried[key] = false;

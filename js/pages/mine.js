@@ -107,7 +107,7 @@ window.MinePage = (function(){
   /* 修改资料 */
   function profile(){ const u=me();
     return `${Components.navbar('修改资料',{back:true})}
-    <div class="page"><div class="card card-pad">
+    <div class="page" data-form="1"><div class="card card-pad">
       <div style="text-align:center;margin-bottom:12px">${Components.avatarUpload(u,80)}</div>
       <div class="field"><label>昵称（公开展示名）</label><input id="pf_nickname" value="${U.esc(u.nickname||u.name)}" placeholder="2-20字符，7天可改一次"></div>
       <div class="field"><label>真实姓名</label><input id="pf_name" value="${U.esc(u.name)}"></div>
@@ -131,7 +131,7 @@ window.MinePage = (function(){
   /* 修改密码 */
   function password(){ const u=me(); if(!u) return AuthPage.login();
     return `${Components.navbar('修改密码',{back:true})}
-    <div class="page"><div class="card card-pad">
+    <div class="page" data-form="1"><div class="card card-pad">
       <div class="field"><label>旧密码</label><input id="pw_old" type="password" placeholder="当前密码" autocomplete="current-password"></div>
       <div class="field"><label>新密码</label><input id="pw_new" type="password" placeholder="至少 6 位" autocomplete="new-password"></div>
       <div class="field"><label>确认新密码</label><input id="pw_new2" type="password" placeholder="再次输入新密码" autocomplete="new-password" onkeydown="if(event.key==='Enter')MinePage._savePassword()"></div>
@@ -167,7 +167,7 @@ window.MinePage = (function(){
     const canSubmit=!verified && (status==='未提交'||status==='已驳回');
     const auditorName = u.realNameAuditor ? (((Store.find('users',u.realNameAuditor)||{}).name)||'管理员') : '';
     return `${Components.navbar('实名认证',{back:true})}
-    <div class="page"><div class="card card-pad">
+    <div class="page" data-form="1"><div class="card card-pad">
       <div class="between"><b>认证状态</b>${U.statusTag(status)}</div>
       <div class="field mt8"><label>姓名</label><input value="${U.esc(u.name)}" disabled></div>
       <div class="field"><label>学号</label><input value="${U.esc(u.sid)}" disabled></div>
@@ -199,7 +199,7 @@ window.MinePage = (function(){
     if(!idCardNo){ U.toastError('请输入证件号'); return; }
     const r=await S.User.submitRealName(u.id,{idCardType,idCardNo});
     if(!r.ok){ U.toastError(r.msg); return; }
-    U.toastSuccess('已提交，等待管理员审核'); Router.go('/mine');
+    U.toastSuccess('已提交，等待管理员审核'); Router.markSubmitted(); Router.go('/mine');
   }
 
   /* 他人主页 */

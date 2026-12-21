@@ -10,7 +10,7 @@ window.SchedulePage = (function(){
     if(!Campus.state.loaded && !_loading && !_error) _load();
     if(Campus.state.loaded) _scheduleTick();
     return `${Components.navbar('我的课表',{back:'/mine'})}
-      <div class="page">
+      <div class="page" data-form="1">
         ${_error?`<div class="notice-bar">${U.esc(_error)} <a onclick="SchedulePage._retry()">重试</a></div>`:''}
         ${Campus.state.loaded?_body():Components.loadingState('正在加载课表…')}
       </div>${Components.tabbar('/mine/schedule')}`;
@@ -87,19 +87,25 @@ window.SchedulePage = (function(){
         <button class="btn btn-block" onclick="SchedulePage._addCourse()">添加课程</button>
       </div>
 
-      <div class="card card-pad">
+      <div class="card card-pad" id="sc_courses">
         <b>我的课程（${courses.length}）</b>
-        ${courses.length?DAYS.map((d,i)=>{
-          const list=courses.filter(c=>Number(c.weekday)===i+1);
-          if(!list.length) return '';
-          return `<div class="sched-day"><div class="sched-day-title">${d}</div>${list.map(c=>`
-            <div class="row between sched-course">
-              <div class="grow"><b>${U.esc(c.name)}</b>
-                <div class="muted">${U.esc(String(c.startTime||'').slice(0,5))}-${U.esc(String(c.endTime||'').slice(0,5))} · ${U.esc(Campus.shortArea(c.locationArea))}${c.locationDetail?' '+U.esc(c.locationDetail):''} · ${c.weeks?('第 '+U.esc(c.weeks)+' 周'):('第 '+c.startWeek+'-'+c.endWeek+' 周')}</div></div>
-              <button class="btn btn-sm btn-line" onclick="SchedulePage._delCourse('${U.esc(c.id)}')">删除</button>
-            </div>`).join('')}</div>`;
-        }).join(''):'<div class="muted mt8">还没有课程，可手动录入或导入 CSV / ICS / PDF。</div>'}
+        ${_coursesHtml(courses)}
       </div>`;
+  }
+
+  /* 课程列表单独成块：轮询到其他设备改课表时只换这一块，不动上面正在录入的表单 */
+  function _coursesHtml(courses){
+    courses = courses||Campus.state.courses||[];
+    return courses.length ? DAYS.map((d,i)=>{
+      const list=courses.filter(c=>Number(c.weekday)===i+1);
+      if(!list.length) return '';
+      return `<div class="sched-day"><div class="sched-day-title">${d}</div>${list.map(c=>`
+        <div class="row between sched-course">
+          <div class="grow"><b>${U.esc(c.name)}</b>
+            <div class="muted">${U.esc(String(c.startTime||'').slice(0,5))}-${U.esc(String(c.endTime||'').slice(0,5))} · ${U.esc(Campus.shortArea(c.locationArea))}${c.locationDetail?' '+U.esc(c.locationDetail):''} · ${c.weeks?('第 '+U.esc(c.weeks)+' 周'):('第 '+c.startWeek+'-'+c.endWeek+' 周')}</div></div>
+          <button class="btn btn-sm btn-line" onclick="SchedulePage._delCourse('${U.esc(c.id)}')">删除</button>
+        </div>`).join('')}</div>`;
+    }).join('') : '<div class="muted mt8">还没有课程，可手动录入或导入 CSV / ICS / PDF。</div>';
   }
 
   function _nowHtml(){
@@ -119,21 +125,24 @@ window.SchedulePage = (function(){
         await Campus.ensureSchedule(true);
         const el=document.getElementById('sched_now');
         if(el) el.innerHTML=_nowHtml();
+        /* 其他设备改了课表：只换「我的课程」区块，不影响正在录入的表单 */
+        const list=document.getElementById('sc_courses');
+        if(list) list.innerHTML='<b>我的课程（'+(Campus.state.courses||[]).length+'）</b>'+_coursesHtml();
       }catch(e){ /* 网络波动时保留上一次状态 */ }
       _scheduleTick();
     }, 30000);
   }
 
-  async function _load(force){
+  async function _load(force, fresh){
     if(_loading) return;
     _loading=true;
     if(!window.API || !API.isOnline()){
-      _loading=false; _error='当前为离线/降级模式，课表需要联网后使用'; Router.render(); return;
+      _loading=false; _error='当前为离线/降级模式，课表需要联网后使用'; Router.render({fresh:!!fresh}); return;
     }
     _error='';
     try{ await Campus.ensureSchedule(!!force); }
     catch(e){ _error=(e&&e.message)||'课表加载失败'; }
-    _loading=false; Router.render();
+    _loading=false; Router.render({fresh:!!fresh});
   }
   function _retry(){ _load(true); }
 
@@ -170,7 +179,9 @@ window.SchedulePage = (function(){
     try{
       await API.campusAddCourse(payload);
       U.toastSuccess('课程已添加');
-      await _load(true);
+      /* 添加成功后清空录入表单：fresh 表示这次重绘不回填刚才提交的内容 */
+      Router.markSubmitted();
+      await _load(true, true);
     }catch(e){ U.toastError((e&&e.message)||'添加失败'); }
   }
 

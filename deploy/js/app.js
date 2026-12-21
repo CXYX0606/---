@@ -119,7 +119,8 @@
       noteNetSuccess();
       if(window.Store && Store.syncFromCloud){
         const st = await Store.syncFromCloud();
-        if(st && st.ok && window.Router) Router.render();
+        /* 后台刷新统一走 Router.refresh()：用户正在填表时跳过重绘，避免清空未提交输入 */
+        if(st && st.ok && window.Router) Router.refresh();
       }
     }catch(e){
       noteNetFailure('manual', e);
@@ -171,7 +172,7 @@
         await API.health();
         noteNetSuccess();
         if(window.Store && Store.syncFromCloud){
-          Store.syncFromCloud().then(function(){ if(window.Router) Router.render(); }).catch(function(){});
+          Store.syncFromCloud().then(function(){ if(window.Router) Router.refresh(); }).catch(function(){});
         }
       }catch(e){
         noteNetFailure('health-retry', e);
@@ -229,7 +230,7 @@
         if(window.Sess && Sess.isLogin() && Sess.user){
           if(window.Store && Store.syncUserData){
             /* 全量同步个人数据（通知/收藏/关注/钱包/我的帖子委托闲置等），完成后重渲染 */
-            Store.syncUserData(Sess.user.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[session]用户数据同步失败', e&&e.message); });
+            Store.syncUserData(Sess.user.id).then(function(){ if(window.Router) Router.refresh(); }).catch(function(e){ console.warn('[session]用户数据同步失败', e&&e.message); });
           } else if(!Store.find('users', Sess.user.id) && window.API){
             /* 降级：无 syncUserData 时仅拉 me */
             try{ const profile = await API.me(); if(profile){ if(window.S) S.Auth._upsert&&S.Auth._upsert(profile); } }catch(e){ /* 忽略 */ }
@@ -242,7 +243,7 @@
           const st = await Store.syncFromCloud();
           if(st && st.ok) noteNetSuccess();
           else if(st && !st.offline) noteNetFailure('sync', null);
-          if(window.Router) Router.render();
+          if(window.Router) Router.refresh();
         }
       }catch(e){ console.warn('[syncFromCloud]', e); noteNetFailure('sync', e); }
       /* 校园区域以服务端配置为准；登录后拉取课表与推荐，保证多设备一致 */
@@ -250,7 +251,7 @@
         if(window.Campus){
           await Campus.refreshAreas();
           if(window.Sess && Sess.isLogin() && Sess.user) await Campus.ensureSchedule(true);
-          if(window.Router) Router.render();
+          if(window.Router) Router.refresh();
         }
       }catch(e){ console.warn('[campus]', e); }
     }
@@ -296,11 +297,11 @@
       if(nowTs - _lastSyncAt >= SYNC_INTERVAL){
         _lastSyncAt = nowTs;
         if(window.Store && Store.syncUserData){
-          Store.syncUserData(u.id).then(function(){ if(window.Router) Router.render(); }).catch(function(e){ console.warn('[poll]数据同步失败', e&&e.message); });
+          Store.syncUserData(u.id).then(function(){ if(window.Router) Router.refresh(); }).catch(function(e){ console.warn('[poll]数据同步失败', e&&e.message); });
         }
         /* 课表 / 推荐同样定期刷新，其他设备修改后本机可自动看到 */
         if(window.Campus && Campus.ensureSchedule){
-          Campus.ensureSchedule(true).then(function(){ if(window.Router) Router.render(); }).catch(function(){});
+          Campus.ensureSchedule(true).then(function(){ if(window.Router) Router.refresh(); }).catch(function(){});
         }
       }
     };
@@ -322,7 +323,7 @@
           if(stats && stats.ok){ noteNetSuccess(); _cloudNextAt = Date.now()+4000; }
           else { if(stats && !stats.offline) noteNetFailure('sync', null); _cloudNextAt = Date.now()+20000; }
           if(stats && (stats.newPosts||stats.newComms||stats.newGoods||stats.newComments) && window.Router){
-            Router.render();
+            Router.refresh();
           }
         }
       }catch(e){ noteNetFailure('sync', e); _cloudNextAt = Date.now()+20000; }

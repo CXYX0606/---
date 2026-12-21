@@ -58,7 +58,7 @@ window.GoodsPage = (function(){
     const prefill=sessionStorage.getItem('ai_prefill_goods')||''; sessionStorage.removeItem('ai_prefill_goods');
     const verifyTip = !u.verified ? `<div class="notice-bar" style="margin-bottom:10px">发布前请先完成实名认证 <a onclick="Router.go('/mine/verify')">去认证</a></div>` : '';
     return `${Components.navbar('发布闲置',{back:true})}
-    <div class="page">
+    <div class="page" data-form="1">
       ${verifyTip}
       <div class="card card-pad">
         <div class="field"><label>标题</label><input id="g_title" placeholder="如：iPad mini6 9成新"></div>
@@ -70,7 +70,7 @@ window.GoodsPage = (function(){
         ${_locFields()}
         <div class="field"><label>联系方式</label><input id="g_contact" placeholder="手机号/微信（选填）"></div>
         <div class="field"><label class="row between"><span>支持小刀</span><span class="switch"><input type="checkbox" id="g_barg"><span class="sl"></span></span></label></div>
-        <div class="field"><label>图片（从相册选择）</label><div id="g_imgs" class="img-row"></div><button class="btn btn-line btn-sm" onclick="GoodsPage._addImg()">＋ 添加图片</button></div>
+        <div class="field"><label>图片（从相册选择）</label><div id="g_imgs" class="img-row">${_imgsHtml()}</div><button class="btn btn-line btn-sm" onclick="GoodsPage._addImg()">＋ 添加图片</button></div>
         <button class="btn btn-block" onclick="GoodsPage._submit()">发布</button>
         <p class="muted mt8">说明：演示模拟交易，不涉及真实支付。</p>
       </div>
@@ -98,8 +98,9 @@ window.GoodsPage = (function(){
   }
   let _imgs=[];
   function _addImg(){ if(_imgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _imgs.push(data); _renderImgs(); }); }
-  function _renderImgs(){ const w=document.getElementById('g_imgs'); if(!w) return;
-    w.innerHTML=_imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev"><span class="img-del" onclick="GoodsPage._rmImg(${i})">×</span></span>`).join(''); }
+  function _renderImgs(){ const w=document.getElementById('g_imgs'); if(!w) return; w.innerHTML=_imgsHtml(); }
+  /* 图片预览按当前 _imgs 直接渲染进首屏 HTML：路由重绘/离开再回来时已选图片不会被清空 */
+  function _imgsHtml(){ return _imgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev" alt=""><span class="img-del" onclick="GoodsPage._rmImg(${i})">×</span></span>`).join(''); }
   function _rmImg(i){ _imgs.splice(i,1); _renderImgs(); }
   function _submit(){
     const u=me(); const title=document.getElementById('g_title').value.trim();
@@ -115,7 +116,7 @@ window.GoodsPage = (function(){
     if(err){ U.toastError(err); return; }
     const r=S.Goods.create({sellerId:u.id,title,desc,category,quality,price,origin,location,locationArea,locationDetail,contact,bargainable,images:_imgs.slice()});
     if(r&&r.ok===false){ U.toastError(r.msg); return; }
-    _imgs=[]; U.toastSuccess('发布成功'); Router.go('/goods');
+    _imgs=[]; Router.markSubmitted(); U.toastSuccess('发布成功'); Router.go('/goods');
   }
 
   function detail(ctx){

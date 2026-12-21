@@ -26,7 +26,7 @@ window.DMPage = (function(){
     const title=(known&&(known.nickname||known.name))||'私信';
     const safePeer=peerId.replace(/[^0-9a-zA-Z-]/g,'');
     return `${Components.navbar(title,{back:true})}
-    <div class="dm-page">
+    <div class="dm-page" data-form="1">
       <div class="dm-hint" id="dm_hint" onclick="Router.go('/user/${safePeer}')">正在加载会话…</div>
       <div class="dm-list" id="dm_list"><div class="loading"><div class="spinner"></div><div class="muted" style="margin-top:8px">加载中…</div></div></div>
       <div class="dm-input">
