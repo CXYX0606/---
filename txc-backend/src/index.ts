@@ -25,6 +25,7 @@ import { bidsRoutes } from "./routes/bids.js";
 import { campusRoutes } from "./routes/campus.js";
 import { commissionRoutes } from "./routes/commissions.js";
 import { dmRoutes } from "./routes/dm.js";
+import { publishManageRoutes } from "./routes/publishManage.js";
 
 // 统一错误处理
 function errorHandler(err: unknown, req: FastifyRequest, reply: FastifyReply): void {
@@ -109,6 +110,7 @@ async function bootstrap(): Promise<FastifyInstance> {
   await campusRoutes(app);
   await commissionRoutes(app);
   await dmRoutes(app);
+  await publishManageRoutes(app);
 
   // 错误处理
   app.setErrorHandler(errorHandler);

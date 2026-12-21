@@ -177,9 +177,17 @@ window.GoodsPage = (function(){
     }
     return s;
   }
+  function _within24(ts){ const t=Number(ts); return isFinite(t) && t>0 && Date.now()-t>=0 && Date.now()-t<=86400000; }
+  function _reserved(g){
+    if(!g) return true;
+    if(g.status!=='在售'||g.buyerId) return true;
+    if(Store.all('goodsWants').some(w=>w.goodsId===g.id&&w.status==='已接受')) return true;
+    return false;
+  }
   function sellerBtns(g){
     let s=`<div class="card card-pad"><b>卖家操作</b><div class="row gap8 mt8">`;
-    if(g.status==='在售'||g.status==='已下架') s+=`<button class="btn btn-sm" onclick="GoodsPage._edit('${g.id}')">编辑价格</button>`;
+    if(!_reserved(g)&&_within24(g.createdAt)) s+=`<button class="btn btn-sm" onclick="GoodsPage._edit('${g.id}')">编辑</button>`;
+    if(!_reserved(g)) s+=`<button class="btn btn-sm btn-line btn-danger" onclick="GoodsPage._del('${g.id}')">删除</button>`;
     if(g.status==='在售') s+=`<button class="btn btn-sm btn-line" onclick="GoodsPage._off('${g.id}')">下架</button>`;
     if(g.status==='已下架') s+=`<button class="btn btn-sm" onclick="GoodsPage._on('${g.id}')">重新上架</button>`;
     if(g.status==='已预订') s+=`<button class="btn btn-sm btn-line" onclick="GoodsPage._cancelReserve('${g.id}')">取消预订</button>`;
@@ -229,9 +237,70 @@ window.GoodsPage = (function(){
   function _report(id){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return; } U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请填写原因'); return; } S.Goods.report(id,me().id,v); U.toastSuccess('已举报'); }); }
   function _off(id){ U.confirm('确认下架？',()=>{ S.Goods.offshelf(id); U.toastSuccess('已下架'); Router.go('/goods/'+id); }); }
   function _on(id){ S.Goods.onshelf(id); U.toastSuccess('已重新上架'); Router.go('/goods/'+id); }
-  function _edit(id){ const g=Store.find('goods',id); if(!g) return;
-    U.modal({ title:'编辑价格', html:`<div class="field"><label>售价（¥）</label><input id="ed_price" type="number" value="${g.price}"></div><div class="field"><label>原价（¥）</label><input id="ed_origin" type="number" value="${g.origin||0}"></div>`,
-      buttons:[{text:'取消',cls:'btn-line'},{text:'保存',handler:()=>{ const p=Number(document.getElementById('ed_price').value); if(!(p>0)){ U.toast('价格需大于0'); return false; } S.Goods.update(id,{price:p, origin:Number(document.getElementById('ed_origin').value)||0}); U.toastSuccess('已保存'); Router.go('/goods/'+id); }}] }); }
+  /* 编辑闲置：标题 / 描述 / 价格 / 图片 / 位置；后端再次校验卖家、在售状态、预订与 24 小时窗口 */
+  let _eImgs=[];
+  function _eImgsHtml(){ return _eImgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev" alt=""><span class="img-del" onclick="GoodsPage._editRmImg(${i})">×</span></span>`).join(''); }
+  function _editRenderImgs(){ const w=document.getElementById('ge_imgs'); if(w) w.innerHTML=_eImgsHtml(); }
+  function _editAddImg(){ if(_eImgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _eImgs.push(data); _editRenderImgs(); }); }
+  function _editRmImg(i){ _eImgs.splice(i,1); _editRenderImgs(); }
+  function _editLocField(g){
+    const group=(g.locationArea&&Campus.groupOf(g.locationArea))||'dorm';
+    return `<div class="field"><label>交易地点</label>
+      <div class="area-selects">
+        <select id="ge_group" onchange="GoodsPage._editLocGroup()">${Campus.groupOptionsHtml(group)}</select>
+        <select id="ge_area">${Campus.areaOptionsHtml(group,g.locationArea||'','请选择')}</select>
+      </div>
+      <input id="ge_detail" placeholder="楼栋/门牌/具体位置（选填）" style="margin-top:6px" value="${U.esc(g.locationDetail||'')}">
+    </div>`;
+  }
+  function _editLocGroup(){
+    const group=document.getElementById('ge_group');
+    const area=document.getElementById('ge_area');
+    if(group&&area) area.innerHTML=Campus.areaOptionsHtml(group.value,'','请选择');
+  }
+  function _edit(id){
+    const g=Store.find('goods',id); if(!g) return;
+    _eImgs=(g.images||[]).slice();
+    const catOptions=S.Goods.CATS.map(x=>`<option${x===g.category?' selected':''}>${x}</option>`).join('');
+    const qOptions=S.Goods.QUALITY.map(x=>`<option${x===g.quality?' selected':''}>${x}</option>`).join('');
+    U.modal({
+      title:'编辑闲置',
+      html:`<div class="field"><label>标题</label><input id="ge_title" value="${U.esc(g.title||'')}"></div>
+        <div class="field"><label>详细描述</label><textarea id="ge_desc" rows="4">${U.esc(g.desc||'')}</textarea></div>
+        <div class="field"><label>分类</label><select id="ge_cat">${catOptions}</select></div>
+        <div class="field"><label>成色</label><select id="ge_quality">${qOptions}</select></div>
+        <div class="field"><label>售价（¥）</label><input id="ge_price" type="number" value="${U.esc(g.price)}"></div>
+        <div class="field"><label>原价（¥，可选）</label><input id="ge_origin" type="number" value="${U.esc(g.origin||0)}"></div>
+        ${_editLocField(g)}
+        <div class="field"><label>联系方式</label><input id="ge_contact" value="${U.esc(g.contact||'')}"></div>
+        <div class="field"><label>图片</label><div id="ge_imgs" class="img-row">${_eImgsHtml()}</div><button class="btn btn-line btn-sm" onclick="GoodsPage._editAddImg()">＋ 添加图片</button></div>`,
+      buttons:[{text:'取消',cls:'btn-line'},{text:'保存',handler:function(){
+        const title=document.getElementById('ge_title').value.trim();
+        const desc=document.getElementById('ge_desc').value.trim();
+        const price=Number(document.getElementById('ge_price').value);
+        const locationArea=document.getElementById('ge_area').value;
+        const err=U.validate([{label:'标题',value:title,rules:['required']},{label:'描述',value:desc,rules:['required']},{label:'售价',value:price,rules:['price']},{label:'交易地点',value:locationArea,rules:['required']}]);
+        if(err){ U.toastError(err); return false; }
+        S.Goods.edit(id,{ title:title, desc:desc, category:document.getElementById('ge_cat').value,
+          quality:document.getElementById('ge_quality').value, price:price,
+          origin:Number(document.getElementById('ge_origin').value)||0,
+          locationArea:locationArea, locationDetail:document.getElementById('ge_detail').value.trim(),
+          contact:document.getElementById('ge_contact').value.trim(), images:_eImgs.slice() }).then(function(r){
+          if(r&&r.ok===false){ U.toastError(r.msg||'保存失败'); return; }
+          const mask=document.getElementById('modal-mask'); if(mask) mask.remove();
+          U.toastSuccess('已保存'); Router.go('/goods/'+id);
+        });
+        return false;
+      }}]
+    });
+  }
+  async function _del(id, back){
+    U.confirm('确认删除该闲置？删除后不可恢复', async function(){
+      const r=await S.Goods.remove(id);
+      if(r&&r.ok===false){ U.toastError(r.msg||'删除失败'); return; }
+      U.toastSuccess('已删除'); Router.go(back||'/goods');
+    });
+  }
   function _acceptWant(wid){ U.confirm('确认接受该预订？其他想要将自动拒绝',()=>{ const r=S.Goods.acceptWant(wid,me()?me().id:null); if(r.ok){ U.toastSuccess('已接受预订'); } else U.toastError(r.msg||'操作失败'); Router.go('/goods/'+Store.find('goodsWants',wid).goodsId); }); }
   function _rejectWant(wid){ const w=Store.find('goodsWants',wid); const r=S.Goods.rejectWant(wid,me()?me().id:null); if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; } U.toastSuccess('已拒绝'); if(w) Router.go('/goods/'+w.goodsId); }
   function _cancelReserve(gid){ U.confirm('确认取消该预订？物品将重新上架',()=>{
@@ -440,6 +509,6 @@ window.GoodsPage = (function(){
       }}] });
   }
 
-  return { list, newGoods, detail, afterRender, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _locGroup, _applyPrice, _clearPrice,
+  return { list, newGoods, detail, afterRender, _new, _addImg, _rmImg, _submit, _want, _pay, _doPay, _collect, _report, _off, _on, _edit, _del, _editAddImg, _editRmImg, _acceptWant, _rejectWant, _cancelReserve, _withdrawWant, _locGroup, _applyPrice, _clearPrice,
     _offer, _offerCounter, _offerAccept, _offerReject, _confirmTrade, _openTrade, _review };
 })();

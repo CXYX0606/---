@@ -876,6 +876,26 @@ window.API = (function () {
     return request({ path: '/api/admin/arbitrations/' + encodeURIComponent(id) + '/decide', method: 'POST', body: { result: result, note: note || '' }, cache: false });
   }
 
+  /* ============ 已发布内容：作者编辑 / 删除（后端校验作者、24 小时与接单/预订状态） ============ */
+  function updatePost(id, patch) {
+    return request({ path: '/api/posts/' + encodeURIComponent(id), method: 'PATCH', body: patch || {}, cache: false });
+  }
+  function deletePost(id) {
+    return request({ path: '/api/posts/' + encodeURIComponent(id), method: 'DELETE', cache: false });
+  }
+  function updateCommission(id, patch) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(id), method: 'PATCH', body: patch || {}, cache: false });
+  }
+  function deleteCommission(id) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(id), method: 'DELETE', cache: false });
+  }
+  function updateGoods(id, patch) {
+    return request({ path: '/api/goods/' + encodeURIComponent(id), method: 'PATCH', body: patch || {}, cache: false });
+  }
+  function deleteGoods(id) {
+    return request({ path: '/api/goods/' + encodeURIComponent(id), method: 'DELETE', cache: false });
+  }
+
   return {
     request: request,
     rest: rest,
@@ -923,6 +943,12 @@ window.API = (function () {
     publicProfiles: publicProfiles,
     me: me,
     cancelGoodsReservation: cancelGoodsReservation,
+    updatePost: updatePost,
+    deletePost: deletePost,
+    updateCommission: updateCommission,
+    deleteCommission: deleteCommission,
+    updateGoods: updateGoods,
+    deleteGoods: deleteGoods,
     withdrawWant: withdrawWant,
     withdrawBid: withdrawBid,
     reapplyBid: reapplyBid,

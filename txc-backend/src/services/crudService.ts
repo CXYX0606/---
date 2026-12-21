@@ -10,6 +10,9 @@ import { ApiError } from "../utils/response.js";
 import { notifyUser } from "./notifyService.js";
 import { releaseExpiredReservations } from "./reservationService.js";
 import { isCampusArea } from "../config/campusAreas.js";
+import { assertPublishContentPatch, hasPublishContentFields } from "./publishManageService.js";
+
+const PUBLISH_TABLES = new Set(["posts", "commissions", "goods"]);
 
 // 允许通过 CRUD 通道访问的表白名单
 export const CRUD_TABLES = new Set([
@@ -399,6 +402,12 @@ export async function crudUpdate(table: string, id: string, patch: Record<string
     if (prevResult.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
     const prev = toCamelCase(prevResult.rows[0] as Record<string, unknown>);
 
+    // 内容字段（标题/正文/价格/图片/区域等）必须与专用编辑接口一样校验作者、状态与 24 小时窗口，
+    // 状态流转（status / acceptedBy / buyerId 等）不受影响，保持既有接单、预订、上下架流程可用。
+    if (PUBLISH_TABLES.has(table) && hasPublishContentFields(table, patch)) {
+      await assertPublishContentPatch(client, table as "posts" | "commissions" | "goods", id, user, patch);
+    }
+
     const columns = Object.keys(dbPatch);
     const values = Object.values(dbPatch);
     const setClause = columns.map((col, i) => `${col} = $${i + 2}`).join(", ");
@@ -419,6 +428,11 @@ export async function crudDelete(table: string, id: string, user: CurrentUser | 
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   assertProfilesWritable(table, "delete");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
+  // 帖子/委托/闲置的删除必须走 /api/{table}/:id 的专用接口：
+  // 那里会校验作者归属、委托是否已接单、闲置是否已被预订，并保证帖子是软删除。
+  if (PUBLISH_TABLES.has(table) && user.role !== "admin") {
+    throw new ApiError("FORBIDDEN", "请使用内容删除接口，仅作者本人可删除", 403);
+  }
 
   await withTx(async (client) => {
     await setRlsClaims(client, user);

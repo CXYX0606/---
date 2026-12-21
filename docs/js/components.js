@@ -259,7 +259,7 @@ window.Components = (function(){
     renderAI(); U.toastSuccess('已清空会话'); }); }
 
   /* ============ 列表卡片渲染 ============ */
-  function postItem(p){ const u=S.User.get(p.authorId); const isAnon=!!p.anonymous;
+  function postItem(p, actions){ const u=S.User.get(p.authorId); const isAnon=!!p.anonymous;
     const name = isAnon?'匿名用户':(u?(u.nickname||u.name):'未知用户');
     const col = p.college?((Store.find('colleges',p.college)||{}).name||''):'';
     const av = isAnon?`<div class="avatar">匿</div>`:avatar(u);
@@ -268,8 +268,9 @@ window.Components = (function(){
       <div class="summary">${U.esc((p.content||'').slice(0,90))}</div>
       ${p.images&&p.images[0]?`<img class="cover" src="${U.safeImg(p.images[0])}" alt="">`:''}
       <div class="row between mt8"><span>${(p.tags||[]).map(t=>`<span class="tag">${U.esc(t)}</span>`).join('')}${p.isNotice?'<span class="tag tag-orange">活动通知</span>':''}</span><span class="muted">赞 ${(p.likes||[]).length} · 评论 ${p.commentCount||0} · 收藏 ${(p.collects||[]).length}</span></div>
+      ${actions?`<div class="row gap8 mt8" onclick="event.stopPropagation()">${actions}</div>`:''}
     </div>`; }
-  function commItem(c){ const u=S.User.get(c.publisherId);
+  function commItem(c, actions){ const u=S.User.get(c.publisherId);
     const emoji={'代取快递':'📦','代买代购':'🍱','学习辅导':'📚','资料分享':'📄','跑腿办事':'🏃','其他':'📝'}[c.category]||'📌';
     const img=(c.images&&c.images[0])||'';
     const urgent=!!c.urgent && c.status==='待接单';
@@ -283,9 +284,10 @@ window.Components = (function(){
         <div class="muted mt8">${U.esc(c.category)} · ${U.esc(u?(u.nickname||u.name):'未知')}</div>
         <div class="muted">${urgent?`<span class="js-cd" data-dl="${c.deadline||0}">${Campus.fmtCountdown(c.deadline)}</span> · `:''}${route}</div>
         <div class="comm-price">${U.money(c.price)}</div>
+        ${actions?`<div class="row gap8 mt8" onclick="event.stopPropagation()">${actions}</div>`:''}
       </div>
     </div>`; }
-  function goodsItem(g){
+  function goodsItem(g, actions){
     const img = (g.images && g.images[0]) || '';
     const loc = g.locationArea
       ? Campus.shortArea(g.locationArea)+(g.locationDetail?'（'+g.locationDetail+'）':'')
@@ -297,6 +299,7 @@ window.Components = (function(){
       <div class="muted">${U.esc(g.quality)} · ${U.esc(g.category)}</div>
       <div class="muted ellipsis">${U.esc(loc)}</div>
       <div class="between mt8"><span class="muted">收藏 ${g.collectCount||0}</span><span>${!g.cloudId?'<span class="tag tag-gray">演示</span> ':''}${U.statusTag(g.status)}</span></div>
+      ${actions?`<div class="row gap8 mt8" onclick="event.stopPropagation()">${actions}</div>`:''}
     </div>`; }
 
   /* ============ 分页（加载更多） ============ */

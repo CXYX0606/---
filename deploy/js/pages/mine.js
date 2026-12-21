@@ -4,6 +4,31 @@ window.MinePage = (function(){
   /* 实名口径统一：verified 优先作为「已认证」唯一判定，real_name_status 仅展示细分状态 */
   const isVerified = (u)=> !!(u && (u.verified || u.realNameStatus==='已通过'));
   const rnStatus = (u)=> isVerified(u) ? '已通过' : ((u && u.realNameStatus) || '未提交');
+  /* 「我的」列表里的作者操作入口；是否可编辑/删除最终由后端校验 */
+  const within24 = (ts)=>{ const t=Number(ts); return isFinite(t) && t>0 && Date.now()-t>=0 && Date.now()-t<=86400000; };
+  function postActions(p, back){
+    const u=me(); if(!u || p.authorId!==u.id) return '';
+    const b=[];
+    if(within24(p.createdAt)) b.push(`<button class="btn btn-sm btn-line" onclick="ForumPage._edit('${p.id}')">编辑</button>`);
+    b.push(`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}','${back||'/mine/discuss'}')">删除</button>`);
+    return b.join('');
+  }
+  function commActions(c){
+    const u=me(); if(!u || c.publisherId!==u.id || c.status!=='待接单') return '';
+    const b=[];
+    if(within24(c.createdAt)) b.push(`<button class="btn btn-sm btn-line" onclick="CommPage._edit('${c.id}')">编辑</button>`);
+    b.push(`<button class="btn btn-sm btn-line" onclick="CommPage._del('${c.id}','/mine/commission/pub')">删除</button>`);
+    return b.join('');
+  }
+  function goodsActions(g){
+    const u=me(); if(!u || g.sellerId!==u.id) return '';
+    if(g.status!=='在售' || g.buyerId) return '';
+    if(Store.all('goodsWants').some(w=>w.goodsId===g.id && w.status==='已接受')) return '';
+    const b=[];
+    if(within24(g.createdAt)) b.push(`<button class="btn btn-sm btn-line" onclick="GoodsPage._edit('${g.id}')">编辑</button>`);
+    b.push(`<button class="btn btn-sm btn-line" onclick="GoodsPage._del('${g.id}','/mine/goods/pub')">删除</button>`);
+    return b.join('');
+  }
 
   function mine(){
     const u=me(); if(!u) return AuthPage.login();
@@ -204,9 +229,9 @@ window.MinePage = (function(){
       <div style="font-size:12px;opacity:.92">${Components.creditBadge(tu.credit)} · 关注 ${tu.follows.length} · 粉丝 ${tu.fans.length} · ${isVerified(tu)?'已认证':'未认证'}</div></div>
       <div class="page-pad">
         ${isMe?`<div class="card card-pad"><button class="btn btn-sm btn-line" onclick="Router.go('/mine/profile')">编辑我的资料</button></div>`:`<div class="card card-pad"><button class="btn btn-sm ${followed?'btn-line':''}" onclick="MinePage._follow('${tu.id}')">${S.User.relationText(rel)}</button> <button class="btn btn-sm btn-line" onclick="Router.go('/dm/${tu.id}')">私信</button></div>`}
-        <div class="card card-pad"><b>发布的帖子（${posts.length}）</b>${posts.length?Components.paged('user_posts_'+tu.id,posts,Components.postItem,4):'<div class="muted">暂无</div>'}</div>
-        <div class="card card-pad"><b>发布的委托（${comms.length}）</b>${comms.length?comms.slice(0,4).map(Components.commItem).join(''):'<div class="muted">暂无</div>'}</div>
-        <div class="card card-pad"><b>发布的闲置（${goods.length}）</b>${goods.length?`<div class="goods-grid-wrap"><div class="goods-grid">${goods.slice(0,4).map(Components.goodsItem).join('')}</div></div>`:'<div class="muted">暂无</div>'}</div>
+        <div class="card card-pad"><b>发布的帖子（${posts.length}）</b>${posts.length?Components.paged('user_posts_'+tu.id,posts,(p)=>Components.postItem(p,isMe?postActions(p,'/user/'+tu.id):''),4):'<div class="muted">暂无</div>'}</div>
+        <div class="card card-pad"><b>发布的委托（${comms.length}）</b>${comms.length?comms.slice(0,4).map(c=>Components.commItem(c,isMe?commActions(c):'')).join(''):'<div class="muted">暂无</div>'}</div>
+        <div class="card card-pad"><b>发布的闲置（${goods.length}）</b>${goods.length?`<div class="goods-grid-wrap"><div class="goods-grid">${goods.slice(0,4).map(g=>Components.goodsItem(g,isMe?goodsActions(g):'')).join('')}</div></div>`:'<div class="muted">暂无</div>'}</div>
         <div class="card card-pad"><b>交易评价</b>${reviews.map(r=>{const ru=S.User.get(r.from)||{name:'用户'};return `<div class="mt8"><b>${U.esc(ru.name)}</b> ${U.stars(r.score)}<div class="muted">${U.esc(r.content)}</div></div>`;}).join('')||'<div class="muted">暂无评价</div>'}</div>
       </div>
     </div>`;
@@ -231,7 +256,7 @@ window.MinePage = (function(){
   function discuss(){ const u=me(); const myc=Store.all('comments').filter(c=>c.authorId===u.id).map(c=>c.postId);
     const ids=new Set([...Store.all('posts').filter(p=>p.authorId===u.id).map(p=>p.id), ...myc]);
     const posts=[...ids].map(id=>Store.find('posts',id)).filter(Boolean).sort((a,b)=>b.createdAt-a.createdAt);
-    return `${Components.navbar('我的讨论',{back:'/mine'})}<div class="page">${posts.length?posts.map(Components.postItem).join(''):Components.empty('💬','还没有讨论')}</div>`; }
+    return `${Components.navbar('我的讨论',{back:'/mine'})}<div class="page">${posts.length?posts.map(p=>Components.postItem(p,postActions(p,'/mine/discuss'))).join(''):Components.empty('💬','还没有讨论')}</div>`; }
   function collect(){ const u=me(); const cs=S.Collect.list(u.id);
     const posts=cs.filter(c=>c.targetType==='post').map(c=>Store.find('posts',c.targetId)).filter(Boolean);
     const comms=cs.filter(c=>c.targetType==='commission').map(c=>Store.find('commissions',c.targetId)).filter(Boolean);
@@ -253,7 +278,7 @@ window.MinePage = (function(){
         <span class="f ${tab==='acc'?'active':''}" onclick="Router.go('/mine/commission/acc')">我接的单</span>
         <span class="f ${tab==='col'?'active':''}" onclick="Router.go('/mine/commission/col')">我收藏的</span>
       </div>
-      ${cur.length?cur.map(Components.commItem).join(''):Components.empty('📋',tab==='pub'?'还没发布过委托':'暂无记录')}
+      ${cur.length?cur.map(c=>Components.commItem(c,tab==='pub'?commActions(c):'')).join(''):Components.empty('📋',tab==='pub'?'还没发布过委托':'暂无记录')}
     </div>`; }
 
   function myGoods(ctx){ const u=me(); const tab=ctx.params.tab||'pub';
@@ -269,7 +294,7 @@ window.MinePage = (function(){
         <span class="f ${tab==='bought'?'active':''}" onclick="Router.go('/mine/goods/bought')">我买到的</span>
         <span class="f ${tab==='col'?'active':''}" onclick="Router.go('/mine/goods/col')">我收藏的</span>
       </div>
-      ${cur.length?`<div class="goods-grid">${cur.map(Components.goodsItem).join('')}</div>`:Components.empty('🛍️','暂无记录')}
+      ${cur.length?`<div class="goods-grid">${cur.map(g=>Components.goodsItem(g,tab==='pub'?goodsActions(g):'')).join('')}</div>`:Components.empty('🛍️','暂无记录')}
     </div>`; }
 
   function wallet(){ const u=me(); const txs=S.Wallet.txs(u.id);

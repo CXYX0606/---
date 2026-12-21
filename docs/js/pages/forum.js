@@ -178,6 +178,7 @@ window.ForumPage = (function(){
     const collected = u? (p.collects||[]).includes(u.id):false;
     const comments = S.Comment.list(p.id);
     const isOwner = u && p.authorId===u.id;
+    const canEdit = isOwner && _within24(p.createdAt);
     const author = p.anonymous?{name:'匿名用户',avatar:U.placeholder('匿',64,64)}:S.User.get(p.authorId);
     const convCommission = u ? _convertedCommission(p,u) : null;
     const navRight = u ? '' : "<a style='color:#fff' onclick=\"Router.go('/login')\">登录</a>";
@@ -198,7 +199,7 @@ window.ForumPage = (function(){
             <button class="btn btn-sm ${liked?'':'btn-line'}" onclick="ForumPage._like('${p.id}')">赞 ${(p.likes||[]).length}</button>
             <button class="btn btn-sm ${collected?'':'btn-line'}" onclick="ForumPage._collect('${p.id}')">收藏 ${(p.collects||[]).length}</button>
           </span>
-          <span>${isOwner?`<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${(u&&!isOwner&&!p.anonymous)?`<button class="btn btn-sm btn-line" onclick="Router.go('/dm/${p.authorId}')">私信</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}${(u&&_hasHelpTag(p))?`<button class="btn btn-sm btn-line" onclick="ForumPage._toCommission('${p.id}')">${convCommission?'已转委托':'转为委托'}</button>`:''}</span>
+          <span>${isOwner?`${canEdit?`<button class="btn btn-sm btn-line" onclick="ForumPage._edit('${p.id}')">编辑</button>`:''}<button class="btn btn-sm btn-line" onclick="ForumPage._del('${p.id}')">删除</button>`:''}${(u&&!isOwner&&!p.anonymous)?`<button class="btn btn-sm btn-line" onclick="Router.go('/dm/${p.authorId}')">私信</button>`:''}${u?`<button class="btn btn-sm btn-line" onclick="ForumPage._report('${p.id}')">举报</button>`:''}${(u&&_hasHelpTag(p))?`<button class="btn btn-sm btn-line" onclick="ForumPage._toCommission('${p.id}')">${convCommission?'已转委托':'转为委托'}</button>`:''}</span>
         </div>
       </div>
       <div class="card card-pad">
@@ -278,7 +279,43 @@ window.ForumPage = (function(){
   function needLogin(){ if(!me()){ U.toast('请先登录'); Router.go('/login'); return true; } return false; }
   function _like(id){ if(needLogin()) return; const r=S.Post.like(id,me().id); if(r&&r.ok===false) U.toastError(r.msg); Router.go('/forum/'+id); }
   function _collect(id){ if(needLogin()) return; const r=S.Post.collect(id,me().id); if(r&&r.ok===false) U.toastError(r.msg); Router.go('/forum/'+id); }
-  function _del(id){ U.confirm('确认删除该帖子？删除后不可恢复',()=>{ S.Post.remove(id); U.toastSuccess('已删除'); Router.go('/forum'); }); }
+  /* 前端只做展示：24 小时窗口最终由后端按 created_at 校验 */
+  function _within24(ts){ const t=Number(ts); return isFinite(t) && t>0 && Date.now()-t>=0 && Date.now()-t<=86400000; }
+  async function _del(id, back){
+    U.confirm('确认删除该帖子？删除后不可恢复', async ()=>{
+      const r=await S.Post.remove(id);
+      if(r&&r.ok===false){ U.toastError(r.msg||'删除失败'); return; }
+      U.toastSuccess('已删除'); Router.go(back||'/forum');
+    });
+  }
+  /* 编辑帖子：标题 / 正文 / 标签 / 图片 */
+  let _eImgs=[];
+  function _eImgsHtml(){ return _eImgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev" alt=""><span class="img-del" onclick="ForumPage._eRmImg(${i})">×</span></span>`).join(''); }
+  function _eRenderImgs(){ const w=document.getElementById('pe_imgs'); if(w) w.innerHTML=_eImgsHtml(); }
+  function _eAddImg(){ if(_eImgs.length>=3){ U.toastError('最多上传 3 张图片'); return; } U.pickImage((data)=>{ _eImgs.push(data); _eRenderImgs(); }); }
+  function _eRmImg(i){ _eImgs.splice(i,1); _eRenderImgs(); }
+  function _edit(id){
+    const p=S.Post.get(id); if(!p) return;
+    _eImgs=(p.images||[]).slice();
+    U.modal({
+      title:'编辑帖子',
+      html:`<div class="field"><label>标题</label><input id="pe_title" value="${U.esc(p.title||'')}"></div>
+        <div class="field"><label>正文</label><textarea id="pe_content" rows="6">${U.esc(p.content||'')}</textarea></div>
+        <div class="field"><label>话题标签（逗号分隔）</label><input id="pe_tags" value="${U.esc((p.tags||[]).join(','))}"></div>
+        <div class="field"><label>图片</label><div id="pe_imgs" class="img-row">${_eImgsHtml()}</div><button class="btn btn-line btn-sm" onclick="ForumPage._eAddImg()">＋ 添加图片</button></div>`,
+      buttons:[{text:'取消',cls:'btn-line'},{text:'保存',handler:()=>{
+        const title=document.getElementById('pe_title').value.trim();
+        const content=document.getElementById('pe_content').value.trim();
+        const tags=document.getElementById('pe_tags').value.split(/[,，\s]+/).map(t=>t.trim()).filter(Boolean);
+        S.Post.edit(id,{title,content,tags,images:_eImgs.slice()}).then(r=>{
+          if(r&&r.ok===false){ U.toastError(r.msg||'保存失败'); return; }
+          const mask=document.getElementById('modal-mask'); if(mask) mask.remove();
+          U.toastSuccess('已保存'); Router.go('/forum/'+id);
+        });
+        return false;
+      }}]
+    });
+  }
   function _report(id){ if(needLogin()) return; U.prompt('请填写举报原因',v=>{ if(!v){ U.toast('请输入原因'); return; } S.Post.report(id,me().id,v); U.toastSuccess('已举报，等待后台处理'); }); }
   /* 活动通知报名：写入报名名单 + 通知发布人 */
   function _join(id){
@@ -296,5 +333,5 @@ window.ForumPage = (function(){
   function _reply(cid){ if(needLogin()) return; U.prompt('回复内容',v=>{ if(!v) return; const postId=Router.current.split('/')[2]; const r=S.Comment.create({postId,authorId:me().id,content:v,parentId:cid}); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('已回复'); Router.go('/forum/'+postId); }); }
   function _likeCmt(id){ if(needLogin()) return; S.Comment.like(id,me().id); const postId=Router.current.split('/')[2]; Router.go('/forum/'+postId); }
 
-  return { list, collegeHome, notices, newPost, detail, _new, _newInCol, _followCol, _addImg, _rmImg, _submit, _like, _collect, _del, _report, _cmt, _reply, _likeCmt, _join, _toCommission };
+  return { list, collegeHome, notices, newPost, detail, _new, _newInCol, _followCol, _addImg, _rmImg, _submit, _like, _collect, _del, _edit, _eAddImg, _eRmImg, _report, _cmt, _reply, _likeCmt, _join, _toCommission };
 })();

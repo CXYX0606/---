@@ -464,6 +464,10 @@ window.CommPage = (function(){
   }
   function _actions(c,isPub,isAcc,pendingSub,pc,pa){
     const b=[];
+    if(isPub&&c.status==='待接单'){
+      if(_within24(c.createdAt)) b.push(`<button class="btn btn-line" onclick="CommPage._edit('${c.id}')">编辑</button>`);
+      b.push(`<button class="btn btn-line btn-danger" onclick="CommPage._del('${c.id}')">删除</button>`);
+    }
     if(isPub&&c.status==='待接单') b.push(`<button class="btn btn-danger" onclick="CommPage._cancelDirect('${c.id}')">撤销委托</button>`);
     if(isAcc&&(c.status==='进行中'||c.status==='已接单')) b.push(`<button class="btn" onclick="CommPage._submitComplete('${c.id}')">提交完成</button>`);
     if(isPub&&c.status==='待验收'&&pendingSub){
@@ -560,6 +564,52 @@ window.CommPage = (function(){
       const r=S.Comm.changeStatus(cid,'已取消',{reason:(v||'').trim()||'委托人撤销',by:me()?me().id:null},me()?me().id:null);
       if(r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
       U.toastSuccess('委托已撤销，状态变为已取消'); Router.go('/commission/'+cid);
+    });
+  }
+  function _within24(ts){ const t=Number(ts); return isFinite(t) && t>0 && Date.now()-t>=0 && Date.now()-t<=86400000; }
+  /* 编辑委托：仅「待接单」且 24 小时内；后端会再次校验作者、状态与时间窗口 */
+  function _edit(cid){
+    const c=S.Comm.get(cid); if(!c) return;
+    const catOptions=S.Comm.CATS.map(x=>`<option${x===c.category?' selected':''}>${x}</option>`).join('');
+    U.modal({
+      title:'编辑委托',
+      html:`<div class="field"><label>标题</label><input id="ep_title" value="${U.esc(c.title||'')}"></div>
+        <div class="field"><label>详细描述</label><textarea id="ep_desc" rows="4">${U.esc(c.desc||'')}</textarea></div>
+        <div class="field"><label>分类</label><select id="ep_cat">${catOptions}</select></div>
+        <div class="field"><label>期望价格（¥）</label><input id="ep_price" type="number" value="${U.esc(c.price)}"></div>
+        ${_locFields('ep_pickup','取件地点','dorm',c.pickupArea,c.pickupDetail)}
+        ${_locFields('ep_drop','送达地点','teach',c.dropoffArea,c.dropoffDetail)}
+        <div class="field"><label>截止时间</label><input id="ep_deadline" type="datetime-local" value="${c.deadline?_localInput(new Date(Number(c.deadline))):''}"></div>
+        <div class="field"><label class="row between"><span>急单（可被一键直接接单）</span><span class="switch"><input type="checkbox" id="ep_urgent" ${c.urgent?'checked':''}><span class="sl"></span></span></label></div>`,
+      buttons:[{text:'取消',cls:'btn-line'},{text:'保存',handler:function(){
+        const title=document.getElementById('ep_title').value.trim();
+        const desc=document.getElementById('ep_desc').value.trim();
+        const category=document.getElementById('ep_cat').value;
+        const price=Number(document.getElementById('ep_price').value);
+        const dl=document.getElementById('ep_deadline').value;
+        const pickupArea=document.getElementById('ep_pickup').value;
+        const dropoffArea=document.getElementById('ep_drop').value;
+        const err=U.validate([{label:'标题',value:title,rules:['required']},{label:'描述',value:desc,rules:['required']},{label:'价格',value:price,rules:['price']},{label:'截止时间',value:dl,rules:['required']},{label:'取件地点',value:pickupArea,rules:['required']},{label:'送达地点',value:dropoffArea,rules:['required']}]);
+        if(err){ U.toastError(err); return false; }
+        const deadline=new Date(dl).getTime();
+        if(deadline<Date.now()){ U.toastError('截止时间需晚于当前时间'); return false; }
+        S.Comm.edit(cid,{ title:title, desc:desc, category:category, price:price, deadline:deadline,
+          urgent:document.getElementById('ep_urgent').checked,
+          pickupArea:pickupArea, pickupDetail:document.getElementById('ep_pickup_detail').value.trim(),
+          dropoffArea:dropoffArea, dropoffDetail:document.getElementById('ep_drop_detail').value.trim() }).then(function(r){
+          if(r&&r.ok===false){ U.toastError(r.msg||'保存失败'); return; }
+          const mask=document.getElementById('modal-mask'); if(mask) mask.remove();
+          U.toastSuccess('已保存'); Router.go('/commission/'+cid);
+        });
+        return false;
+      }}]
+    });
+  }
+  async function _del(cid, back){
+    U.confirm('确认删除该委托？删除后不可恢复，相关接单申请会一并关闭', async function(){
+      const r=await S.Comm.remove(cid);
+      if(r&&r.ok===false){ U.toastError(r.msg||'删除失败'); return; }
+      U.toastSuccess('已删除'); Router.go(back||'/commission');
     });
   }
   let _proofImgs=[];
@@ -708,7 +758,7 @@ window.CommPage = (function(){
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
   return { list, newComm, detail, afterRender, flowSection,
-    _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancelDirect, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge,
+    _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancelDirect, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge, _edit, _del,
     _grab, _refreshReco, _setArea, _locGroup, _setDeadline, _aiDraftRun, _useAiDraft, _discardAiDraft,
     _chat, _submitComplete, _confirmComplete, _rejectComplete, _requestCancel, _respondCancel, _arbitrate,
     _addProof, _rmProof, _previewProof };

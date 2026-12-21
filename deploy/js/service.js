@@ -8,6 +8,22 @@ window.S = (function(){
   };
   const now = ()=>Date.now();
   const genOrderNo = (pfx)=> pfx + Date.now();
+  const DAY_MS = 86400000;
+  /* 仅用于前端展示：是否仍在发布后 24 小时内。真正的窗口校验由后端按 created_at 完成。 */
+  function within24h(ts){
+    const t = Number(ts);
+    if(!isFinite(t) || t<=0) return false;
+    const age = Date.now() - t;
+    return age >= 0 && age <= DAY_MS;
+  }
+  /* 闲置「有效预订」本地判定：已接受预订 / 已有买家 / 待面交单 */
+  function goodsReserved(g){
+    if(!g) return true;
+    if(g.status!=='在售' || g.buyerId) return true;
+    if(T('goodsWants').some(w=>w.goodsId===g.id && w.status==='已接受')) return true;
+    if(T('goodsTrades').some(t=>t.goodsId===g.id && t.status==='待面交')) return true;
+    return false;
+  }
 
   /* 写操作统一校验：登录 / 禁言 / 实名 */
   function canWrite(userId, needVerify){
@@ -487,23 +503,58 @@ window.S = (function(){
       return p;
     },
     update(id, patch){ patch.updatedAt=Date.now(); return Store.update('posts',id,patch); },
-    remove(id, opts){ const p=Store.find('posts',id); if(!p) return false;
+    /* 作者编辑帖子：标题/正文/标签/图片；在线由后端校验作者与 24 小时窗口，离线按本机时间兜底 */
+    async edit(id, patch, actorId){
+      const p=Store.find('posts',id); if(!p) return {ok:false,msg:'帖子不存在或已删除'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(p.authorId!==actor) return {ok:false,msg:'只有作者本人可以编辑该帖子'};
+      const next={
+        title:String(patch&&patch.title!=null?patch.title:p.title||'').trim(),
+        content:String(patch&&patch.content!=null?patch.content:p.content||'').trim(),
+        tags:Array.isArray(patch&&patch.tags)?patch.tags:(p.tags||[]),
+        images:Array.isArray(patch&&patch.images)?patch.images:(p.images||[])
+      };
+      if(!next.title||next.title.length>100) return {ok:false,msg:'标题需为 1–100 字'};
+      if(!next.content||next.content.length>5000) return {ok:false,msg:'正文需为 1–5000 字'};
+      const online=!!(p.cloudId && window.API && API.isOnline());
+      if(online){
+        try{ await API.updatePost(p.cloudId, next); }
+        catch(e){ return {ok:false,msg:(e&&e.message)||'保存失败，请稍后重试',code:e&&e.code,status:e&&e.status}; }
+      } else if(!within24h(p.createdAt)){
+        return {ok:false,msg:'超过 24 小时，不能再编辑'};
+      }
+      Store.update('posts',id,Object.assign({},next,{updatedAt:now()})); Store.save();
+      return {ok:true};
+    },
+    /* 作者随时可删除；云端走软删除接口，避免旧通用 DELETE 的硬删除与越权 */
+    async remove(id, opts){
+      const p=Store.find('posts',id); if(!p) return {ok:false,msg:'帖子不存在或已删除'};
       const authorId=p.authorId; const byAdmin=!!(opts&&opts.byAdmin);
-      /* 云端同步删除：作者走通用 DELETE（RLS 仅允许本人），管理员走后台软删除接口；失败仅告警，本地照常移除 */
+      if(!byAdmin){
+        const actor=(opts&&opts.actor)||Store.getSession();
+        if(!actor) return {ok:false,msg:'请先登录'};
+        if(p.authorId!==actor) return {ok:false,msg:'只有作者本人可以删除该帖子'};
+      }
       if(p.cloudId && window.API && API.isOnline()){
-        if(byAdmin){
-          API.request({ path:'/api/admin/posts/'+encodeURIComponent(p.cloudId), method:'DELETE' })
-            .catch(e=>console.warn('[Post.remove] 管理员云端删帖失败', e&&e.message));
-        } else {
-          API.restDelete('posts', { id:p.cloudId })
-            .catch(e=>console.warn('[Post.remove] 作者云端删帖失败', e&&e.message));
+        try{
+          if(byAdmin){
+            await API.request({ path:'/api/admin/posts/'+encodeURIComponent(p.cloudId), method:'DELETE' })
+              .catch(e=>console.warn('[Post.remove] 管理员云端删帖失败', e&&e.message));
+          } else {
+            await API.deletePost(p.cloudId);
+          }
+        }catch(e){
+          console.warn('[Post.remove] 作者云端删帖失败', e&&e.message);
+          return {ok:false,msg:(e&&e.message)||'删除失败，请稍后重试',code:e&&e.code,status:e&&e.status};
         }
       }
       Store.remove('posts',id); Store.where('comments',c=>c.postId===id).forEach(c=>Store.remove('comments',c.id));
       Store.save(); Store.audit(byAdmin?'管理员删帖':'作者自删帖','',Store.getSession());
       /* 仅管理员删除才扣 POST_DELETED；作者自删、级联清理不扣分（幂等，按帖子id） */
       if(byAdmin && authorId && window.S && S.Credit) S.Credit.apply(authorId, 'POST_DELETED', id, '帖子被管理员删除：'+(p.title||''), 'system');
-      return true; },
+      return {ok:true};
+    },
     like(postId, userId){
       const cw=canWrite(userId,false); if(!cw.ok) return cw;
       const p=Store.find('posts',postId); if(!p) return {ok:false};
@@ -625,6 +676,75 @@ window.S = (function(){
           .catch(e=>toastSyncError('Comm.create', e, '发布', '委托已发布，但仅保存在本机'));
       }
       return {ok:true, comm:c};
+    },
+    /* 委托人编辑委托：仅「待接单」且发布 24 小时内；被接单后后端同样会拒绝 */
+    async edit(id, patch, actorId){
+      const c=Store.find('commissions',id); if(!c) return {ok:false,msg:'委托不存在或已删除'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.publisherId!==actor) return {ok:false,msg:'只有委托人可以编辑该委托'};
+      if(c.status!=='待接单') return {ok:false,msg:'该委托已被接单或已结束，不能再编辑'};
+      const has=function(k){ return !!(patch && Object.prototype.hasOwnProperty.call(patch,k)); };
+      const next={
+        title:String(has('title')?patch.title:c.title||'').trim(),
+        desc:String((has('desc')?patch.desc:(has('description')?patch.description:c.desc))||'').trim(),
+        category:String(has('category')?patch.category:c.category||'').trim(),
+        price:Number(has('price')?patch.price:c.price),
+        deadline:has('deadline')?Number(patch.deadline):Number(c.deadline)||0,
+        urgent:has('urgent')?!!patch.urgent:!!c.urgent,
+        pickupArea:has('pickupArea')?patch.pickupArea:(c.pickupArea||''),
+        pickupDetail:has('pickupDetail')?patch.pickupDetail:(c.pickupDetail||''),
+        dropoffArea:has('dropoffArea')?patch.dropoffArea:(c.dropoffArea||''),
+        dropoffDetail:has('dropoffDetail')?patch.dropoffDetail:(c.dropoffDetail||''),
+        images:Array.isArray(patch&&patch.images)?patch.images:(c.images||[])
+      };
+      if(!next.title||next.title.length>100) return {ok:false,msg:'标题需为 1–100 字'};
+      if(!next.desc||next.desc.length>2000) return {ok:false,msg:'详细描述需为 1–2000 字'};
+      if(!isFinite(next.price)||!(next.price>0)||next.price>10000) return {ok:false,msg:'委托金额需为 0–10000 之间的正数'};
+      if(!isFinite(next.deadline)||next.deadline<=Date.now()) return {ok:false,msg:'截止时间需晚于当前时间'};
+      if(has('pickupArea')&&!next.pickupArea) return {ok:false,msg:'请选择取件区域'};
+      if(has('dropoffArea')&&!next.dropoffArea) return {ok:false,msg:'请选择送达区域'};
+      const shortArea=function(code){ return (window.Campus&&Campus.shortArea)?Campus.shortArea(code):String(code||''); };
+      if(next.pickupArea||next.dropoffArea){
+        next.location='取件：'+shortArea(next.pickupArea)+(next.pickupDetail?'（'+next.pickupDetail+'）':'')
+          +' → 送达：'+shortArea(next.dropoffArea)+(next.dropoffDetail?'（'+next.dropoffDetail+'）':'');
+      } else {
+        next.location=c.location||'';
+      }
+      const online=!!(c.cloudId && window.API && API.isOnline());
+      if(online){
+        try{
+          await API.updateCommission(c.cloudId, {
+            title:next.title, description:next.desc, category:next.category, price:next.price,
+            deadline:new Date(next.deadline).toISOString(), urgent:next.urgent,
+            pickupArea:next.pickupArea, pickupDetail:next.pickupDetail,
+            dropoffArea:next.dropoffArea, dropoffDetail:next.dropoffDetail
+          });
+        }catch(e){ return {ok:false,msg:(e&&e.message)||'保存失败，请稍后重试',code:e&&e.code,status:e&&e.status}; }
+      } else if(!within24h(c.createdAt)){
+        return {ok:false,msg:'超过 24 小时，不能再编辑'};
+      }
+      Store.update('commissions',id,Object.assign({},next,{updatedAt:now()})); Store.save();
+      return {ok:true};
+    },
+    /* 删除委托：仅「待接单」时允许，云端硬删除并级联关闭接单申请；本地同步清理关联记录 */
+    async remove(id, actorId){
+      const c=Store.find('commissions',id); if(!c) return {ok:false,msg:'委托不存在或已删除'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.publisherId!==actor) return {ok:false,msg:'只有委托人可以删除该委托'};
+      if(c.status!=='待接单') return {ok:false,msg:'该委托已被接单，不能删除'};
+      if(c.cloudId && window.API && API.isOnline()){
+        try{ await API.deleteCommission(c.cloudId); }
+        catch(e){ return {ok:false,msg:(e&&e.message)||'删除失败，请稍后重试',code:e&&e.code,status:e&&e.status}; }
+      }
+      Store.remove('commissions',id);
+      ['bids','messages','commSubmissions','commCancelRequests','commArbitrations'].forEach(function(t){
+        Store.where(t,x=>x.commissionId===id).forEach(x=>Store.remove(t,x.id));
+      });
+      Store.where('collections',x=>x.targetType==='commission'&&x.targetId===id).forEach(x=>Store.remove('collections',x.id));
+      Store.save(); Store.audit('删除委托',c.title||'',actor);
+      return {ok:true};
     },
     bid(commId, userId, quote, note){
       const cw=canWrite(userId,true); if(!cw.ok) return cw;
@@ -1078,6 +1198,50 @@ window.S = (function(){
       return {ok:true, goods:g};
     },
     update(id, patch){ const g=Store.find('goods',id); if(!g||g.status==='已售出') return null; patch.updatedAt=Date.now(); return Store.update('goods',id,patch); },
+    /* 卖家编辑闲置：标题/描述/价格/图片/位置；仅「在售」且无有效预订，且发布 24 小时内 */
+    async edit(id, patch, actorId){
+      const g=Store.find('goods',id); if(!g) return {ok:false,msg:'闲置不存在或已删除'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(g.sellerId!==actor) return {ok:false,msg:'只有卖家可以编辑该闲置'};
+      if(goodsReserved(g)) return {ok:false,msg:'该闲置已被预订或售出，不能再编辑'};
+      const has=function(k){ return !!(patch && Object.prototype.hasOwnProperty.call(patch,k)); };
+      const next={
+        title:String(has('title')?patch.title:g.title||'').trim(),
+        desc:String((has('desc')?patch.desc:(has('description')?patch.description:g.desc))||'').trim(),
+        category:String(has('category')?patch.category:g.category||'').trim(),
+        quality:String(has('quality')?patch.quality:g.quality||'').trim(),
+        price:Number(has('price')?patch.price:g.price),
+        origin:Number(has('origin')?patch.origin:(g.origin||0)),
+        locationArea:has('locationArea')?patch.locationArea:(g.locationArea||''),
+        locationDetail:has('locationDetail')?patch.locationDetail:(g.locationDetail||''),
+        contact:has('contact')?patch.contact:(g.contact||''),
+        images:Array.isArray(patch&&patch.images)?patch.images:(g.images||[])
+      };
+      if(!next.title||next.title.length>100) return {ok:false,msg:'标题需为 1–100 字'};
+      if(!next.desc||next.desc.length>2000) return {ok:false,msg:'详细描述需为 1–2000 字'};
+      if(!isFinite(next.price)||!(next.price>0)||next.price>10000) return {ok:false,msg:'价格需为 0–10000 之间的正数'};
+      if(has('locationArea')&&!next.locationArea) return {ok:false,msg:'请选择交易地点'};
+      const shortArea=function(code){ return (window.Campus&&Campus.shortArea)?Campus.shortArea(code):String(code||''); };
+      next.location=next.locationArea
+        ? shortArea(next.locationArea)+(next.locationDetail?'（'+next.locationDetail+'）':'')
+        : (g.location||'');
+      const online=!!(g.cloudId && window.API && API.isOnline());
+      if(online){
+        try{
+          await API.updateGoods(g.cloudId, {
+            title:next.title, description:next.desc, category:next.category, quality:next.quality,
+            price:next.price, origin:next.origin, images:next.images,
+            location:next.location, locationArea:next.locationArea, locationDetail:next.locationDetail,
+            contact:next.contact
+          });
+        }catch(e){ return {ok:false,msg:(e&&e.message)||'保存失败，请稍后重试',code:e&&e.code,status:e&&e.status}; }
+      } else if(!within24h(g.createdAt)){
+        return {ok:false,msg:'超过 24 小时，不能再编辑'};
+      }
+      Store.update('goods',id,Object.assign({},next,{updatedAt:now()})); Store.save();
+      return {ok:true};
+    },
     offshelf(id){ const g=Store.find('goods',id); if(!g) return null; const r=Store.update('goods',id,{status:'已下架',updatedAt:Date.now()});
       if(window.API&&API.isOnline()&&g.cloudId) API.restUpdate('goods',{id:'eq.'+g.cloudId},{status:'已下架',updatedAt:new Date().toISOString()}).catch(e=>console.warn('[offshelf]云端失败',e&&e.message));
       return r; },
@@ -1237,8 +1401,23 @@ window.S = (function(){
         return {ok:true,data};
       }catch(e){ return {ok:false,msg:(e&&e.message)||'评价失败'}; }
     },
-    remove(id){ const g=Store.find('goods',id); if(!g) return false; Store.remove('goods',id);
-      Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id)); Store.save(); return true; },
+    /* 卖家删除闲置：仅「在售」且无有效预订；云端硬删除，关联预订申请由后端级联清理 */
+    async remove(id, actorId){
+      const g=Store.find('goods',id); if(!g) return {ok:false,msg:'闲置不存在或已删除'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(g.sellerId!==actor) return {ok:false,msg:'只有卖家可以删除该闲置'};
+      if(goodsReserved(g)) return {ok:false,msg:'该闲置已被预订或售出，不能删除'};
+      if(g.cloudId && window.API && API.isOnline()){
+        try{ await API.deleteGoods(g.cloudId); }
+        catch(e){ return {ok:false,msg:(e&&e.message)||'删除失败，请稍后重试',code:e&&e.code,status:e&&e.status}; }
+      }
+      Store.remove('goods',id);
+      Store.where('goodsWants',w=>w.goodsId===id).forEach(w=>Store.remove('goodsWants',w.id));
+      Store.where('collections',x=>x.targetType==='goods'&&x.targetId===id).forEach(x=>Store.remove('collections',x.id));
+      Store.save(); Store.audit('删除闲置',g.title||'',actor);
+      return {ok:true};
+    },
     report(goodsId, userId, reason){ const cw=canWrite(userId,false); if(!cw.ok) return cw;
       const rec=Store.insert('reports',{id:U.uid('rp'),reporterId:userId,targetType:'goods',targetId:goodsId,reason,status:'待处理',verifyStatus:'待审核',ts:Date.now()});
       const g=Store.find('goods',goodsId);
