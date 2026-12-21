@@ -466,15 +466,14 @@ window.CommPage = (function(){
     const b=[];
     if(isPub&&c.status==='待接单'){
       if(_within24(c.createdAt)) b.push(`<button class="btn btn-line" onclick="CommPage._edit('${c.id}')">编辑</button>`);
-      b.push(`<button class="btn btn-line btn-danger" onclick="CommPage._del('${c.id}')">删除</button>`);
+      b.push(`<button class="btn btn-danger" onclick="CommPage._cancelDirect('${c.id}')">撤销委托</button>`);
     }
-    if(isPub&&c.status==='待接单') b.push(`<button class="btn btn-danger" onclick="CommPage._cancelDirect('${c.id}')">撤销委托</button>`);
     if(isAcc&&(c.status==='进行中'||c.status==='已接单')) b.push(`<button class="btn" onclick="CommPage._submitComplete('${c.id}')">提交完成</button>`);
     if(isPub&&c.status==='待验收'&&pendingSub){
       b.push(`<button class="btn" onclick="CommPage._confirmComplete('${c.id}')">确认完成</button>`);
       b.push(`<button class="btn btn-line btn-danger" onclick="CommPage._rejectComplete('${c.id}')">驳回重做</button>`);
     }
-    if((isPub||isAcc)&&['待接单','已接单','进行中','待验收'].indexOf(c.status)>=0&&!pc){
+    if((isPub||isAcc)&&['已接单','进行中','待验收'].indexOf(c.status)>=0&&!pc){
       b.push(`<button class="btn btn-line" onclick="CommPage._requestCancel('${c.id}')">申请取消</button>`);
     }
     if((isPub||isAcc)&&['待接单','已接单','进行中','待验收'].indexOf(c.status)>=0&&!pa){
@@ -603,13 +602,6 @@ window.CommPage = (function(){
         });
         return false;
       }}]
-    });
-  }
-  async function _del(cid, back){
-    U.confirm('确认删除该委托？删除后不可恢复，相关接单申请会一并关闭', async function(){
-      const r=await S.Comm.remove(cid);
-      if(r&&r.ok===false){ U.toastError(r.msg||'删除失败'); return; }
-      U.toastSuccess('已删除'); Router.go(back||'/commission');
     });
   }
   let _proofImgs=[];
@@ -758,7 +750,7 @@ window.CommPage = (function(){
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
   return { list, newComm, detail, afterRender, flowSection,
-    _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancelDirect, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge, _edit, _del,
+    _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancelDirect, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge, _edit,
     _grab, _refreshReco, _setArea, _locGroup, _setDeadline, _aiDraftRun, _useAiDraft, _discardAiDraft,
     _chat, _submitComplete, _confirmComplete, _rejectComplete, _requestCancel, _respondCancel, _arbitrate,
     _addProof, _rmProof, _previewProof };

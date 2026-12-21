@@ -727,25 +727,6 @@ window.S = (function(){
       Store.update('commissions',id,Object.assign({},next,{updatedAt:now()})); Store.save();
       return {ok:true};
     },
-    /* 删除委托：仅「待接单」时允许，云端硬删除并级联关闭接单申请；本地同步清理关联记录 */
-    async remove(id, actorId){
-      const c=Store.find('commissions',id); if(!c) return {ok:false,msg:'委托不存在或已删除'};
-      const actor=actorId||Store.getSession();
-      if(!actor) return {ok:false,msg:'请先登录'};
-      if(c.publisherId!==actor) return {ok:false,msg:'只有委托人可以删除该委托'};
-      if(c.status!=='待接单') return {ok:false,msg:'该委托已被接单，不能删除'};
-      if(c.cloudId && window.API && API.isOnline()){
-        try{ await API.deleteCommission(c.cloudId); }
-        catch(e){ return {ok:false,msg:(e&&e.message)||'删除失败，请稍后重试',code:e&&e.code,status:e&&e.status}; }
-      }
-      Store.remove('commissions',id);
-      ['bids','messages','commSubmissions','commCancelRequests','commArbitrations'].forEach(function(t){
-        Store.where(t,x=>x.commissionId===id).forEach(x=>Store.remove(t,x.id));
-      });
-      Store.where('collections',x=>x.targetType==='commission'&&x.targetId===id).forEach(x=>Store.remove('collections',x.id));
-      Store.save(); Store.audit('删除委托',c.title||'',actor);
-      return {ok:true};
-    },
     bid(commId, userId, quote, note){
       const cw=canWrite(userId,true); if(!cw.ok) return cw;
       const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};

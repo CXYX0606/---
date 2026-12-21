@@ -15,10 +15,7 @@ window.MinePage = (function(){
   }
   function commActions(c){
     const u=me(); if(!u || c.publisherId!==u.id || c.status!=='待接单') return '';
-    const b=[];
-    if(within24(c.createdAt)) b.push(`<button class="btn btn-sm btn-line" onclick="CommPage._edit('${c.id}')">编辑</button>`);
-    b.push(`<button class="btn btn-sm btn-line" onclick="CommPage._del('${c.id}','/mine/commission/pub')">删除</button>`);
-    return b.join('');
+    return within24(c.createdAt) ? `<button class="btn btn-sm btn-line" onclick="CommPage._edit('${c.id}')">编辑</button>` : '';
   }
   function goodsActions(g){
     const u=me(); if(!u || g.sellerId!==u.id) return '';

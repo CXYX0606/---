@@ -286,7 +286,13 @@ export async function deleteCommission(id: string, user: CurrentUser): Promise<R
   const info = await withTx(async (client) => {
     const row = await lockCommission(client, id);
     assertOwner(row.publisher_id, user.id, "只有委托人可以删除该委托");
-    if (row.status !== "待接单") throw new ApiError("INVALID_STATE", "该委托已被接单，不能删除", 409);
+    // 委托删除入口仅保留给管理员后台；作者侧待接单走「撤销委托」，已接单走「申请取消」，均留痕。
+    if (user.role !== "admin") {
+      if (row.status === "待接单") {
+        throw new ApiError("INVALID_STATE", "待接单的委托请使用撤销委托", 409);
+      }
+      throw new ApiError("INVALID_STATE", "已接单的委托请使用申请取消", 409);
+    }
 
     const bidders = await client.query<{ user_id: string }>(
       "SELECT DISTINCT user_id FROM bids WHERE commission_id = $1 AND status = '待选'",
