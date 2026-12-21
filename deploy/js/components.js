@@ -324,6 +324,7 @@ window.Components = (function(){
     try{ if(window.Campus) Campus.ensureCountdown(); }catch(e){}
     try{ if(window.GoodsPage && GoodsPage.afterRender) GoodsPage.afterRender(ctx); }catch(e){ console.warn('[goods] 协商面板加载失败', e); }
     try{ if(window.DMPage && DMPage.afterRender) DMPage.afterRender(ctx); }catch(e){ console.warn('[dm] 私信挂载失败', e); }
+    try{ if(window.CommPage && CommPage.afterRender) CommPage.afterRender(ctx); }catch(e){ console.warn('[commission] 流程同步失败', e); }
   }
 
   return { navbar, topRight, searchBar, tabbar, avatar, userName, bell, toggleNotif, openNotif, _readAllNotif, closeNotif, _setNotifFilter,

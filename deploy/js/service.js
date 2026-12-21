@@ -704,7 +704,7 @@ window.S = (function(){
     acceptBid(commId, bidId, actorId){
       const c=Store.find('commissions',commId), b=Store.find('bids',bidId); if(!c||!b) return {ok:false,msg:'数据不存在'};
       const actor=actorId||Store.getSession();
-      if(c.publisherId!==actor) return {ok:false,msg:'只有发布人可以选定接单人'};
+      if(c.publisherId!==actor) return {ok:false,msg:'只有委托人可以选定接单人'};
       if(b.commissionId!==commId) return {ok:false,msg:'接单申请不属于该订单'};
       if(b.status!=='待选') return {ok:false,msg:'该申请已被处理'};
       if(c.status!=='待接单') return {ok:false,msg:'该订单已不可选定接单人'};
@@ -714,13 +714,25 @@ window.S = (function(){
       const wP = User.wallet(c.publisherId);
       if(wP.balance>=amt){ wP.balance-=amt; wP.frozen=(wP.frozen||0)+amt; c.frozen=true; c.frozenAmount=amt; }
       else { c.frozen=false; c.frozenAmount=amt; }
-      c.acceptedBy=b.userId; c.status='已接单'; c.timeline.push({status:'已接单',ts:now()}); c.updatedAt=now();
+      /* 选定即进入「进行中」：双方收到通知，并自动生成聊天会话（在线由服务端建，离线用私信页按对方 id 打开） */
+      c.acceptedBy=b.userId; c.status='进行中'; c.timeline.push({status:'进行中',ts:now()}); c.updatedAt=now();
       Store.update('bids',bidId,{status:'选中'});
       Store.where('bids',x=>x.commissionId===commId && x.id!==bidId).forEach(o=>Store.update('bids',o.id,{status:'未选中'}));
-      Store.save(); notify(b.userId,'接单',User.get(c.publisherId)?.name+' 选定了你接单《'+c.title+'》','commission',commId);
+      Store.save();
+      notify(b.userId,'接单','你已被选定接单《'+c.title+'》，请在委托详情与委托人确认需求，完成后提交交付凭证','commission',commId);
+      notify(c.publisherId,'订单状态','《'+c.title+'》已进入进行中，已为你们建好聊天会话，可随时沟通细节','commission',commId);
       if(window.API&&API.isOnline()&&c.cloudId){
-        API.restUpdate('commissions',{id:'eq.'+c.cloudId},{status:'已接单',acceptedBy:b.userId,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[acceptBid]委托云端失败',e&&e.message));
-        if(b.cloudId) API.restUpdate('bids',{id:'eq.'+b.cloudId},{status:'选中'}).catch(e=>console.warn('[acceptBid]申请云端失败',e&&e.message));
+        if(b.cloudId){
+          API.commissionSelectBidder(c.cloudId, b.cloudId)
+            .then(r=>{
+              if(r&&r.commission&&r.commission.status) Store.update('commissions',c.id,{status:r.commission.status,acceptedBy:r.acceptedBy||b.userId,updatedAt:now()});
+              if(r&&r.conversationId) Store.update('commissions',c.id,{dmConversationId:r.conversationId});
+              Store.save();
+            })
+            .catch(e=>toastSyncError('Comm.acceptBid', e, '选定接单人', '已在本机选定，但云端尚未同步'));
+        } else {
+          API.restUpdate('commissions',{id:'eq.'+c.cloudId},{status:'进行中',acceptedBy:b.userId,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[acceptBid]委托云端失败',e&&e.message));
+        }
       }
       return {ok:true};
     },
@@ -730,11 +742,14 @@ window.S = (function(){
       const isPub = actor && c.publisherId===actor;
       const isAcc = actor && c.acceptedBy===actor;
       if(!isPub && !isAcc) return {ok:false,msg:'无权操作该订单'};
-      const FLOW = { '待接单':['已取消'], '已接单':['进行中','已取消'], '进行中':['待验收','已取消'], '待验收':['已完成','已取消'] };
+      /* 状态机：选定接单人后自动「进行中」；「待验收」只能由接单人提交完成进入；
+       * 「已完成」只能由委托人核验通过；取消需双方同意（取消申请）或未接单时直接撤销 */
+      const FLOW = { '待接单':['已取消'], '已接单':['进行中','已取消'], '进行中':['已取消'], '待验收':['已完成','进行中','已取消'] };
       const ALLOW = FLOW[c.status] || [];
-      if(!ALLOW.includes(status)) return {ok:false,msg:'当前状态不能变更为「'+status+'」'};
-      if(status==='已完成' && !isPub) return {ok:false,msg:'只有发布人可以确认完成'};
-      if(status==='已取消' && !isPub && !isAcc) return {ok:false,msg:'无权取消'};
+      if(!ALLOW.includes(status)) return {ok:false,msg:'当前状态不能变更为「'+this.statusLabel(status)+'」'};
+      if(status==='已完成' && !isPub) return {ok:false,msg:'只有委托人可以确认完成'};
+      if(status==='已取消' && !isPub) return {ok:false,msg:'取消需要双方同意，请发起取消申请'};
+      if(status==='进行中' && c.status==='待验收' && !isPub) return {ok:false,msg:'只有委托人可以驳回交付'};
       const prevStatus=c.status;
       c.status=status; c.timeline.push({status,ts:now()}); c.updatedAt=now();
       if(status==='已完成'){
@@ -755,10 +770,183 @@ window.S = (function(){
         }
       }
       Store.save();
-      notify(c.publisherId,'订单状态','委托《'+c.title+'》状态变为 '+status,'commission',commId);
-      if(c.acceptedBy) notify(c.acceptedBy,'订单状态','委托《'+c.title+'》状态变为 '+status,'commission',commId);
+      notify(c.publisherId,'订单状态','委托《'+c.title+'》状态变为 '+this.statusLabel(status),'commission',commId);
+      if(c.acceptedBy) notify(c.acceptedBy,'订单状态','委托《'+c.title+'》状态变为 '+this.statusLabel(status),'commission',commId);
       if(window.API&&API.isOnline()&&c.cloudId) API.restUpdate('commissions',{id:'eq.'+c.cloudId},{status,updatedAt:new Date().toISOString()}).catch(e=>console.warn('[changeStatus]云端失败',e&&e.message));
       return {ok:true};
+    },
+    /* ============ 委托新流程：交付凭证 / 核验 / 取消申请 / 仲裁 ============
+     * 「待验收」与「待核验」是同一状态：数据仍用「待验收」，对外统一显示「待核验」。
+     * 本地即时生效（离线可用），在线时再调后端专用接口落库，云端返回后覆盖本机状态。 */
+    STATUS_LABEL:{ '待验收':'待核验' },
+    statusLabel(s){ return this.STATUS_LABEL[s]||s; },
+    submissions(commId){ return T('commSubmissions').filter(x=>x.commissionId===commId).sort((a,b)=>(b.ts||0)-(a.ts||0)); },
+    cancelRequests(commId){ return T('commCancelRequests').filter(x=>x.commissionId===commId).sort((a,b)=>(b.ts||0)-(a.ts||0)); },
+    arbitrations(commId){ return T('commArbitrations').filter(x=>x.commissionId===commId).sort((a,b)=>(b.ts||0)-(a.ts||0)); },
+    pendingCancel(commId){ return this.cancelRequests(commId).find(x=>x.status==='待处理')||null; },
+    pendingArbitration(commId){ return this.arbitrations(commId).find(x=>x.status==='待处理')||null; },
+    conversationId(commId){ const c=Store.find('commissions',commId); return (c&&c.dmConversationId)||''; },
+    /* 进入与对方（委托人 ↔ 接单人）的私信会话：复用现有私信能力，不另建聊天 */
+    openChat(commId, actorId){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      const peerId=c.publisherId===actor?c.acceptedBy:c.publisherId;
+      if(!peerId) return {ok:false,msg:'尚无对方账号，暂不能聊天'};
+      if(!(window.API&&API.isOnline())) return {ok:false,msg:'聊天需要联网，当前为离线模式'};
+      Router.go('/dm/'+peerId);
+      return {ok:true};
+    },
+    submitComplete(commId, actorId, proofText, images){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.acceptedBy!==actor) return {ok:false,msg:'只有接单人可以提交完成'};
+      if(c.status!=='进行中'&&c.status!=='已接单') return {ok:false,msg:'当前状态（'+this.statusLabel(c.status)+'）不能提交完成'};
+      if(this.submissions(commId).some(s=>s.status==='待核验')) return {ok:false,msg:'已提交过交付凭证，请等待委托人核验'};
+      const text=String(proofText||'').trim();
+      if(!text) return {ok:false,msg:'请填写交付说明'};
+      const imgs=(images||[]).filter(Boolean).slice(0,3);
+      const sub={id:U.uid('sub'),commissionId:commId,submitterId:actor,proofText:text,proofImages:imgs,status:'待核验',rejectReason:'',ts:now()};
+      Store.insert('commSubmissions',sub);
+      c.status='待验收'; c.timeline.push({status:'待验收',ts:now()}); c.updatedAt=now(); Store.save();
+      notify(c.publisherId,'订单状态','接单人已提交《'+c.title+'》的交付凭证，请查看后确认完成或驳回','commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId){
+        API.commissionSubmitCompletion(c.cloudId,text,imgs)
+          .then(r=>{
+            if(r&&r.commission&&r.commission.status) Store.update('commissions',c.id,{status:r.commission.status,updatedAt:now()});
+            if(r&&r.submission&&r.submission.id) Store.update('commSubmissions',sub.id,{cloudId:r.submission.id});
+            Store.save();
+          })
+          .catch(e=>toastSyncError('Comm.submitComplete', e, '提交完成', '已在本机提交，但云端尚未同步'));
+      }
+      return {ok:true,sub};
+    },
+    reviewComplete(commId, actorId, action, reason){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.publisherId!==actor) return {ok:false,msg:'只有委托人可以核验交付凭证'};
+      if(c.status!=='待验收') return {ok:false,msg:'当前状态（'+this.statusLabel(c.status)+'）没有待核验的交付'};
+      const sub=this.submissions(commId).find(s=>s.status==='待核验');
+      if(!sub) return {ok:false,msg:'没有待核验的交付凭证'};
+      const isConfirm=action==='confirm';
+      const rs=String(reason||'').trim();
+      if(!isConfirm&&!rs) return {ok:false,msg:'请填写不合格原因'};
+      Store.update('commSubmissions',sub.id,{status:isConfirm?'已通过':'已驳回',rejectReason:isConfirm?'':rs,reviewedBy:actor,reviewedAt:now()});
+      if(isConfirm){
+        c.status='已完成'; c.timeline.push({status:'已完成',ts:now()}); c.updatedAt=now();
+        this._settle(c);
+        if(c.acceptedBy && window.S && S.Credit) S.Credit.apply(c.acceptedBy, 'ORDER_DONE', c.cloudId||c.id, '委托订单按时完成：'+c.title, 'system');
+        Store.save();
+        notify(c.acceptedBy,'订单状态','委托人已确认《'+c.title+'》完成，请线下收取报酬','commission',commId);
+        notify(c.publisherId,'订单状态','《'+c.title+'》已完成，平台不代管资金，请线下自行转账并可为对方评价','commission',commId);
+      } else {
+        c.status='进行中'; c.timeline.push({status:'进行中',ts:now()}); c.updatedAt=now(); Store.save();
+        notify(c.acceptedBy,'订单状态','《'+c.title+'》的交付被驳回：'+rs+'。请按要求重做后再次提交','commission',commId);
+      }
+      if(window.API&&API.isOnline()&&c.cloudId){
+        API.commissionReviewCompletion(c.cloudId, isConfirm?'confirm':'reject', rs)
+          .then(r=>{
+            if(r&&r.commission&&r.commission.status) Store.update('commissions',c.id,{status:r.commission.status,updatedAt:now()});
+            Store.save();
+          })
+          .catch(e=>toastSyncError('Comm.reviewComplete', e, isConfirm?'确认完成':'驳回交付', '已在本机处理，但云端尚未同步'));
+      }
+      return {ok:true};
+    },
+    requestCancel(commId, actorId, reason){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.publisherId!==actor && c.acceptedBy!==actor) return {ok:false,msg:'只有委托双方可以申请取消'};
+      if(['已完成','已取消','已过期'].indexOf(c.status)>=0) return {ok:false,msg:'当前状态（'+this.statusLabel(c.status)+'）不可申请取消'};
+      if(this.pendingCancel(commId)) return {ok:false,msg:'已有待处理的取消申请，请等待对方回应'};
+      const req={id:U.uid('can'),commissionId:commId,requesterId:actor,reason:String(reason||'').trim(),status:'待处理',ts:now()};
+      Store.insert('commCancelRequests',req);
+      const peer=c.publisherId===actor?c.acceptedBy:c.publisherId;
+      if(peer) notify(peer,'订单状态',(User.get(actor)?.name||'对方')+' 申请取消《'+c.title+'》'+(req.reason?'：'+req.reason:'')+'，请处理','commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId){
+        API.commissionCancelRequest(c.cloudId, req.reason)
+          .then(r=>{ if(r&&r.request&&r.request.id) Store.update('commCancelRequests',req.id,{cloudId:r.request.id}); Store.save(); })
+          .catch(e=>toastSyncError('Comm.requestCancel', e, '申请取消', '已在本机发起，但云端尚未同步'));
+      }
+      return {ok:true,request:req};
+    },
+    respondCancel(commId, reqId, actorId, agree, note){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const r=Store.find('commCancelRequests',reqId); if(!r) return {ok:false,msg:'取消申请不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.publisherId!==actor && c.acceptedBy!==actor) return {ok:false,msg:'只有委托双方可以处理取消申请'};
+      if(r.requesterId===actor) return {ok:false,msg:'不能处理自己发起的取消申请'};
+      if(r.status!=='待处理') return {ok:false,msg:'该取消申请已处理'};
+      Store.update('commCancelRequests',r.id,{status:agree?'已同意':'已拒绝',responderId:actor,respondNote:String(note||'').trim(),respondedAt:now()});
+      if(agree){
+        c.status='已取消'; c.timeline.push({status:'已取消',ts:now()}); c.updatedAt=now(); this._refund(c); Store.save();
+        notify(r.requesterId,'订单状态','对方已同意取消《'+c.title+'》，订单已关闭','commission',commId);
+      } else {
+        notify(r.requesterId,'订单状态','对方拒绝了取消《'+c.title+'》的申请'+(note?'：'+note:'')+'，可继续沟通或申请后台仲裁','commission',commId);
+      }
+      if(window.API&&API.isOnline()&&c.cloudId&&r.cloudId){
+        API.commissionCancelRespond(c.cloudId, r.cloudId, agree, note)
+          .then(res=>{
+            if(res&&res.commission&&res.commission.status) Store.update('commissions',c.id,{status:res.commission.status,updatedAt:now()});
+            Store.save();
+          })
+          .catch(e=>toastSyncError('Comm.respondCancel', e, '处理取消申请', '已在本机处理，但云端尚未同步'));
+      }
+      return {ok:true};
+    },
+    requestArbitration(commId, actorId, reason){
+      const c=Store.find('commissions',commId); if(!c) return {ok:false,msg:'订单不存在'};
+      const actor=actorId||Store.getSession();
+      if(!actor) return {ok:false,msg:'请先登录'};
+      if(c.publisherId!==actor && c.acceptedBy!==actor) return {ok:false,msg:'只有委托双方可以申请仲裁'};
+      if(['已完成','已取消','已过期'].indexOf(c.status)>=0) return {ok:false,msg:'当前状态（'+this.statusLabel(c.status)+'）不可申请仲裁'};
+      const rs=String(reason||'').trim();
+      if(!rs) return {ok:false,msg:'请填写仲裁说明'};
+      if(this.pendingArbitration(commId)) return {ok:false,msg:'该委托已在仲裁中，请等待管理员判定'};
+      const rec={id:U.uid('arb'),commissionId:commId,applicantId:actor,reason:rs,status:'待处理',result:'',decisionNote:'',ts:now()};
+      Store.insert('commArbitrations',rec);
+      const peer=c.publisherId===actor?c.acceptedBy:c.publisherId;
+      if(peer) notify(peer,'订单状态',(User.get(actor)?.name||'对方')+' 已申请后台仲裁《'+c.title+'》，管理员会查看聊天与凭证记录后判定','commission',commId);
+      if(window.API&&API.isOnline()&&c.cloudId){
+        API.commissionArbitration(c.cloudId, rs)
+          .then(r=>{ if(r&&r.arbitration&&r.arbitration.id) Store.update('commArbitrations',rec.id,{cloudId:r.arbitration.id}); Store.save(); })
+          .catch(e=>toastSyncError('Comm.requestArbitration', e, '申请仲裁', '已在本机提交，但云端尚未同步'));
+      }
+      return {ok:true,arbitration:rec};
+    },
+    /* 云端流程快照 → 本机缓存（详情页首屏先本地渲染，再异步用服务端结果校正） */
+    applyFlow(commId, data){
+      if(!data) return;
+      const c=Store.find('commissions',commId);
+      const localId=c?c.id:commId;
+      if(data.commission && c){
+        const patch={status:data.commission.status||c.status, acceptedBy:data.commission.acceptedBy||null, updatedAt:now()};
+        if(data.conversationId) patch.dmConversationId=data.conversationId;
+        Store.update('commissions',c.id,patch);
+      }
+      const upsert=(table, rows, mapper, same)=>{
+        const keep=[];
+        (rows||[]).forEach(row=>{
+          let rec=T(table).find(x=>x.cloudId===row.id);
+          if(!rec) rec=T(table).find(x=>!x.cloudId && same(x,row));
+          const patch=mapper(row);
+          if(rec){ Store.update(table,rec.id,Object.assign({cloudId:row.id},patch)); keep.push(rec.id); }
+          else { const ins=Object.assign({id:'cloud_'+row.id,cloudId:row.id},patch); Store.insert(table,ins); keep.push(ins.id); }
+        });
+        T(table).filter(x=>x.commissionId===localId && x.cloudId && keep.indexOf(x.id)<0).forEach(x=>Store.remove(table,x.id));
+      };
+      const tsOf=v=>{ if(!v) return now(); const t=typeof v==='number'?v:Date.parse(v); return isFinite(t)?t:now(); };
+      upsert('commSubmissions', data.submissions, s=>({commissionId:localId,submitterId:s.submitterId,proofText:s.proofText||'',proofImages:s.proofImages||[],status:s.status,rejectReason:s.rejectReason||'',ts:tsOf(s.createdAt)}),
+        (x,s)=>x.submitterId===s.submitterId && x.proofText===(s.proofText||''));
+      upsert('commCancelRequests', data.cancelRequests, r=>({commissionId:localId,requesterId:r.requesterId,reason:r.reason||'',status:r.status,respondNote:r.respondNote||'',ts:tsOf(r.createdAt)}),
+        (x,r)=>x.requesterId===r.requesterId && x.reason===(r.reason||''));
+      upsert('commArbitrations', data.arbitrations, r=>({commissionId:localId,applicantId:r.applicantId,reason:r.reason||'',status:r.status,result:r.result||'',decisionNote:r.decisionNote||'',ts:tsOf(r.createdAt)}),
+        (x,r)=>x.applicantId===r.applicantId && x.reason===(r.reason||''));
+      Store.save();
     },
     _settle(c){
       if(c.settled) return;
@@ -827,6 +1015,15 @@ window.S = (function(){
     },
     checkExpire(){ const t=Date.now(); let changed=false;
       T('commissions').forEach(c=>{ if((c.status==='待接单')&&c.deadline<t){ c.status='已过期'; c.timeline.push({status:'已过期',ts:t}); changed=true; } });
+      /* 超时提醒：已到约定截止时间仍未处理（进行中 / 待核验），每 12 小时提醒双方一次 */
+      T('commissions').forEach(c=>{
+        if(c.status!=='进行中' && c.status!=='待验收') return;
+        if(!c.deadline || c.deadline>t) return;
+        if(c.remindAt && t-c.remindAt < 12*3600000) return;
+        c.remindAt=t; changed=true;
+        notify(c.publisherId,'订单状态','提醒：委托《'+c.title+'》已到约定截止时间仍未处理，请尽快核验，或申请后台仲裁','commission',c.id);
+        if(c.acceptedBy) notify(c.acceptedBy,'订单状态','提醒：委托《'+c.title+'》已到约定截止时间仍未完成核验，请尽快处理，或申请后台仲裁','commission',c.id);
+      });
       if(changed) Store.save();
       /* 连续 30 天无违规自动恢复：每月最多触发一次（幂等键按年月） */
       try{

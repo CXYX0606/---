@@ -120,14 +120,17 @@ window.U = (function(){
   }
 
   /* 状态颜色标签：7 种状态各不同色 */
+  /* 状态徽章：委托「待验收」对外统一显示为「待核验」（数据仍沿用枚举值，不改线上枚举） */
+  function statusLabel(s){ return s==='待验收' ? '待核验' : s; }
   function statusTag(s){
-    const map={ '待接单':'s-wait','待选':'s-wait','已接单':'s-take','进行中':'s-doing','待验收':'s-check',
+    const map={ '待接单':'s-wait','待选':'s-wait','已接单':'s-take','进行中':'s-doing','待验收':'s-check','待核验':'s-check',
       '已完成':'s-done','已取消':'s-cancel','已过期':'s-expire',
       '在售':'s-onsale','已预订':'s-booked','已售出':'s-sold','已下架':'s-off',
       '待处理':'s-wait','已接受':'s-done','已拒绝':'s-cancel','已处理':'s-done',
       '待回应':'s-wait','已反报价':'s-check','待面交':'s-doing','好评':'s-done','中评':'s-check','差评':'s-cancel',
-      '已认证':'s-done','未认证':'s-cancel','待验收中':'s-check' };
-    return `<span class="status ${map[s]||'s-cancel'}">${esc(s)}</span>`; }
+      '已认证':'s-done','未认证':'s-cancel','待验收中':'s-check',
+      '待核验中':'s-check','已通过':'s-done','已驳回':'s-cancel','已同意':'s-done','已判定':'s-done','选中':'s-done','未选中':'s-cancel' };
+    return `<span class="status ${map[s]||'s-cancel'}">${esc(statusLabel(s))}</span>`; }
   function stars(n){ n=Math.round(n||0); return '<span class="stars">'+'★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(0,5-n)+'</span>'; }
 
   /* 证件号脱敏：保留首位与末位，中间全部星号（如 3***********2） */
@@ -261,6 +264,6 @@ window.U = (function(){
   return { uid, esc, hl, fmtTime, fmtDate, fromNow, fmtDeadline, maskPhone, maskSid, debounce, clone, money, hash,
     safeJson, estimateSize, fileToBase64,
     toast, toastSuccess, toastError, loading, removeLoading, modal, confirm, alert, prompt,
-    V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, safeImg, statusTag, stars,
+    V, validate, el, on, pullRefresh, paginate, pageCount, sortBy, placeholder, safeImg, statusTag, statusLabel, stars,
     maskIdCard, creditLevel, compressAvatar, initInputCompat, initDragScroll, isComposing, pickImage };
 })();

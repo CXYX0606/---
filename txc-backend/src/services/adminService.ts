@@ -765,3 +765,158 @@ export async function rejectRealName(userId: string, reason: string, operatorId:
   );
   await notifyUser(userId, "系统", `实名认证被驳回：${reason.trim()}`, "user", userId);
 }
+
+/* ===================== 委托争议仲裁 ===================== */
+
+// 仲裁列表：默认按待处理优先、时间倒序
+export async function getArbitrations(
+  page = 1,
+  pageSize = 20,
+  status?: string,
+  kw?: string,
+): Promise<ListResult> {
+  const params: unknown[] = [];
+  const where: string[] = [];
+  if (status === "待处理" || status === "已判定") {
+    params.push(status);
+    where.push(`a.status = $${params.length}`);
+  }
+  const like = kwLike(kw);
+  if (like) {
+    params.push(like);
+    where.push(`(c.title ILIKE $${params.length} OR c.order_no ILIKE $${params.length}
+      OR pp.name ILIKE $${params.length} OR pa.name ILIKE $${params.length}
+      OR a.reason ILIKE $${params.length})`);
+  }
+  const whereClause = where.length ? "WHERE " + where.join(" AND ") : "";
+  const from = `FROM commission_arbitrations a
+    JOIN commissions c ON c.id = a.commission_id
+    LEFT JOIN profiles pp ON pp.id = c.publisher_id
+    LEFT JOIN profiles pa ON pa.id = c.accepted_by
+    LEFT JOIN profiles ap ON ap.id = a.applicant_id`;
+  const data = await query(
+    `SELECT a.id, a.commission_id, a.applicant_id, a.reason, a.status, a.result, a.decision_note,
+            a.admin_id, a.decided_at, a.created_at,
+            c.title, c.order_no, c.status as commission_status, c.price,
+            pp.name as publisher_name, pp.id as publisher_id,
+            pa.name as accepted_name, pa.id as accepted_id,
+            ap.name as applicant_name
+     ${from} ${whereClause}
+     ORDER BY (a.status = '待处理') DESC, a.created_at DESC
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, pageSize, offsetOf(page, pageSize)],
+  );
+  const total = await query(`SELECT count(*)::int as total ${from} ${whereClause}`, params);
+  return { data: data.rows as Row[], total: total.rows[0].total };
+}
+
+// 仲裁详情：争议订单信息 + 交付凭证 + 取消申请 + 双方聊天记录
+export async function getArbitrationDetail(arbitrationId: string): Promise<Record<string, unknown>> {
+  const result = await query(
+    `SELECT a.*, c.title, c.order_no, c.description, c.category, c.price, c.status as commission_status,
+            c.deadline, c.publisher_id, c.accepted_by, c.dm_conversation_id,
+            pp.name as publisher_name, pp.sid as publisher_sid,
+            pa.name as accepted_name, pa.sid as accepted_sid,
+            ap.name as applicant_name
+     FROM commission_arbitrations a
+     JOIN commissions c ON c.id = a.commission_id
+     LEFT JOIN profiles pp ON pp.id = c.publisher_id
+     LEFT JOIN profiles pa ON pa.id = c.accepted_by
+     LEFT JOIN profiles ap ON ap.id = a.applicant_id
+     WHERE a.id = $1`,
+    [arbitrationId],
+  );
+  const row = result.rows[0] as Row | undefined;
+  if (!row) throw new ApiError("NOT_FOUND", "仲裁记录不存在", 404);
+
+  const commissionId = String(row.commission_id);
+  const [submissions, cancels, chat] = await Promise.all([
+    query(
+      `SELECT s.id, s.submitter_id, s.proof_text, s.proof_images, s.status, s.reject_reason,
+              s.reviewed_at, s.created_at, p.name as submitter_name
+       FROM commission_submissions s LEFT JOIN profiles p ON p.id = s.submitter_id
+       WHERE s.commission_id = $1 ORDER BY s.created_at DESC LIMIT 30`,
+      [commissionId],
+    ),
+    query(
+      `SELECT r.id, r.requester_id, r.reason, r.status, r.respond_note, r.responded_at, r.created_at,
+              p.name as requester_name
+       FROM commission_cancel_requests r LEFT JOIN profiles p ON p.id = r.requester_id
+       WHERE r.commission_id = $1 ORDER BY r.created_at DESC LIMIT 30`,
+      [commissionId],
+    ),
+    row.dm_conversation_id
+      ? query(
+        `SELECT m.id, m.sender_id, m.receiver_id, m.msg_type, m.content, m.created_at, p.name as sender_name
+         FROM dm_messages m LEFT JOIN profiles p ON p.id = m.sender_id
+         WHERE m.conversation_id = $1 ORDER BY m.created_at ASC LIMIT 200`,
+        [String(row.dm_conversation_id)],
+      )
+      : Promise.resolve({ rows: [] as Row[] }),
+  ]);
+
+  const chatRows = (chat.rows as Row[]).map((msg) => {
+    const content = String(msg.content ?? "");
+    return {
+      ...msg,
+      content: msg.msg_type === "image" ? "[图片]" : content.slice(0, 500),
+      contentPreview: content.slice(0, 500),
+    };
+  });
+
+  return {
+    arbitration: row,
+    submissions: submissions.rows,
+    cancelRequests: cancels.rows,
+    chat: chatRows,
+  };
+}
+
+// 仲裁判定：确认完成 / 取消订单，并通知双方、记审计
+export async function decideArbitration(
+  arbitrationId: string,
+  result: "确认完成" | "取消订单",
+  note: string,
+  operatorId: string,
+): Promise<Record<string, unknown>> {
+  const detail = await query<{ commission_id: string; status: string; publisher_id: string; accepted_by: string | null; title: string }>(
+    `SELECT a.commission_id, a.status, c.publisher_id, c.accepted_by, c.title
+     FROM commission_arbitrations a JOIN commissions c ON c.id = a.commission_id
+     WHERE a.id = $1`,
+    [arbitrationId],
+  );
+  const row = detail.rows[0];
+  if (!row) throw new ApiError("NOT_FOUND", "仲裁记录不存在", 404);
+  if (row.status !== "待处理") throw new ApiError("INVALID_STATE", "该仲裁已判定，请刷新后重试", 409);
+
+  const nextStatus = result === "确认完成" ? "已完成" : "已取消";
+  const updated = await query(
+    `UPDATE commissions
+     SET status = $2::commission_status, updated_at = now(),
+         timeline = coalesce(timeline, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
+           'status', $2::text, 'ts', (extract(epoch from now()) * 1000)::bigint))
+     WHERE id = $1 RETURNING status`,
+    [row.commission_id, nextStatus],
+  );
+  if (updated.rowCount === 0) throw new ApiError("NOT_FOUND", "委托不存在", 404);
+
+  await query(
+    `UPDATE commission_arbitrations
+     SET status = '已判定', result = $2, decision_note = $3, admin_id = $4, decided_at = now()
+     WHERE id = $1 AND status = '待处理'`,
+    [arbitrationId, result, note, operatorId],
+  );
+
+  await query(
+    "INSERT INTO audit_logs (action, detail, operator_id, target_type, target_id) VALUES ('arbitration_decide', $1, $2, 'commission', $3)",
+    [`仲裁判定：${result}${note ? "｜" + note : ""}`, operatorId, row.commission_id],
+  );
+
+  const content = `委托《${row.title}》的仲裁已判定：${result}${note ? `（${note}）` : ""}`;
+  await notifyUser(row.publisher_id, "订单状态", content, "commission", row.commission_id);
+  if (row.accepted_by) {
+    await notifyUser(row.accepted_by, "订单状态", content, "commission", row.commission_id);
+  }
+
+  return { commissionStatus: nextStatus, result };
+}

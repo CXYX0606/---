@@ -18,6 +18,7 @@ window.Store = (function(){
     users:[], posts:[], comments:[], likes:[], follows:[], collegeFollows:[], collections:[],
     commissions:[], bids:[], goods:[], goodsWants:[], transactions:[], reviews:[],
     notifications:[], messages:[], reports:[], aiKnowledge:[], wallets:[], auditLogs:[],
+    commSubmissions:[], commCancelRequests:[], commArbitrations:[],
     colleges:[], creditRules:[], creditLogs:[], creditConfig:{initial:100,min:0,max:100}, meta:{ ver:1 }
   }; }
 
@@ -28,6 +29,7 @@ window.Store = (function(){
       const stripped = DEMO ? false : stripSeedRecords(db);
       /* 字段补全：确保数组字段存在，防止 undefined.length/includes */
       const ensureArr=(o,fields)=>{ fields.forEach(f=>{ if(!Array.isArray(o[f])) o[f]=[]; }); };
+      ensureArr(db,['commSubmissions','commCancelRequests','commArbitrations']);
       db.users.forEach(u=>ensureArr(u,['follows','fans']));
       /* 旧库字段补全：昵称/实名信息，避免读回默认“未提交” */
       db.users.forEach(u=>{
@@ -105,6 +107,9 @@ window.Store = (function(){
     take('transactions', t=>t && !seedUser(t.from) && !seedUser(t.to) && !isSeedObj(t.refId));
     take('notifications', n=>n && !seedUser(n.userId) && !isSeedObj(n.refId));
     take('reports', r=>r && !seedUser(r.reporterId) && !isSeedObj(r.targetId));
+    take('commSubmissions', r=>r && !seedUser(r.submitterId) && !isComm(r.commissionId));
+    take('commCancelRequests', r=>r && !seedUser(r.requesterId) && !isComm(r.commissionId));
+    take('commArbitrations', r=>r && !seedUser(r.applicantId) && !isComm(r.commissionId));
     take('wallets', w=>w && !seedUser(w.userId));
     take('auditLogs', a=>a && !(a.detail==='种子数据已生成' || seedUser(a.operator)));
     return changed;

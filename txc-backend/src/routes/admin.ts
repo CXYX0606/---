@@ -10,6 +10,7 @@ import {
   getOrders, getReports, handleReport, getAuditLogs, offshelfCommission,
   getCreditOverview, getCreditLogs, createCreditRule, updateCreditRule, deleteCreditRule, updateCreditConfig,
   getRealNameList, getRealNameDetail, approveRealName, rejectRealName,
+  getArbitrations, getArbitrationDetail, decideArbitration,
 } from "../services/adminService.js";
 import { query } from "../db/pool.js";
 import { ApiError } from "../utils/response.js";
@@ -268,5 +269,38 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     }
     await rejectRealName(userId, reason, admin.id);
     return reply.code(200).send(ok({ ok: true }));
+  });
+
+  /* ===================== 委托争议仲裁 ===================== */
+
+  // GET /api/admin/arbitrations?page=&pageSize=&status=&kw=
+  app.get("/api/admin/arbitrations", async (req, reply) => {
+    await requireAdmin(req);
+    const q = req.query as Record<string, unknown>;
+    const { page: p, pageSize: s } = pagination(q.page, q.pageSize);
+    const result = await getArbitrations(p, s, text(q.status), text(q.kw));
+    return reply.code(200).send(page(result.data, { page: p, pageSize: s, total: result.total }));
+  });
+
+  // GET /api/admin/arbitrations/:id —— 争议订单 + 凭证 + 聊天记录
+  app.get("/api/admin/arbitrations/:id", async (req, reply) => {
+    await requireAdmin(req);
+    const { id } = req.params as { id: string };
+    const data = await getArbitrationDetail(id);
+    return reply.code(200).send(ok(data));
+  });
+
+  // POST /api/admin/arbitrations/:id/decide { result: 确认完成|取消订单, note }
+  app.post("/api/admin/arbitrations/:id/decide", async (req, reply) => {
+    const admin = await requireAdmin(req);
+    const { id } = req.params as { id: string };
+    const body = readJson(req.body);
+    const result = body.result;
+    if (result !== "确认完成" && result !== "取消订单") {
+      throw new ApiError("VALIDATION_ERROR", "判定结果需为「确认完成」或「取消订单」", 400);
+    }
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 1000) : "";
+    const data = await decideArbitration(id, result, note, admin.id);
+    return reply.code(200).send(ok(data));
   });
 }

@@ -44,6 +44,15 @@ function errorHandler(err: unknown, req: FastifyRequest, reply: FastifyReply): v
   }
 
   // 未知错误
+  const pgCode = (err as { code?: unknown })?.code;
+  if (pgCode === "42P01" || pgCode === "42703") {
+    reply.code(503).send({
+      code: "DB_UNAVAILABLE",
+      message: "该功能依赖的数据库结构尚未就绪，请先执行根目录 024_commission_flow.sql 迁移后重试",
+      requestId,
+    });
+    return;
+  }
   logError({ requestId, method: req.method, path: req.url }, err);
   const config = loadConfig();
   reply.code(500).send({

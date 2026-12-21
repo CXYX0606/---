@@ -22,6 +22,7 @@ window.Admin = (function(){
     order: { type:'commission', status:'', kw:'', page:1, pageSize:PAGE_SIZE },
     report: { status:'', type:'', kw:'', page:1, pageSize:PAGE_SIZE },
     realname: { kw:'', status:'', page:1, pageSize:PAGE_SIZE },
+    arbitration: { status:'待处理', kw:'', page:1, pageSize:PAGE_SIZE },
     credit: { kw:'', ruleCode:'', page:1, pageSize:PAGE_SIZE },
     audit: { action:'', kw:'', page:1, pageSize:PAGE_SIZE }
   };
@@ -73,6 +74,7 @@ window.Admin = (function(){
         <a class="a ${cur==='order'?'active':''}" data-p="order">订单管理</a>
         <a class="a ${cur==='report'?'active':''}" data-p="report">举报处理</a>
         <a class="a ${cur==='realname'?'active':''}" data-p="realname">实名认证</a>
+        <a class="a ${cur==='arbitration'?'active':''}" data-p="arbitration">争议仲裁</a>
         <a class="a ${cur==='credit'?'active':''}" data-p="credit">信用管理</a>
         <a class="a ${cur==='audit'?'active':''}" data-p="audit">操作留痕</a>
         <div class="admin-foot">${U.esc(u.name)} · <a onclick="Admin._logout()">退出</a> · <a href="index.html">前台</a></div>
@@ -150,7 +152,7 @@ window.Admin = (function(){
     }
   }
   function labelOf(p){
-    return ({dashboard:'数据看板',content:'内容审计',user:'用户管理',order:'订单管理',report:'举报处理',realname:'实名认证',credit:'信用管理',audit:'操作留痕'})[p]||'';
+    return ({dashboard:'数据看板',content:'内容审计',user:'用户管理',order:'订单管理',report:'举报处理',realname:'实名认证',arbitration:'争议仲裁',credit:'信用管理',audit:'操作留痕'})[p]||'';
   }
   async function fetchView(p){
     if(p==='dashboard') return API.adminStats();
@@ -165,6 +167,7 @@ window.Admin = (function(){
     if(p==='order'){ const st=state.order; return API.adminOrders({ page:st.page, pageSize:st.pageSize, type:st.type, status:st.status, kw:st.kw }); }
     if(p==='report'){ const st=state.report; return API.adminReports({ page:st.page, pageSize:st.pageSize, status:st.status, type:st.type, kw:st.kw }); }
     if(p==='realname'){ const st=state.realname; return API.adminRealNameList({ page:st.page, pageSize:st.pageSize, kw:st.kw, status:st.status }); }
+    if(p==='arbitration'){ const st=state.arbitration; return API.adminArbitrations({ page:st.page, pageSize:st.pageSize, kw:st.kw, status:st.status }); }
     if(p==='credit'){
       const st=state.credit;
       const results = await Promise.all([
@@ -183,6 +186,7 @@ window.Admin = (function(){
     if(p==='order') return viewOrder(data||{});
     if(p==='report') return viewReport(data||{});
     if(p==='realname') return viewRealName(data||{});
+    if(p==='arbitration') return viewArbitration(data||{});
     if(p==='credit') return viewCredit(data||{});
     if(p==='audit') return viewAudit(data||{});
     return '';
@@ -209,7 +213,7 @@ window.Admin = (function(){
       <div class="k"><b>${Number(s.reviewCount)||0}</b><span>评价数</span></div>
     </div>
     <div class="admin-panels">
-      <div class="card card-pad"><b>委托状态分布</b><div class="bars mt8">${Object.keys(comm).length?Object.entries(comm).map(([k,v])=>`<div class="bar-row"><span class="bar-label">${U.esc(k)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((Number(v)||0)/commTotal*100)}%;background:${stColor[k]||'#7c5cff'}"></div></div><span class="bar-val">${Number(v)||0}</span></div>`).join(''):'<span class="muted">暂无</span>'}</div></div>
+      <div class="card card-pad"><b>委托状态分布</b><div class="bars mt8">${Object.keys(comm).length?Object.entries(comm).map(([k,v])=>`<div class="bar-row"><span class="bar-label">${U.esc(U.statusLabel(k))}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((Number(v)||0)/commTotal*100)}%;background:${stColor[k]||'#7c5cff'}"></div></div><span class="bar-val">${Number(v)||0}</span></div>`).join(''):'<span class="muted">暂无</span>'}</div></div>
       <div class="card card-pad"><b>闲置状态分布</b><div class="bars mt8">${Object.keys(goods).length?Object.entries(goods).map(([k,v])=>`<div class="bar-row"><span class="bar-label">${U.esc(k)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((Number(v)||0)/goodsTotal*100)}%;background:${gColor[k]||'#7c5cff'}"></div></div><span class="bar-val">${Number(v)||0}</span></div>`).join(''):'<span class="muted">暂无</span>'}</div></div>
     </div>
     <div class="card card-pad"><b>热门标签</b><div class="mt8">${tags.length?tags.map(t=>`<span class="tag">${U.esc(t[0])} ×${Number(t[1])||0}</span>`).join(''):'<span class="muted">暂无</span>'}</div></div>
@@ -393,7 +397,7 @@ window.Admin = (function(){
     ${queryBar(`<input id="order_kw" style="${inputStyle()}" placeholder="按标题 / 订单号 / 发布人检索" value="${U.esc(st.kw)}" onkeydown="if(event.key==='Enter')Admin._search('order',this.value)">
       <select style="${selectStyle()}" onchange="Admin._filter('order','status',this.value)">
         <option value="">全部状态</option>
-        ${statusOptions.map(s=>`<option value="${s}" ${st.status===s?'selected':''}>${s}</option>`).join('')}
+        ${statusOptions.map(s=>`<option value="${s}" ${st.status===s?'selected':''}>${U.statusLabel(s)}</option>`).join('')}
       </select>
       <button class="btn btn-sm" onclick="Admin._search('order',document.getElementById('order_kw').value)">搜索</button>
       ${st.kw?`<button class="btn btn-sm btn-line" onclick="Admin._search('order','')">清除</button>`:''}`)}
@@ -659,10 +663,81 @@ window.Admin = (function(){
   async function _relogin(){ try{ await S.Auth.logout(); }catch(e){} render(); }
   async function _logout(){ await S.Auth.logout(); render(); }
 
+  /* ===== 争议仲裁：查看聊天与凭证，判定「确认完成 / 取消订单」 ===== */
+  function viewArbitration(res){
+    const st=state.arbitration, rows=res.data||[], total=res.total||0;
+    const statusOpts=[['待处理','待处理'],['已判定','已判定'],['','全部']];
+    return `<h2>争议仲裁</h2>
+    ${queryBar(`<select id="arb_status" onchange="Admin._arbFilter(1)" style="${selectStyle()}">${statusOpts.map(o=>`<option value="${o[0]}" ${st.status===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select>
+      <input id="arb_kw" placeholder="订单号 / 标题 / 申请人" value="${U.esc(st.kw||'')}" style="${inputStyle()}" onkeydown="if(event.key==='Enter')Admin._arbFilter(1)">
+      <button class="btn btn-sm" onclick="Admin._arbFilter(1)">查询</button>`)}
+    <div class="card card-pad"><table class="admin-table">
+      <tr><th>订单</th><th>申请人</th><th>争议说明</th><th>订单状态</th><th>仲裁状态</th><th>结果</th><th>提交时间</th><th>操作</th></tr>
+      ${rows.length?rows.map(r=>`<tr>
+        <td>${frontLink('commission', r.commission_id, r.title)}<div class="muted">${U.esc(r.order_no||'')}</div></td>
+        <td>${U.esc(r.applicant_name||'-')}</td>
+        <td style="max-width:240px">${U.esc((r.reason||'').slice(0,80))}</td>
+        <td>${U.statusTag(r.commission_status)}</td>
+        <td>${U.statusTag(r.status)}</td>
+        <td>${r.result?U.esc(r.result):'-'}${r.decision_note?`<div class="muted">${U.esc(r.decision_note)}</div>`:''}</td>
+        <td>${r.created_at?U.fmtTime(r.created_at):'-'}</td>
+        <td><button class="btn btn-sm" onclick="Admin._arbDetail('${U.esc(r.id)}')">查看并判定</button></td>
+      </tr>`).join(''):emptyRow(8,'暂无仲裁记录')}
+    </table>${pager(total, res.page||st.page, st.pageSize)}</div>`;
+  }
+  function _arbFilter(reset){
+    const st=state.arbitration;
+    st.status=(document.getElementById('arb_status')||{}).value||'';
+    st.kw=((document.getElementById('arb_kw')||{}).value||'').trim();
+    if(reset) st.page=1;
+    show('arbitration');
+  }
+  async function _arbDetail(id){
+    try{
+      const d=await API.adminArbitrationDetail(id);
+      const a=(d&&d.arbitration)||{}, subs=(d&&d.submissions)||[], chats=(d&&d.chat)||[], cancels=(d&&d.cancelRequests)||[];
+      const chatHtml=chats.length?chats.map(m=>`<div class="info-row"><span>${U.esc(m.sender_name||'用户')} · ${m.created_at?U.fmtTime(m.created_at):''}</span><b style="font-weight:400;max-width:68%;text-align:right;white-space:pre-wrap">${U.esc(m.content||'')}</b></div>`).join(''):'<div class="muted">暂无聊天记录</div>';
+      const subHtml=subs.length?subs.map(s=>`<div class="mt8" style="border-top:1px solid var(--border);padding-top:8px">
+        <div class="row between"><b>${U.esc(s.submitter_name||'接单人')}</b>${U.statusTag(s.status)}</div>
+        <div class="muted">${s.created_at?U.fmtTime(s.created_at):''}</div>
+        <div style="white-space:pre-wrap">${U.esc(s.proof_text||'')}</div>
+        <div class="row" style="flex-wrap:wrap">${(s.proof_images||[]).map(img=>`<a href="${U.esc(img)}" target="_blank" rel="noopener"><img src="${U.safeImg(img)}" style="width:72px;height:72px;object-fit:cover;border-radius:8px;margin:4px 4px 0 0"></a>`).join('')}</div>
+        ${s.reject_reason?`<div class="muted">驳回原因：${U.esc(s.reject_reason)}</div>`:''}
+      </div>`).join(''):'<div class="muted">暂无交付凭证</div>';
+      const pending=a.status==='待处理';
+      const close=U.modal({ title:'争议仲裁 · '+(a.title||''), html:`
+        <div class="info-row"><span>订单号</span><b>${U.esc(a.order_no||'-')}</b></div>
+        <div class="info-row"><span>当前状态</span>${U.statusTag(a.commission_status)}</div>
+        <div class="info-row"><span>委托人</span><b>${U.esc(a.publisher_name||'-')}</b></div>
+        <div class="info-row"><span>接单人</span><b>${U.esc(a.accepted_name||'-')}</b></div>
+        <div class="info-row"><span>申请方</span><b>${U.esc(a.applicant_name||'-')}</b></div>
+        <div class="info-row"><span>仲裁说明</span><b style="font-weight:400;white-space:pre-wrap">${U.esc(a.reason||'')}</b></div>
+        <h4 class="mt8">交付凭证</h4>${subHtml}
+        <h4 class="mt8">取消申请</h4>${cancels.length?cancels.map(r=>`<div class="muted">${U.esc(r.requester_name||'')}：${U.esc(r.reason||'')} · ${U.statusTag(r.status)}</div>`).join(''):'<div class="muted">无</div>'}
+        <h4 class="mt8">双方聊天记录</h4><div style="max-height:220px;overflow:auto">${chatHtml}</div>
+        ${pending?`<div class="mt8"><input id="arb_note" placeholder="判定说明（选填）" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px"></div>`:''}
+      `, buttons: pending?[
+        {text:'取消',cls:'btn-line'},
+        {text:'取消订单',cls:'btn-danger',handler:()=>{ submitArb(id,'取消订单',close); return false; }},
+        {text:'确认完成',handler:()=>{ submitArb(id,'确认完成',close); return false; }}
+      ]:[{text:'关闭',cls:'btn-line'}] });
+    }catch(e){ U.toastError(errMsg(e)); }
+  }
+  async function submitArb(id,result,close){
+    const note=((document.getElementById('arb_note')||{}).value||'').trim();
+    try{
+      await API.adminArbitrationDecide(id, result, note);
+      U.toastSuccess('已判定：'+result);
+      if(close) close();
+      show('arbitration');
+    }catch(e){ U.toastError(errMsg(e)); }
+  }
+
   return {
     render, _logout, _relogin, _reload, _page, _search, _filter,
     _contentTab, _trace, _delPost, _delComment, _offGoods, _offComm,
     _orderTab, _ban, _credit, _creditLow, _handleReport, _rnDetail,
+    _arbDetail, _arbFilter,
     _addRule, _editRule, _toggleRule, _delRule, _saveCreditConfig
   };
 })();

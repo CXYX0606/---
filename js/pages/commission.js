@@ -31,7 +31,7 @@ window.CommPage = (function(){
       </div>
       <div class="filter-bar">
         <span class="f ${!status?'active':''}" onclick="Router.go('/commission')">全部状态</span>
-        ${S.Comm.STATUS.map(s=>`<span class="f ${status===s?'active':''}" onclick="Router.go('/commission/status/${encodeURIComponent(s)}')">${U.esc(s)}</span>`).join('')}
+        ${S.Comm.STATUS.map(s=>`<span class="f ${status===s?'active':''}" onclick="Router.go('/commission/status/${encodeURIComponent(s)}')">${U.esc(S.Comm.statusLabel(s))}</span>`).join('')}
       </div>
       <div class="filter-row">
         <input class="price-in" id="cm_min" type="number" placeholder="最低价" value="${pr&&pr.min!=null?pr.min:''}">
@@ -410,7 +410,7 @@ window.CommPage = (function(){
       </div>
       <div class="card card-pad">
         <b>状态时间线</b>
-        <div class="timeline mt8">${timeline.map(t=>`<div class="item"><b>${U.esc(t.status)}</b> <span class="muted">${U.fmtTime(t.ts)}</span></div>`).join('')}</div>
+        <div class="timeline mt8">${timeline.map(t=>`<div class="item"><b>${U.esc(S.Comm.statusLabel(t.status))}</b> <span class="muted">${U.fmtTime(t.ts)}</span></div>`).join('')}</div>
       </div>
       <div class="card card-pad">
         <b>发布人</b>${userLine(c.publisher)}
@@ -430,7 +430,7 @@ window.CommPage = (function(){
       </div>`:''}
       ${isPub&&bids.length?`<div class="card card-pad"><b>收到的接单申请（${bids.length}）</b>${bids.map(b=>{const bu=S.User.get(b.userId)||{name:'用户'};return `<div class="row mt8"><div class="grow">${Components.avatar(bu,32)}<b style="margin-left:6px">${U.esc(bu.name)}</b> <span class="muted">报 ${U.money(b.quote)}</span><div class="muted">${U.esc(b.note)}</div></div>${c.status==='待接单'?`<button class="btn btn-sm" onclick="CommPage._accept('${c.id}','${b.id}')">选定</button>`:`<span class="muted">${b.status}</span>`}</div>`;}).join('')}</div>`:''}
 
-      ${(isPub||isAcc)?statusBtns(c,isPub?'pub':'acc'):''}
+      ${(isPub||isAcc)?`<div id="cm_flow">${flowSection(c,u)}</div>`:''}
 
       ${c.status==='已完成'&&u&&!reviews.find(r=>r.from===u.id)&&(isPub||isAcc)?`<div class="card card-pad"><b>评价对方</b><div class="field mt8"><label>评分</label><div id="rv_star" class="star-input">${[1,2,3,4,5].map(n=>`<span onclick="CommPage._setStar(${n})">☆</span>`).join('')}</div></div><div class="field"><label>评价</label><textarea id="rv_content" rows="2" placeholder="说说这次体验"></textarea></div><button class="btn btn-block" onclick="CommPage._review('${c.id}')">提交评价</button></div>`:''}
       ${reviews.length?`<div class="card card-pad"><b>交易评价</b>${reviews.map(r=>{const ru=S.User.get(r.from)||{name:'用户'};return `<div class="mt8"><b>${U.esc(ru.name)}</b> ${U.stars(r.score)}<div class="muted">${U.esc(r.content)}</div></div>`;}).join('')}</div>`:''}
@@ -447,18 +447,223 @@ window.CommPage = (function(){
     </div>`;
   }
   function userLine(x){ if(!x) return ''; return `<div class="row mt8" onclick="Router.go('/user/${x.id}')">${Components.avatar(x,36)}<div class="grow"><b>${U.esc(x.name)}</b><div class="muted">${U.esc(x.class||'')} · 信用 ${x.credit}</div></div></div>`; }
-  function statusBtns(c,role){
-    if(role==='pub'){
-      if(c.status==='已接单') return `<button class="btn btn-block mb8" onclick="CommPage._st('${c.id}','进行中')">开始进行</button><button class="btn btn-block btn-danger mb8" onclick="CommPage._cancel('${c.id}')">取消订单</button>`;
-      if(c.status==='进行中') return `<button class="btn btn-block mb8" onclick="CommPage._st('${c.id}','待验收')">提交验收</button>`;
-      if(c.status==='待验收') return `<button class="btn btn-block mb8" onclick="CommPage._st('${c.id}','已完成')">确认完成并结算</button>`;
-      if(c.status==='待接单') return `<button class="btn btn-block btn-danger mb8" onclick="CommPage._cancel('${c.id}')">取消订单</button>`;
+  /* ============ 新流程：我的操作 / 凭证 / 取消申请 / 仲裁 ============ */
+  function _roleHint(c,isPub,label,pendingSub){
+    if(isPub){
+      if(c.status==='待接单') return '等待同学提交接单意向；可在下方申请列表里挑一位选定。不想继续可撤销委托。';
+      if(c.status==='已接单'||c.status==='进行中') return '委托进行中：可点下方进入聊天沟通细节、补充要求，留意截止时间。';
+      if(c.status==='待验收') return pendingSub?'接单人已提交交付凭证，请核对：没问题点「确认完成」，不符合要求可驳回并写明原因。':'接单人已提交，等待凭证同步。';
+      if(c.status==='已完成') return '委托已完成。平台不代管资金，请线下自行转账给接单人；可给对方评价。';
+      if(c.status==='已取消') return '委托已取消，流程结束。';
     }
-    if(role==='acc'){
-      if(c.status==='进行中') return `<button class="btn btn-block btn-line mb8" onclick="CommPage._urge('${c.id}')">催单</button>`;
-      if(c.status==='待验收') return `<button class="btn btn-block mb8" onclick="CommPage._st('${c.id}','已完成')">确认完成</button>`;
+    if(c.status==='进行中'||c.status==='已接单') return '请按约定完成：可发消息、上传照片同步进度，做完点「提交完成」并附交付凭证。';
+    if(c.status==='待验收') return '已提交完成，等待委托人核验；若被驳回，按备注重做后再次提交。';
+    if(c.status==='已完成') return '委托人已确认完成，请线下收取报酬；可给对方评价。';
+    if(c.status==='已取消') return '委托已取消，流程结束。';
+    return '当前状态：'+label;
+  }
+  function _actions(c,isPub,isAcc,pendingSub,pc,pa){
+    const b=[];
+    if(isPub&&c.status==='待接单') b.push(`<button class="btn btn-danger" onclick="CommPage._cancelDirect('${c.id}')">撤销委托</button>`);
+    if(isAcc&&(c.status==='进行中'||c.status==='已接单')) b.push(`<button class="btn" onclick="CommPage._submitComplete('${c.id}')">提交完成</button>`);
+    if(isPub&&c.status==='待验收'&&pendingSub){
+      b.push(`<button class="btn" onclick="CommPage._confirmComplete('${c.id}')">确认完成</button>`);
+      b.push(`<button class="btn btn-line btn-danger" onclick="CommPage._rejectComplete('${c.id}')">驳回重做</button>`);
     }
-    return '';
+    if((isPub||isAcc)&&['待接单','已接单','进行中','待验收'].indexOf(c.status)>=0&&!pc){
+      b.push(`<button class="btn btn-line" onclick="CommPage._requestCancel('${c.id}')">申请取消</button>`);
+    }
+    if((isPub||isAcc)&&['待接单','已接单','进行中','待验收'].indexOf(c.status)>=0&&!pa){
+      b.push(`<button class="btn btn-line" onclick="CommPage._arbitrate('${c.id}')">申请仲裁</button>`);
+    }
+    return b.length?b.join(''):'<span class="muted">当前状态暂无待办操作</span>';
+  }
+  function flowSection(c,u){
+    const uid=u?u.id:'';
+    const isPub=!!uid&&uid===c.publisherId, isAcc=!!uid&&!!c.acceptedBy&&uid===c.acceptedBy;
+    if(!isPub&&!isAcc) return '';
+    const subs=S.Comm.submissions(c.id);
+    const pendingSub=subs.find(s=>s.status==='待核验');
+    const pc=S.Comm.pendingCancel(c.id);
+    const pa=S.Comm.pendingArbitration(c.id);
+    const parts=[];
+    parts.push(`<div class="card card-pad"><div class="between"><b>我的操作</b>${U.statusTag(c.status)}</div>
+      <div class="muted mt8">${U.esc(_roleHint(c,isPub,S.Comm.statusLabel(c.status),pendingSub))}</div>
+      <div class="row gap8 mt8" style="flex-wrap:wrap">${_actions(c,isPub,isAcc,pendingSub,pc,pa)}</div>
+      ${c.acceptedBy?`<button class="btn btn-block btn-line mt8" onclick="CommPage._chat('${c.id}')">进入与${isPub?'接单人':'委托人'}的聊天</button>`:''}
+    </div>`);
+    if(pc) parts.push(_cancelCard(c,pc,uid));
+    if(pa) parts.push(`<div class="card card-pad"><b>后台仲裁中</b>
+      <div class="muted mt8">申请人：${U.esc((S.User.get(pa.applicantId)||{}).name||'对方')} · ${U.fmtTime(pa.ts)}</div>
+      <div class="mt8" style="white-space:pre-wrap">${U.esc(pa.reason)}</div>
+      <div class="muted mt8">管理员会查看聊天与凭证记录后给出「确认完成 / 取消订单」结论，结果会通知双方。</div></div>`);
+    if(subs.length) parts.push(_submissionCard(pendingSub||subs[0],subs));
+    const history=S.Comm.cancelRequests(c.id).filter(x=>x.status!=='待处理');
+    if(history.length) parts.push(`<div class="card card-pad"><b>取消申请记录</b>${history.map(r=>`<div class="row between mt8"><span class="grow">${U.esc((S.User.get(r.requesterId)||{}).name||'用户')}：${U.esc(r.reason||'未填写原因')}</span>${U.statusTag(r.status)}</div>`).join('')}</div>`);
+    const arbs=S.Comm.arbitrations(c.id).filter(x=>x.status!=='待处理');
+    if(arbs.length) parts.push(`<div class="card card-pad"><b>仲裁记录</b>${arbs.map(a=>`<div class="mt8"><div class="row between"><span class="muted">${U.fmtTime(a.ts)}</span>${U.statusTag(a.status)}</div><div>申请人：${U.esc((S.User.get(a.applicantId)||{}).name||'用户')}</div><div class="muted">${U.esc(a.reason||'')}</div>${a.result?`<div class="mt8"><b>判定结果：${U.esc(a.result)}</b>${a.decisionNote?`<div class="muted">${U.esc(a.decisionNote)}</div>`:''}</div>`:''}</div>`).join('')}</div>`);
+    return parts.join('');
+  }
+  function _cancelCard(c,pc,uid){
+    const isRequester=pc.requesterId===uid;
+    return `<div class="card card-pad"><div class="between"><b>取消申请</b>${U.statusTag(pc.status)}</div>
+      <div class="muted mt8">${isRequester?'你':U.esc((S.User.get(pc.requesterId)||{}).name||'对方')} 申请取消 · ${U.fmtTime(pc.ts)}</div>
+      <div class="mt8" style="white-space:pre-wrap">${U.esc(pc.reason||'未填写原因')}</div>
+      ${isRequester?'<div class="muted mt8">等待对方处理；对方同意后订单变为「已取消」。</div>':`<div class="row gap8 mt8"><button class="btn btn-sm" onclick="CommPage._respondCancel('${c.id}','${pc.id}',true)">同意取消</button><button class="btn btn-sm btn-line" onclick="CommPage._respondCancel('${c.id}','${pc.id}',false)">不同意</button></div>`}
+    </div>`;
+  }
+  function _submissionCard(sub,all){
+    if(!sub) return '';
+    const imgs=(sub.proofImages||[]).map(s=>`<img src="${U.safeImg(s)}" alt="凭证" style="width:88px;height:88px;object-fit:cover;border-radius:10px;margin:4px 4px 0 0;cursor:pointer" onclick="CommPage._previewProof('${U.esc(s)}')">`).join('');
+    return `<div class="card card-pad"><div class="between"><b>交付凭证</b>${U.statusTag(sub.status)}</div>
+      <div class="muted mt8">提交时间：${U.fmtTime(sub.ts)}</div>
+      <div class="mt8" style="white-space:pre-wrap">${U.esc(sub.proofText||'')}</div>
+      <div class="row" style="flex-wrap:wrap">${imgs}</div>
+      ${sub.status==='已驳回'?`<div class="notice-bar mt8">驳回原因：${U.esc(sub.rejectReason||'未填写')}</div>`:''}
+      ${all.length>1?`<div class="muted mt8">历史提交 ${all.length-1} 次${all.filter(x=>x.status==='已驳回').length?`（被驳回 ${all.filter(x=>x.status==='已驳回').length} 次）`:''}</div>`:''}
+    </div>`;
+  }
+  function _previewProof(src){ U.modal({ title:'凭证图片', html:`<img src="${U.safeImg(src)}" alt="凭证" style="width:100%;border-radius:10px">`, buttons:[{text:'关闭'}] }); }
+
+  /* 流程快照：详情页渲染后异步拉取云端（离线时只用本地数据） */
+  const _flowLoading={};
+  function afterRender(ctx){
+    const path=(ctx&&ctx.path)||'';
+    if(path.indexOf('/commission/')!==0||path==='/commission/new') return;
+    const id=(ctx.params&&ctx.params.id)||'';
+    if(!id) return;
+    const c=Store.find('commissions',id);
+    if(!c||!window.API||!API.isOnline()||!c.cloudId||!API.commissionFlow) return;
+    if(_flowLoading[c.id]) return;
+    _flowLoading[c.id]=true;
+    const prevStatus=c.status, prevAccepted=c.acceptedBy;
+    API.commissionFlow(c.cloudId).then(function(data){
+      if(!data){ return; }
+      S.Comm.applyFlow(c.id,data);
+      const fresh=Store.find('commissions',c.id);
+      if(!fresh) return;
+      /* 状态被对方推进时整页重渲染（顶部状态/时间线一并更新），否则只刷新流程区 */
+      if(fresh.status!==prevStatus||fresh.acceptedBy!==prevAccepted){ Router.render(); return; }
+      const box=document.getElementById('cm_flow');
+      if(box) box.innerHTML=flowSection(fresh,me());
+    }).catch(function(e){ console.warn('[commission] 流程同步失败', e&&e.message); })
+      .then(function(){ _flowLoading[c.id]=false; });
+  }
+  function _chat(cid){
+    const uid=me()?me().id:null;
+    const r=S.Comm.openChat(cid, uid);
+    if(r&&r.ok===false) U.toastError(r.msg||'聊天暂不可用');
+  }
+  function _st(cid,st){ U.confirm('确认将订单状态更新为「'+S.Comm.statusLabel(st)+'」？',()=>{ const r=S.Comm.changeStatus(cid,st,null,me().id); if(r.ok){ U.toastSuccess('状态已更新'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
+  function _cancelDirect(cid){
+    U.prompt('撤销委托后不可恢复，可填写撤销原因（选填）',(v)=>{
+      const r=S.Comm.changeStatus(cid,'已取消',{reason:(v||'').trim()||'委托人撤销',by:me()?me().id:null},me()?me().id:null);
+      if(r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+      U.toastSuccess('委托已撤销，状态变为已取消'); Router.go('/commission/'+cid);
+    });
+  }
+  let _proofImgs=[];
+  function _renderProofImgs(){
+    const w=document.getElementById('pf_imgs'); if(!w) return;
+    w.innerHTML=_proofImgs.map((s,i)=>`<span class="img-cell"><img src="${U.safeImg(s)}" class="img-prev"><span class="img-del" onclick="CommPage._rmProof(${i})">×</span></span>`).join('');
+  }
+  function _rmProof(i){ _proofImgs.splice(i,1); _renderProofImgs(); }
+  function _addProof(){
+    if(_proofImgs.length>=3){ U.toastError('最多 3 张凭证图片'); return; }
+    const input=document.createElement('input');
+    input.type='file'; input.accept='image/*'; input.style.display='none';
+    input.onchange=function(){
+      const f=input.files&&input.files[0]; if(!f) return;
+      if(!/^image\//.test(f.type)){ U.toastError('请选择图片文件'); return; }
+      if(f.size>8*1024*1024){ U.toastError('图片不能超过 8MB'); return; }
+      _compressProof(f,function(url){ _proofImgs.push(url); _renderProofImgs(); });
+    };
+    input.click();
+  }
+  /* 凭证图片压缩：长边 900px、逐级降质到 300KB 以内，base64 存库跨设备可见 */
+  function _compressProof(file,cb){
+    const reader=new FileReader();
+    reader.onload=function(){
+      const img=new Image();
+      img.onload=function(){
+        const max=900; let w=img.width,h=img.height;
+        if(w>max||h>max){ const s=max/Math.max(w,h); w=Math.max(1,Math.round(w*s)); h=Math.max(1,Math.round(h*s)); }
+        const canvas=document.createElement('canvas'); canvas.width=w; canvas.height=h;
+        canvas.getContext('2d').drawImage(img,0,0,w,h);
+        let q=0.82, data=canvas.toDataURL('image/jpeg',q);
+        while(data.length>300*1024&&q>0.3){ q-=0.1; data=canvas.toDataURL('image/jpeg',q); }
+        cb(data);
+      };
+      img.onerror=function(){ U.toastError('图片加载失败'); };
+      img.src=reader.result;
+    };
+    reader.onerror=function(){ U.toastError('读取图片失败'); };
+    reader.readAsDataURL(file);
+  }
+  function _submitComplete(cid){
+    _proofImgs=[];
+    U.modal({
+      title:'提交完成',
+      html:`<div class="muted">请附交付凭证（说明 + 照片）。委托人核对后会确认完成或驳回重做。</div>
+        <div class="field mt8"><label>交付说明</label><textarea id="pf_text" rows="3" placeholder="例如：快递已放到 A5 教学楼一楼保安处，取件码 8-2-1234"></textarea></div>
+        <div class="field"><label>凭证图片（选填，最多 3 张）</label><div id="pf_imgs" class="img-row"></div><button class="btn btn-sm btn-line" onclick="CommPage._addProof()">＋ 添加图片</button></div>`,
+      buttons:[{text:'取消',cls:'btn-line'},{text:'提交',handler:function(){
+        const v=document.getElementById('pf_text').value.trim();
+        if(!v){ U.toastError('请填写交付说明'); return false; }
+        const r=S.Comm.submitComplete(cid, me()?me().id:null, v, _proofImgs.slice());
+        if(r&&r.ok===false){ U.toastError(r.msg||'提交失败'); return false; }
+        U.toastSuccess('已提交，等待委托人核验'); Router.go('/commission/'+cid);
+      }}]
+    });
+  }
+  function _confirmComplete(cid){
+    U.confirm('确认交付符合要求？确认后订单变为「已完成」，平台不代管资金，请线下自行转账。',()=>{
+      const r=S.Comm.reviewComplete(cid, me()?me().id:null, 'confirm', '');
+      if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+      U.toastSuccess('已确认完成'); Router.go('/commission/'+cid);
+    });
+  }
+  function _rejectComplete(cid){
+    U.modal({
+      title:'驳回交付',
+      html:`<div class="muted">请写下不合格原因，订单会退回「进行中」，接单人重做后可再次提交。</div>
+        <div class="field mt8"><textarea id="rj_reason" rows="3" placeholder="例如：照片看不清楼栋号，请重拍"></textarea></div>`,
+      buttons:[{text:'取消',cls:'btn-line'},{text:'确认驳回',handler:function(){
+        const v=document.getElementById('rj_reason').value.trim();
+        if(!v){ U.toastError('请填写不合格原因'); return false; }
+        const r=S.Comm.reviewComplete(cid, me()?me().id:null, 'reject', v);
+        if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return false; }
+        U.toastSuccess('已驳回，订单退回进行中'); Router.go('/commission/'+cid);
+      }}]
+    });
+  }
+  function _requestCancel(cid){
+    U.prompt('请填写取消原因，对方同意后订单才会取消（选填）',(v)=>{
+      const r=S.Comm.requestCancel(cid, me()?me().id:null, (v||'').trim());
+      if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+      U.toastSuccess('已发起取消申请，等待对方回应'); Router.go('/commission/'+cid);
+    });
+  }
+  function _respondCancel(cid, reqId, agree){
+    U.confirm(agree?'同意后订单将变为「已取消」并结束流程，确认同意？':'确认拒绝对方的取消申请？',()=>{
+      const r=S.Comm.respondCancel(cid, reqId, me()?me().id:null, agree, '');
+      if(r&&r.ok===false){ U.toastError(r.msg||'操作失败'); return; }
+      U.toastSuccess(agree?'已同意取消，订单已关闭':'已拒绝取消申请'); Router.go('/commission/'+cid);
+    });
+  }
+  function _arbitrate(cid){
+    U.modal({
+      title:'申请后台仲裁',
+      html:`<div class="muted">管理员会查看你们的聊天与凭证记录后判定「确认完成 / 取消订单」，结果会通知双方。</div>
+        <div class="field mt8"><textarea id="arb_reason" rows="3" placeholder="请说明争议点与你的诉求"></textarea></div>`,
+      buttons:[{text:'取消',cls:'btn-line'},{text:'提交仲裁',handler:function(){
+        const v=document.getElementById('arb_reason').value.trim();
+        if(!v){ U.toastError('请填写仲裁说明'); return false; }
+        const r=S.Comm.requestArbitration(cid, me()?me().id:null, v);
+        if(r&&r.ok===false){ U.toastError(r.msg||'提交失败'); return false; }
+        U.toastSuccess('已提交仲裁，等待管理员判定'); Router.go('/commission/'+cid);
+      }}]
+    });
   }
   async function _grab(cid){
     if(!me()){ U.toast('请先登录'); Router.go('/login'); return; }
@@ -482,12 +687,10 @@ window.CommPage = (function(){
     const r=S.Comm.bid(id,me().id,q,n); if(r.ok){ U.toastSuccess(reapply?'已重新提交接单申请':'已提交接单申请'); Router.go('/commission/'+id); } else U.toastError(r.msg||'提交失败'); }
   /* 「重新申请」入口：定位到上方的接单申请表单 */
   function _focusBid(){ const el=document.getElementById('b_quote'); if(el){ if(el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'center'}); el.focus(); } }
-  function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后将冻结对应金额',()=>{ const r=S.Comm.acceptBid(cid,bid,me()?me().id:null); if(r.ok){ U.toastSuccess('已选定接单人'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
-  function _st(cid,st){ U.confirm('确认将订单状态更新为「'+st+'」？',()=>{ const r=S.Comm.changeStatus(cid,st,null,me().id); if(r.ok){ U.toastSuccess('状态已更新'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
+  function _accept(cid,bid){ U.confirm('确认选定该接单人？选定后委托进入「进行中」，双方会收到通知并自动建好聊天会话',()=>{ const r=S.Comm.acceptBid(cid,bid,me()?me().id:null); if(r.ok){ U.toastSuccess('已选定接单人，委托进入进行中'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _urge(cid){ const c=S.Comm.get(cid); if(!c||!c.acceptedBy){ U.toastError('暂无接单人'); return; }
     Store.insert('notifications',{id:U.uid('n'),userId:c.acceptedBy,type:'订单状态',content:'发布人催单：《'+c.title+'》，请尽快完成',refType:'commission',refId:cid,read:false,ts:Date.now()});
     U.toastSuccess('已催单，接单人会收到提醒'); Router.go('/commission/'+cid); }
-  function _cancel(cid){ U.confirm('确认取消该订单？已冻结的演示金额将退回',()=>{ const r=S.Comm.changeStatus(cid,'已取消',null,me().id); if(r.ok){ U.toastSuccess('订单已取消'); } else U.toastError(r.msg||'操作失败'); Router.go('/commission/'+cid); }); }
   function _sendMsg(cid){ const el=document.getElementById('msg_input'); const v=el?el.value.trim():''; if(!v) return; const r=S.Comm.sendMsg(cid,me().id,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } Router.go('/commission/'+cid); }
   /* 接单者撤回自己尚未被选中的接单申请 */
   function _withdrawBid(bidId){ U.confirm('确认取消这条接单申请？',()=>{
@@ -504,6 +707,9 @@ window.CommPage = (function(){
     const c=S.Comm.get(cid); const u=me(); const to=u.id===c.publisherId?c.acceptedBy:c.publisherId;
     const r=S.Comm.review(cid,u.id,to,_star,v); if(r&&r.ok===false){ U.toastError(r.msg); return; } U.toastSuccess('评价成功'); Router.go('/commission/'+cid); }
 
-  return { list, newComm, detail, _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancel, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge,
-    _grab, _refreshReco, _setArea, _locGroup, _setDeadline, _aiDraftRun, _useAiDraft, _discardAiDraft };
+  return { list, newComm, detail, afterRender, flowSection,
+    _new, _submit, _addImg, _rmImg, _bid, _focusBid, _withdrawBid, _accept, _st, _cancelDirect, _sendMsg, _collect, _report, _setStar, _review, _applyPrice, _clearPrice, _urge,
+    _grab, _refreshReco, _setArea, _locGroup, _setDeadline, _aiDraftRun, _useAiDraft, _discardAiDraft,
+    _chat, _submitComplete, _confirmComplete, _rejectComplete, _requestCancel, _respondCancel, _arbitrate,
+    _addProof, _rmProof, _previewProof };
 })();

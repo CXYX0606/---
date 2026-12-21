@@ -3,7 +3,7 @@
 // 第 4 条文字与任何非文字（图片）一律拒绝（DM_LIMIT_REACHED，不落库，不计入额度）；
 // 收件人一旦关注发件人，限制实时解除（每次发送都重新查 follows，不缓存）。
 
-import { query, withTx } from "../db/pool.js";
+import { query, withTx, TxClient } from "../db/pool.js";
 import { ApiError } from "../utils/response.js";
 import { CurrentUser } from "../middlewares/jwt.js";
 import { notifyDm } from "./notifyService.js";
@@ -38,6 +38,7 @@ interface ConversationJoinRow extends ConversationRow {
   unread: number;
   peer_follows_me: boolean;
   used_quota: number;
+  commission_chat: boolean;
 }
 
 interface MessageRow {
@@ -68,6 +69,36 @@ function dmLimitError(): ApiError {
   return new ApiError("DM_LIMIT_REACHED", "由于对方未关注你，发送失败", 403, { textLimit: FREE_TEXT_LIMIT });
 }
 
+/* 委托会话：委托人选定接单人后由服务端自动建立，双方在委托期间可自由沟通。
+ * 该能力依赖 024_commission_flow.sql 的 commissions.dm_conversation_id；
+ * 迁移未执行时自动降级为普通私信（仍按未关注 3 条规则），不影响原有私信功能。 */
+let commissionChatReady: boolean | null = null;
+async function supportsCommissionChat(): Promise<boolean> {
+  if (commissionChatReady !== null) return commissionChatReady;
+  try {
+    const result = await query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'commissions' AND column_name = 'dm_conversation_id'`,
+    );
+    commissionChatReady = result.rows.length > 0;
+  } catch {
+    commissionChatReady = false;
+  }
+  return commissionChatReady;
+}
+
+async function commissionChatVia(client: TxClient, conversationId: string): Promise<boolean> {
+  if (!(await supportsCommissionChat())) return false;
+  const result = await client.query("SELECT 1 FROM commissions WHERE dm_conversation_id = $1 LIMIT 1", [conversationId]);
+  return result.rows.length > 0;
+}
+
+async function isCommissionChat(conversationId: string): Promise<boolean> {
+  if (!(await supportsCommissionChat())) return false;
+  const result = await query("SELECT 1 FROM commissions WHERE dm_conversation_id = $1 LIMIT 1", [conversationId]);
+  return result.rows.length > 0;
+}
+
 export interface DmSendDecision {
   allowed: boolean;
   countedForLimit: boolean;
@@ -89,6 +120,7 @@ export function decideDmSend(
 function conversationDto(row: ConversationJoinRow, viewerId: string): Record<string, unknown> {
   const following = !!row.peer_follows_me;
   const used = Number(row.used_quota) || 0;
+  const unlimited = following || !!row.commission_chat;
   return {
     id: row.id,
     viewerId,
@@ -101,10 +133,10 @@ function conversationDto(row: ConversationJoinRow, viewerId: string): Record<str
     lastMessageAt: row.last_message_at,
     lastSenderId: row.last_sender_id,
     unread: Number(row.unread) || 0,
-    /* 未关注：enforced=true，remaining 为剩余可发文字条数；已关注：解除限制 */
+    /* 未关注：enforced=true，剩余可发文字条数；已关注或委托会话：解除限制 */
     limit: {
-      enforced: !following,
-      remaining: following ? null : Math.max(0, FREE_TEXT_LIMIT - used),
+      enforced: !unlimited,
+      remaining: unlimited ? null : Math.max(0, FREE_TEXT_LIMIT - used),
       textLimit: FREE_TEXT_LIMIT,
     },
   };
@@ -133,6 +165,7 @@ async function loadConversation(viewerId: string, conversationId: string): Promi
   );
   const row = result.rows[0];
   if (!row) throw new ApiError("NOT_FOUND", "会话不存在或无权访问", 404);
+  row.commission_chat = await isCommissionChat(conversationId);
   return row;
 }
 
@@ -170,6 +203,9 @@ export async function listConversations(user: CurrentUser): Promise<Record<strin
      LIMIT ${CONVERSATION_LIST_LIMIT}`,
     [user.id],
   );
+  for (const row of result.rows) {
+    row.commission_chat = await isCommissionChat(row.id);
+  }
   const conversations = result.rows.map((row) => conversationDto(row, user.id));
   const totalUnread = result.rows.reduce((sum, row) => sum + (Number(row.unread) || 0), 0);
   return { conversations, totalUnread };
@@ -270,7 +306,9 @@ export async function sendMessage(
     const peerFollowsMe = followResult.rows.length > 0;
 
     let countedForLimit = false;
-    if (!peerFollowsMe) {
+    /* 委托会话不限条数：委托人选定接单人后双方需要随时沟通，视同已关注 */
+    const commissionChat = await commissionChatVia(client, conversationId);
+    if (!peerFollowsMe && !commissionChat) {
       const usedResult = await client.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt FROM dm_messages
          WHERE conversation_id = $1 AND sender_id = $2 AND counted_for_limit`,

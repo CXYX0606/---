@@ -837,6 +837,45 @@ window.API = (function () {
     return request({ path: '/api/commissions/' + encodeURIComponent(commissionId) + '/grab', method: 'POST', body: {}, cache: false });
   }
 
+  /* ============ 委托状态流程（选定/提交完成/核验/取消申请/仲裁） ============ */
+  function commissionFlow(commissionId) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(commissionId) + '/flow', cache: false });
+  }
+  function commissionSelectBidder(commissionId, bidId) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(commissionId) + '/select-bidder', method: 'POST', body: { bidId: bidId }, cache: false });
+  }
+  function commissionSubmitCompletion(commissionId, proofText, proofImages) {
+    return request({
+      path: '/api/commissions/' + encodeURIComponent(commissionId) + '/submit-completion',
+      method: 'POST', body: { proofText: proofText, proofImages: proofImages || [] }, cache: false
+    });
+  }
+  function commissionReviewCompletion(commissionId, action, reason) {
+    return request({
+      path: '/api/commissions/' + encodeURIComponent(commissionId) + '/review-completion',
+      method: 'POST', body: { action: action, reason: reason || '' }, cache: false
+    });
+  }
+  function commissionCancelRequest(commissionId, reason) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(commissionId) + '/cancel-request', method: 'POST', body: { reason: reason || '' }, cache: false });
+  }
+  function commissionCancelRespond(commissionId, requestId, agree, note) {
+    return request({
+      path: '/api/commissions/' + encodeURIComponent(commissionId) + '/cancel-request/respond',
+      method: 'POST', body: { requestId: requestId, agree: !!agree, note: note || '' }, cache: false
+    });
+  }
+  function commissionArbitration(commissionId, reason) {
+    return request({ path: '/api/commissions/' + encodeURIComponent(commissionId) + '/arbitration', method: 'POST', body: { reason: reason || '' }, cache: false });
+  }
+  function adminArbitrations(params) { return adminList('/api/admin/arbitrations', params); }
+  function adminArbitrationDetail(id) {
+    return request({ path: '/api/admin/arbitrations/' + encodeURIComponent(id), cache: false });
+  }
+  function adminArbitrationDecide(id, result, note) {
+    return request({ path: '/api/admin/arbitrations/' + encodeURIComponent(id) + '/decide', method: 'POST', body: { result: result, note: note || '' }, cache: false });
+  }
+
   return {
     request: request,
     rest: rest,
@@ -894,6 +933,17 @@ window.API = (function () {
     goodsTradeConfirm: goodsTradeConfirm,
     goodsTradeReview: goodsTradeReview,
     campusAreas: campusAreas,
+    grabCommission: grabCommission,
+    commissionFlow: commissionFlow,
+    commissionSelectBidder: commissionSelectBidder,
+    commissionSubmitCompletion: commissionSubmitCompletion,
+    commissionReviewCompletion: commissionReviewCompletion,
+    commissionCancelRequest: commissionCancelRequest,
+    commissionCancelRespond: commissionCancelRespond,
+    commissionArbitration: commissionArbitration,
+    adminArbitrations: adminArbitrations,
+    adminArbitrationDetail: adminArbitrationDetail,
+    adminArbitrationDecide: adminArbitrationDecide,
     dmConversations: dmConversations,
     dmOpenConversation: dmOpenConversation,
     dmMessages: dmMessages,
@@ -905,7 +955,6 @@ window.API = (function () {
     campusDeleteCourse: campusDeleteCourse,
     campusImportSchedule: campusImportSchedule,
     campusRecommendations: campusRecommendations,
-    grabCommission: grabCommission,
     checkSessionRevoked: checkSessionRevoked,
     invalidate: invalidate,
     mapDto: mapDto,
