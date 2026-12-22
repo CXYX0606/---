@@ -1,7 +1,7 @@
 // services/crudService.ts —— 通用 CRUD 服务（等价 PostgREST）
 // GET（过滤+RLS+脱敏+mapDto）/ POST / PATCH / DELETE，按表白名单分发
 
-import { withTx, query } from "../db/pool.js";
+import { withTx, query, TxClient } from "../db/pool.js";
 import { parseQueryParams, buildSelectClause } from "../db/parser.js";
 import { maskFields, toCamelCase, toSnakeCase } from "../db/mask.js";
 import { setRlsClaims } from "../middlewares/rls.js";
@@ -35,6 +35,143 @@ const AUTH_REQUIRED_TABLES = new Set([
 const ADMIN_WRITE_TABLES = new Set([
   "feature_flags", "credit_config", "credit_rules", "ai_knowledge", "colleges",
 ]);
+
+/* ---------- 「我的」数据强制归属 ----------
+ * 后端用单个数据库角色直连 PG，该角色可绕过 RLS；因此凡是「我的」私有数据，
+ * 一律以 token 解析出的 user_id 在应用层强制过滤，绝不信任 query / body 里的 id。
+ * 管理员走 requireAdmin 的专用接口，通用 CRUD 仅对管理员放开越权读写。 */
+
+// 单列归属：读强制 column = 当前用户，写创建时强制覆盖为该值
+const SELF_COLUMN_SCOPE: Record<string, string> = {
+  likes: "user_id",
+  collections: "user_id",
+  notifications: "user_id",
+  wallets: "user_id",
+  college_follows: "user_id",
+  credit_logs: "user_id",
+  reports: "reporter_id",
+};
+
+// 创建时归属字段必须由 token 决定（不允许 body 指定他人 id）
+const FORCED_CREATE_OWNER: Record<string, string> = {
+  likes: "user_id",
+  collections: "user_id",
+  notifications: "user_id",
+  college_follows: "user_id",
+  bids: "user_id",
+  wants: "user_id",
+  follows: "follower_id",
+  reports: "reporter_id",
+  reviews: "from_user",
+};
+
+// 财务 / 审计类表只允许管理员经通用 CRUD 写（业务写入走受信服务层）
+const ADMIN_ONLY_WRITE_TABLES = new Set(["wallets", "transactions", "credit_logs"]);
+
+// 私有表默认排序列（credit_logs 没有 created_at）
+const DEFAULT_ORDER_COLUMN: Record<string, string> = { credit_logs: "ts" };
+
+interface ScopeClause {
+  clause: string;
+  params: unknown[];
+}
+
+// 生成「当前用户可见」的 SQL 条件；startIndex 为参数占位符起始序号
+function personalScopeClause(table: string, user: CurrentUser, startIndex: number): ScopeClause | null {
+  const selfColumn = SELF_COLUMN_SCOPE[table];
+  const p = `$${startIndex}`;
+  if (selfColumn) return { clause: `${selfColumn} = ${p}`, params: [user.id] };
+
+  switch (table) {
+    case "follows":
+      return { clause: `(follower_id = ${p} OR followee_id = ${p})`, params: [user.id] };
+    case "transactions":
+    case "reviews":
+      return { clause: `(from_user = ${p} OR to_user = ${p})`, params: [user.id] };
+    case "bids":
+      // 我的接单申请 + 我发布的委托收到的申请
+      return {
+        clause: `(user_id = ${p} OR EXISTS (SELECT 1 FROM commissions c WHERE c.id = bids.commission_id AND c.publisher_id = ${p}))`,
+        params: [user.id],
+      };
+    case "wants":
+      // 我的预订申请 + 我发布的闲置收到的预订
+      return {
+        clause: `(user_id = ${p} OR EXISTS (SELECT 1 FROM goods g WHERE g.id = wants.goods_id AND g.seller_id = ${p}))`,
+        params: [user.id],
+      };
+    case "messages":
+      // 我发出的消息 + 我作为委托发布人/接单人的消息
+      return {
+        clause: `(sender_id = ${p} OR EXISTS (SELECT 1 FROM commissions c WHERE c.id = messages.commission_id AND (c.publisher_id = ${p} OR c.accepted_by = ${p})))`,
+        params: [user.id],
+      };
+    default:
+      return null;
+  }
+}
+
+function hasPersonalScope(table: string): boolean {
+  return table in SELF_COLUMN_SCOPE
+    || ["follows", "transactions", "reviews", "bids", "wants", "messages"].includes(table);
+}
+
+// 判断一条已读出的记录是否属于当前用户（管理员放行）
+async function canAccessRow(
+  client: TxClient,
+  table: string,
+  row: Record<string, unknown>,
+  user: CurrentUser,
+): Promise<boolean> {
+  if (user.role === "admin") return true;
+
+  const selfColumn = SELF_COLUMN_SCOPE[table];
+  if (selfColumn) return row[selfColumn] === user.id;
+
+  switch (table) {
+    case "follows":
+      return row.follower_id === user.id || row.followee_id === user.id;
+    case "transactions":
+    case "reviews":
+      return row.from_user === user.id || row.to_user === user.id;
+    case "bids": {
+      if (row.user_id === user.id) return true;
+      const result = await client.query(
+        "SELECT 1 FROM commissions WHERE id = $1 AND publisher_id = $2",
+        [row.commission_id, user.id],
+      );
+      return result.rows.length > 0;
+    }
+    case "wants": {
+      if (row.user_id === user.id) return true;
+      const result = await client.query(
+        "SELECT 1 FROM goods WHERE id = $1 AND seller_id = $2",
+        [row.goods_id, user.id],
+      );
+      return result.rows.length > 0;
+    }
+    case "messages": {
+      if (row.sender_id === user.id) return true;
+      const result = await client.query(
+        "SELECT 1 FROM commissions WHERE id = $1 AND (publisher_id = $2 OR accepted_by = $2)",
+        [row.commission_id, user.id],
+      );
+      return result.rows.length > 0;
+    }
+    default:
+      return true;
+  }
+}
+
+// 写操作不允许把记录改挂到他人名下
+function assertOwnerFieldsUnchanged(table: string, patch: Record<string, unknown>, user: CurrentUser): void {
+  if (user.role === "admin") return;
+  const ownerKey = FORCED_CREATE_OWNER[table] ?? SELF_COLUMN_SCOPE[table];
+  if (!ownerKey) return;
+  if (patch[ownerKey] !== undefined && patch[ownerKey] !== user.id) {
+    throw new ApiError("FORBIDDEN", "不能修改数据归属", 403);
+  }
+}
 
 // profiles 仅保留专用写入口（PATCH /api/users/me/profile）
 function assertProfilesWritable(table: string, action: "create" | "update" | "delete"): void {
@@ -70,19 +207,32 @@ export async function crudList(table: string, opts: CrudOptions): Promise<{ data
     await setRlsClaims(client, opts.user);
 
     const selectClause = buildSelectClause(parsed.select);
-    const whereClause = parsed.where ? `WHERE ${parsed.where.clause}` : "";
-    const orderClause = parsed.orderBy ? `ORDER BY ${parsed.orderBy.column} ${parsed.orderBy.desc ? "DESC" : "ASC"}` : "ORDER BY created_at DESC";
-    const limitClause = `LIMIT $${(parsed.where?.params.length ?? 0) + 1} OFFSET $${(parsed.where?.params.length ?? 0) + 2}`;
+    const params: unknown[] = [...(parsed.where?.params ?? [])];
+    const whereParts: string[] = [];
+    if (parsed.where) whereParts.push(parsed.where.clause);
 
-    const params = [...(parsed.where?.params ?? []), parsed.limit, parsed.offset];
+    // 「我的」数据强制按 token 用户过滤：query 里指定他人 id 只会查到空结果
+    // 管理员通用列表不做范围限制，跨用户读取仍走 /api/admin/* 的明确接口
+    const scope = opts.user && opts.user.role !== "admin"
+      ? personalScopeClause(table, opts.user, params.length + 1)
+      : null;
+    if (scope) {
+      whereParts.push(scope.clause);
+      params.push(...scope.params);
+    }
+    const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+    const orderColumn = DEFAULT_ORDER_COLUMN[table] ?? "created_at";
+    const orderClause = parsed.orderBy ? `ORDER BY ${parsed.orderBy.column} ${parsed.orderBy.desc ? "DESC" : "ASC"}` : `ORDER BY ${orderColumn} DESC`;
+    const limitClause = `LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
 
     const dataResult = await client.query(
       `SELECT ${selectClause} FROM ${table} ${whereClause} ${orderClause} ${limitClause}`,
-      params,
+      [...params, parsed.limit, parsed.offset],
     );
     const countResult = await client.query(
       `SELECT count(*)::int as total FROM ${table} ${whereClause}`,
-      parsed.where?.params ?? [],
+      params,
     );
 
     const data = dataResult.rows.map((row) => {
@@ -110,6 +260,11 @@ export async function crudGet(table: string, id: string, user: CurrentUser | nul
     await setRlsClaims(client, user);
     const result = await client.query(`SELECT * FROM ${table} WHERE id = $1`, [id]);
     if (result.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在", 404);
+
+    // 私有表：非本人（且非管理员）一律按不存在处理，不暴露他人记录是否存在
+    if (user && hasPersonalScope(table) && !(await canAccessRow(client, table, result.rows[0] as Record<string, unknown>, user))) {
+      throw new ApiError("NOT_FOUND", "记录不存在", 404);
+    }
 
     const masked = maskFields(result.rows[0] as Record<string, unknown>, {
       isOwner: (result.rows[0] as Record<string, unknown>).user_id === user?.id
@@ -359,6 +514,12 @@ export async function crudCreate(table: string, body: Record<string, unknown>, u
   assertProfilesWritable(table, "create");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
   if (ADMIN_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可写", 403);
+  if (ADMIN_ONLY_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可写", 403);
+
+  // 私有数据的归属只认 token：body 里的 userId / followerId 等一律被当前用户覆盖
+  const ownerKey = FORCED_CREATE_OWNER[table];
+  if (ownerKey && user.role !== "admin") body[ownerKey] = user.id;
+
   if (table === "commissions") assertCommissionAreas(body);
   if (table === "goods") assertGoodsLocation(body);
 
@@ -391,15 +552,21 @@ export async function crudUpdate(table: string, id: string, patch: Record<string
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   assertProfilesWritable(table, "update");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
+  if (ADMIN_ONLY_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可改", 403);
   if (table === "commissions") assertCommissionAreas(patch);
   if (table === "goods") assertGoodsLocation(patch);
 
   const dbPatch = toSnakeCase(patch);
+  assertOwnerFieldsUnchanged(table, dbPatch, user);
 
   const result = await withTx(async (client) => {
     await setRlsClaims(client, user);
     const prevResult = await client.query(`SELECT * FROM ${table} WHERE id = $1`, [id]);
     if (prevResult.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
+    // 私有表：只能改自己的记录（委托发布人可改收到的接单申请、闲置卖家可改收到的预订）
+    if (hasPersonalScope(table) && !(await canAccessRow(client, table, prevResult.rows[0] as Record<string, unknown>, user))) {
+      throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
+    }
     const prev = toCamelCase(prevResult.rows[0] as Record<string, unknown>);
 
     // 内容字段（标题/正文/价格/图片/区域等）必须与专用编辑接口一样校验作者、状态与 24 小时窗口，
@@ -428,6 +595,7 @@ export async function crudDelete(table: string, id: string, user: CurrentUser | 
   if (!CRUD_TABLES.has(table)) throw new ApiError("NOT_FOUND", "表不存在", 404);
   assertProfilesWritable(table, "delete");
   if (!user) throw new ApiError("UNAUTHORIZED", "请先登录", 401);
+  if (ADMIN_ONLY_WRITE_TABLES.has(table) && user.role !== "admin") throw new ApiError("FORBIDDEN", "仅管理员可删", 403);
   // 帖子/委托/闲置的删除必须走 /api/{table}/:id 的专用接口：
   // 那里会校验作者归属、委托是否已接单、闲置是否已被预订，并保证帖子是软删除。
   if (PUBLISH_TABLES.has(table) && user.role !== "admin") {
@@ -436,6 +604,11 @@ export async function crudDelete(table: string, id: string, user: CurrentUser | 
 
   await withTx(async (client) => {
     await setRlsClaims(client, user);
+    const prevResult = await client.query(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+    if (prevResult.rows.length === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
+    if (hasPersonalScope(table) && !(await canAccessRow(client, table, prevResult.rows[0] as Record<string, unknown>, user))) {
+      throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
+    }
     const result = await client.query(`DELETE FROM ${table} WHERE id = $1`, [id]);
     if (result.rowCount === 0) throw new ApiError("NOT_FOUND", "记录不存在或无权限", 404);
   });
