@@ -637,7 +637,7 @@ window.Admin = (function(){
       <button class="btn btn-sm" onclick="Admin._search('audit',document.getElementById('audit_kw').value)">搜索</button>
       ${st.kw?`<button class="btn btn-sm btn-line" onclick="Admin._search('audit','')">清除</button>`:''}`)}
     <div class="card card-pad"><table class="admin-table"><tr><th>操作</th><th>详情</th><th>操作人</th><th>时间</th></tr>
-      ${rows.length?rows.map(l=>`<tr><td>${U.esc(ACTION_LABELS[l.action]||l.action)}</td><td>${U.esc(l.detail||'')}</td><td>${U.esc(l.operatorName||'-')}</td><td>${l.createdAt?U.fmtTime(l.createdAt):'-'}</td></tr>`).join(''):emptyRow(4,'暂无记录')}
+      ${rows.length?rows.map(l=>`<tr><td>${U.esc(ACTION_LABELS[l.action]||l.action)}</td><td>${U.esc(l.detail||'')}</td><td>${U.esc(l.operatorName||'已注销账号')}</td><td>${l.createdAt?U.fmtTime(l.createdAt):'-'}</td></tr>`).join(''):emptyRow(4,'暂无记录')}
     </table>${pager(total, res.page||st.page, st.pageSize)}</div>`;
   }
 
