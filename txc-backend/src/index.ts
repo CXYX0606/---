@@ -55,6 +55,18 @@ function errorHandler(err: unknown, req: FastifyRequest, reply: FastifyReply): v
     return;
   }
   logError({ requestId, method: req.method, path: req.url }, err);
+
+  // 过滤参数值与列类型不匹配（uuid 列传了非 uuid、数组列传了标量等）属于入参问题：
+  // PG 数据异常类错误码 22xxx 按 400 返回，而不是笼统的 500。
+  if (typeof pgCode === "string" && pgCode.startsWith("22")) {
+    reply.code(400).send({
+      code: "VALIDATION_ERROR",
+      message: "筛选条件的值与字段类型不匹配",
+      requestId,
+    });
+    return;
+  }
+
   const config = loadConfig();
   reply.code(500).send({
     code: "INTERNAL_ERROR",

@@ -2,6 +2,8 @@
 // 解析 ?{col}=eq.{val}/neq.{val}/in.(a,b)/order={col}.desc/limit={n}/select={col1,col2}
 // limit 强制 ≤50，防 SQL 注入（参数化绑定）
 
+import { ApiError } from "../utils/response.js";
+
 export interface ParsedQuery {
   where: { clause: string; params: unknown[] } | null;
   orderBy: { column: string; desc: boolean } | null;
@@ -43,34 +45,53 @@ function isAllowedSelectColumn(col: string): boolean {
   return ALLOWED_COLUMNS.has(col) || SELECT_ONLY_COLUMNS.has(col);
 }
 
-// 解析单个过滤条件
-function parseFilter(col: string, value: string, paramIdx: number): { clause: string; param: unknown } | null {
+// 解析 in.(v1,v2) / not.in.(v1,v2) 的列表体
+// 返回逐个绑定的字面量数组；空列表返回 []（由调用方退化成恒真/恒假条件），
+// 括号缺失、括号嵌套等明显非法的写法一律抛 400，避免落到 SQL 层报 500。
+function parseInList(col: string, op: string, body: string): string[] {
+  const raw = body.trim();
+  if (!raw.startsWith("(") || !raw.endsWith(")") || raw.length < 2) {
+    throw new ApiError("VALIDATION_ERROR", `${col} 的 ${op} 条件格式不合法，应写作 ${op}.(v1,v2)`, 400);
+  }
+  const inner = raw.slice(1, -1);
+  if (/[()]/.test(inner)) {
+    throw new ApiError("VALIDATION_ERROR", `${col} 的 ${op} 条件括号不匹配`, 400);
+  }
+  return inner.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+// 解析单个过滤条件；params 为按占位符顺序依次绑定的参数
+function parseFilter(col: string, value: string, paramIdx: number): { clause: string; params: unknown[] } | null {
   if (!isAllowedColumn(col)) return null;
 
-  const match = /^(eq|neq|gt|gte|lt|lte|in|not\.in|like|ilike)\.(.+)$/i.exec(value);
+  // in./not.in. 单独处理：列表项各自占一个占位符（col IN ($1,$2)），
+  // 这样每个值都由 PG 按列类型推导，不再依赖 string[] 的数组类型推断。
+  const inMatch = /^(not\.in|in)\.(.*)$/i.exec(value);
+  if (inMatch) {
+    const op = inMatch[1].toLowerCase();
+    const negated = op === "not.in";
+    const items = parseInList(col, op, inMatch[2]);
+    if (items.length === 0) return { clause: negated ? "TRUE" : "FALSE", params: [] };
+    const placeholders = items.map((_, i) => `$${paramIdx + i}`).join(", ");
+    return { clause: `${col} ${negated ? "NOT IN" : "IN"} (${placeholders})`, params: items };
+  }
+
+  const match = /^(eq|neq|gt|gte|lt|lte|like|ilike)\.(.+)$/i.exec(value);
   if (!match) {
     // 简写：直接 eq
-    return { clause: `${col} = $${paramIdx}`, param: value };
+    return { clause: `${col} = $${paramIdx}`, params: [value] };
   }
 
   const [, op, val] = match;
   switch (op.toLowerCase()) {
-    case "eq": return { clause: `${col} = $${paramIdx}`, param: val };
-    case "neq": return { clause: `${col} <> $${paramIdx}`, param: val };
-    case "gt": return { clause: `${col} > $${paramIdx}`, param: val };
-    case "gte": return { clause: `${col} >= $${paramIdx}`, param: val };
-    case "lt": return { clause: `${col} < $${paramIdx}`, param: val };
-    case "lte": return { clause: `${col} <= $${paramIdx}`, param: val };
-    case "in": {
-      const items = val.split(",").map((s) => s.trim()).filter(Boolean);
-      return { clause: `${col} = ANY($${paramIdx})`, param: items };
-    }
-    case "not.in": {
-      const items = val.split(",").map((s) => s.trim()).filter(Boolean);
-      return { clause: `${col} <> ALL($${paramIdx})`, param: items };
-    }
-    case "like": return { clause: `${col} LIKE $${paramIdx}`, param: val };
-    case "ilike": return { clause: `${col} ILIKE $${paramIdx}`, param: val };
+    case "eq": return { clause: `${col} = $${paramIdx}`, params: [val] };
+    case "neq": return { clause: `${col} <> $${paramIdx}`, params: [val] };
+    case "gt": return { clause: `${col} > $${paramIdx}`, params: [val] };
+    case "gte": return { clause: `${col} >= $${paramIdx}`, params: [val] };
+    case "lt": return { clause: `${col} < $${paramIdx}`, params: [val] };
+    case "lte": return { clause: `${col} <= $${paramIdx}`, params: [val] };
+    case "like": return { clause: `${col} LIKE $${paramIdx}`, params: [val] };
+    case "ilike": return { clause: `${col} ILIKE $${paramIdx}`, params: [val] };
     default: return null;
   }
 }
@@ -142,8 +163,8 @@ export function parseQueryParams(params: Record<string, unknown>): ParsedQuery {
     const filter = parseFilter(key, value, paramIdx);
     if (filter) {
       whereClauses.push(filter.clause);
-      whereParams.push(filter.param);
-      paramIdx++;
+      whereParams.push(...filter.params);
+      paramIdx += filter.params.length;
     }
   }
 
